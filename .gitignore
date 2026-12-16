@@ -1,0 +1,8 @@
+node_modules/
+.DS_Store
+.vercel
+server/data/
+server/.env
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
+desktop/src-tauri/icons/

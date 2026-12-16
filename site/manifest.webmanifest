@@ -1,0 +1,28 @@
+{
+  "id": "/",
+  "name": "Eggverse",
+  "short_name": "Eggverse",
+  "description": "Play as an Eggo in a retro world of studded bricks: obbies, egg hunts, survival and building.",
+  "start_url": "/?source=app",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#1b5fc6",
+  "theme_color": "#1b5fc6",
+  "categories": ["games", "kids", "entertainment"],
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "screenshots": [
+    { "src": "/img/shot-wide.png", "sizes": "1280x720", "type": "image/png", "form_factor": "wide", "label": "Yolkton Town" },
+    { "src": "/img/shot-phone.png", "sizes": "780x1688", "type": "image/png", "form_factor": "narrow", "label": "Eggverse on a phone" }
+  ],
+  "shortcuts": [
+    { "name": "Play Lava Leap", "url": "/play.html?nest=lava-leap", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Catalog", "url": "/catalog.html", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "My Eggo", "url": "/character.html", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] }
+  ]
+}

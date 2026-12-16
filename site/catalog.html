@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1b5fc6">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Eggverse">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/icon-192.png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<link rel="stylesheet" href="/css/site.css">
+<title>Catalog · Eggverse</title>
+<meta name="description" content="Hats, shells, faces and backpacks for your Eggo. Earn Crumbs by playing and spend them in the Eggverse Catalog.">
+</head>
+<body data-page="catalog">
+<div id="hdr"></div>
+<main id="page" class="wrap">
+<div class="bar"><h1>Catalog</h1><input type="search" id="q" placeholder="Search items" aria-label="Search items"><button class="btn grey" id="qgo">Search</button><button class="btn grey" id="qreset">Reset</button></div>
+<div class="cols">
+  <div class="side">
+    <div class="box"><ul class="menu"><li><a href="/games.html">Earn Crumbs!</a></li><li><a href="/character.html">Dress your Eggo!</a></li></ul><ul class="menu" id="ccat"><h4>Browse</h4></ul></div>
+    <div class="box legend"><div class="in"><h3>LEGEND</h3><p><span class="tagf">FREE</span> items cost nothing and every Eggo starts with them.</p><p><span class="tago">OWNED</span> items are already yours. Click to wear them.</p><p><span class="tagw">RARE</span> items cost 500 Crumbs or more. Save up!</p><p><b>Crumbs</b> are earned only by playing. Eggverse has no real-money items.</p></div></div>
+  </div>
+  <div class="main"><h2 class="ph" id="ctitle">Featured Items</h2><div class="grid" id="cgrid"></div><p style="text-align:right;margin:6px 4px" id="ccount"></p></div>
+</div>
+</main>
+<div id="ftr"></div>
+<script src="/js/config.js"></script>
+<script src="/js/shell.js"></script>
+<script src="/js/store.js"></script>
+<script src="/js/eggo.js"></script>
+<script src="/js/nests.js"></script>
+<script src="/js/site.js"></script>
+<script src="/js/pwa.js"></script>
+<script src="/js/catalog.js"></script>
+</body>
+</html>

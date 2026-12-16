@@ -1,0 +1,641 @@
+/* Eggverse game client (runs on the Shell Engine). */
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var SE = window.ShellEngine, M = SE.M, hex = SE.hex, Store = window.EggStore, Eggo = window.Eggo, Nests = window.EggNests;
+  var CFG = window.EGG_CONFIG || {};
+  var qs = new URLSearchParams(location.search);
+  var nest = Nests.byId(qs.get('nest') || '') || Nests.list[0];
+  var profile = Store.get();
+  var touch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0 || qs.get('touch') === '1';
+  if (touch && matchMedia && matchMedia('(pointer:fine)').matches && navigator.maxTouchPoints === 0) touch = false;
+  if (touch) document.body.classList.add('touch');
+
+  var settings = { q: 'auto', sound: 'on', cam: 1 };
+  try { Object.assign(settings, JSON.parse(localStorage.getItem('eggverse_settings') || '{}')); } catch (e) {}
+  function saveSettings() { try { localStorage.setItem('eggverse_settings', JSON.stringify(settings)); } catch (e) {} }
+
+  document.title = nest.name + ' · Eggverse';
+  $('loadTitle').textContent = nest.name;
+  $('loadBlurb').textContent = nest.blurb;
+
+  /* ---------------- engine ---------------- */
+  var cv = $('c');
+  var eng = SE.create(cv, { lowPower: touch });
+  var catalog = null;
+  function dprCap() { return settings.q === 'low' ? 1 : settings.q === 'high' ? 2 : (touch ? 1.5 : 2); }
+  function resize() {
+    var d = Math.min(window.devicePixelRatio || 1, dprCap());
+    if (eng.mode === 'canvas') d = Math.min(d, 1);
+    eng.resize(Math.round(innerWidth * d), Math.round(innerHeight * d));
+  }
+  addEventListener('resize', resize); resize();
+  $('engineInfo').textContent = 'Shell Engine ' + SE.version + ' · ' + (eng.mode === 'webgl' ? 'WebGL' : 'Canvas (compatibility mode)');
+
+  /* ---------------- world ---------------- */
+  var world = nest.build(), boxes = world.boxes, spawn = world.spawn.slice(), movers = boxes.filter(function (b) { return b.mover; });
+  movers.forEach(function (b) { b.hidden = true; });
+  var PLACE_KEY = 'eggverse_place_' + nest.id;
+  if (nest.tools.indexOf('build') >= 0 && !CFG.server) {
+    try { (JSON.parse(localStorage.getItem(PLACE_KEY) || '[]')).forEach(function (q) { boxes.push({ x: q[0], y: q[1], z: q[2], w: q[3], h: q[4], d: q[5], c: hex(q[6]), user: 1, hexc: q[6] }); }); } catch (e) {}
+  }
+  function savePlace() {
+    if (CFG.server) return;
+    try { localStorage.setItem(PLACE_KEY, JSON.stringify(boxes.filter(function (b) { return b.user; }).map(function (b) { return [b.x, b.y, b.z, b.w, b.h, b.d, b.hexc]; }))); } catch (e) {}
+  }
+  var staticDirty = true;
+  eng.setSky(nest.sky);
+
+  /* ---------------- audio (tiny retro synth) ---------------- */
+  var ac = null;
+  function sfx(type) {
+    if (!ac || settings.sound === 'off') return;
+    var t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain(); o.connect(g); g.connect(ac.destination);
+    function env(a, d) { g.gain.setValueAtTime(a, t); g.gain.exponentialRampToValueAtTime(.001, t + d); o.start(t); o.stop(t + d + .02); }
+    if (type === 'jump') { o.type = 'square'; o.frequency.setValueAtTime(240, t); o.frequency.exponentialRampToValueAtTime(600, t + .12); env(.05, .15); }
+    else if (type === 'place') { o.type = 'triangle'; o.frequency.setValueAtTime(520, t); env(.09, .08); }
+    else if (type === 'coin') { o.type = 'square'; o.frequency.setValueAtTime(988, t); o.frequency.setValueAtTime(1319, t + .07); env(.05, .25); }
+    else if (type === 'win') { o.type = 'square'; [523, 659, 784, 1046].forEach(function (f, i) { o.frequency.setValueAtTime(f, t + i * .1); }); env(.06, .5); }
+    else if (type === 'hurt') { o.type = 'sawtooth'; o.frequency.setValueAtTime(300, t); o.frequency.exponentialRampToValueAtTime(90, t + .2); env(.06, .22); }
+    else if (type === 'toss') { o.type = 'sine'; o.frequency.setValueAtTime(700, t); o.frequency.exponentialRampToValueAtTime(300, t + .15); env(.05, .16); }
+    else if (type === 'click') { o.type = 'square'; o.frequency.setValueAtTime(1200, t); env(.03, .03); }
+    else {
+      o.disconnect(); var n = ac.createBufferSource(), b = ac.createBuffer(1, ac.sampleRate * .25 | 0, ac.sampleRate), d = b.getChannelData(0);
+      for (var i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3);
+      n.buffer = b; var g2 = ac.createGain(); g2.gain.value = .2; n.connect(g2); g2.connect(ac.destination); n.start(t);
+    }
+  }
+
+  /* ---------------- actors ---------------- */
+  var actors = [], me = null;
+  var HX = .9, HH = 5.6;
+  function makeActor(o) {
+    var a = { id: o.id, name: o.name, avatar: o.avatar, p: (o.p || spawn).slice(), v: [0, 0, 0], yaw: o.yaw || Math.PI, ground: false, groundBox: null,
+      phase: 0, walk: 0, air: false, emote: null, emoteT: 0, hp: 100, dead: 0, pieces: null, bot: !!o.bot, remote: !!o.remote, isMe: !!o.isMe,
+      crumbs: o.crumbs, target: null, think: 0, tp: null, tyaw: 0 };
+    var el = document.createElement('div'); el.innerHTML = '<span class="bub" hidden></span><span class="nm"></span><span class="hp" hidden><i></i></span>';
+    el.querySelector('.nm').textContent = a.name; $('tags').appendChild(el); a.el = el; a.bub = el.querySelector('.bub'); a.hpEl = el.querySelector('.hp');
+    a.bubT = 0;
+    actors.push(a); renderPlayers(); return a;
+  }
+  function removeActor(a) { var i = actors.indexOf(a); if (i >= 0) actors.splice(i, 1); a.el.remove(); renderPlayers(); }
+  function renderPlayers() {
+    var h = '';
+    actors.slice().sort(function (a, b) { return (b.isMe - a.isMe) || a.name.localeCompare(b.name); }).forEach(function (a) {
+      h += '<div class="' + (a.isMe ? 'me' : a.bot ? 'bot' : '') + '"><span>' + esc(a.name) + (a.bot ? ' (bot)' : '') + '</span><span>' + (a.isMe ? profile.crumbs : (a.crumbs == null ? '' : a.crumbs)) + '</span></div>';
+    });
+    $('plist').innerHTML = h;
+  }
+  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
+
+  /* ---------------- physics ---------------- */
+  function overlap(a, b) { return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y && a.z < b.z + b.d && a.z + a.d > b.z; }
+  function abox(a) { return { x: a.p[0] - HX, y: a.p[1], z: a.p[2] - HX, w: HX * 2, h: HH, d: HX * 2 }; }
+  function solid(b) { return !b.kill && !b.noPick; }
+  function moveAxis(a, i, dv) {
+    a.p[i] += dv; var bb = abox(a);
+    for (var k = 0; k < boxes.length; k++) {
+      var b = boxes[k]; if (!solid(b) || !overlap(bb, b)) continue;
+      if (i === 1) { if (dv < 0) { a.p[1] = b.y + b.h; a.ground = true; a.groundBox = b; } else a.p[1] = b.y - HH; a.v[1] = 0; }
+      else if (i === 0) {
+        // step up small ledges (<= 1.05) like classic games
+        if (b.y + b.h - a.p[1] <= 1.05 && b.y + b.h - a.p[1] > 0 && a.ground && !stepBlocked(a, b)) { a.p[1] = b.y + b.h; }
+        else a.p[0] = dv > 0 ? b.x - HX - 1e-4 : b.x + b.w + HX + 1e-4;
+      } else {
+        if (b.y + b.h - a.p[1] <= 1.05 && b.y + b.h - a.p[1] > 0 && a.ground && !stepBlocked(a, b)) { a.p[1] = b.y + b.h; }
+        else a.p[2] = dv > 0 ? b.z - HX - 1e-4 : b.z + b.d + HX + 1e-4;
+      }
+      bb = abox(a);
+    }
+  }
+  function stepBlocked(a, b) { var t = { x: a.p[0] - HX, y: b.y + b.h + .01, z: a.p[2] - HX, w: HX * 2, h: HH, d: HX * 2 }; for (var k = 0; k < boxes.length; k++) if (boxes[k] !== b && solid(boxes[k]) && overlap(t, boxes[k])) return true; return false; }
+  function groundBelow(x, y, z) { var top = -1e9; for (var k = 0; k < boxes.length; k++) { var b = boxes[k]; if (!solid(b) && !b.water) continue; if (x > b.x - .5 && x < b.x + b.w + .5 && z > b.z - .5 && z < b.z + b.d + .5 && b.y + b.h <= y + .2 && b.y + b.h > top) top = b.y + b.h; } return top; }
+
+  function stepActor(a, dt, ix, iz, jump) {
+    if (a.dead) {
+      a.dead -= dt;
+      a.pieces.forEach(function (q) {
+        q.v[1] -= 110 * dt; for (var i = 0; i < 3; i++) { q.p[i] += q.v[i] * dt; q.r[i] += q.w[i] * dt; }
+        var gy = groundBelow(q.p[0], q.p[1] + 1, q.p[2]); if (q.p[1] < gy + .4) { q.p[1] = gy + .4; if (q.v[1] < 0) q.v[1] *= -.3; q.v[0] *= .8; q.v[2] *= .8; q.w = q.w.map(function (x) { return x * .7; }); }
+      });
+      if (a.dead <= 0) respawnActor(a);
+      return;
+    }
+    var speed = 16, mx = ix * speed, mz = iz * speed;
+    a.v[0] = mx; a.v[2] = mz;
+    var sp = Math.hypot(mx, mz);
+    if (sp > .5) { if (!(a.isMe && shiftLock)) { var tgt = Math.atan2(mx, mz), d = tgt - a.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); a.yaw += d * Math.min(1, dt * 14); } a.phase += dt * 9; a.walk = Math.min(1, a.walk + dt * 6); if (a.emote) a.emote = null; }
+    else { a.walk = Math.max(0, a.walk - dt * 6); }
+    if (a.isMe && shiftLock) a.yaw = camYaw + Math.PI;
+    if (jump && a.ground) { a.v[1] = 36; a.ground = false; if (a.isMe) sfx('jump'); }
+    a.v[1] -= 115 * dt; if (a.v[1] < -150) a.v[1] = -150;
+    // ride movers
+    if (a.ground && a.groundBox && a.groundBox.mover) { a.p[0] += a.groundBox.mdx || 0; }
+    a.ground = false; a.groundBox = null;
+    moveAxis(a, 0, a.v[0] * dt); moveAxis(a, 2, a.v[2] * dt); moveAxis(a, 1, a.v[1] * dt);
+    a.air = !a.ground;
+    if (a.p[1] < -60) crack(a, 'You fell off the world!');
+  }
+  function respawnActor(a) {
+    a.p = (a.isMe ? spawn : world.spawn).slice(); a.p[0] += (Math.random() - .5) * 4; a.p[2] += (Math.random() - .5) * 4;
+    a.v = [0, 0, 0]; a.dead = 0; a.pieces = null; a.hp = 100;
+    if (a.isMe) updateHealth();
+  }
+  function crack(a, msg) {
+    if (a.dead) return;
+    a.hp = 0; a.dead = 3;
+    a.pieces = Eggo.pieces(a.avatar, catalog, actorState(a));
+    if (a.isMe) { sfx('crack'); updateHealth(); toast('Crack!', msg || 'Respawning…'); if (net) net.send({ t: 'crack' }); }
+  }
+  function damage(a, n, msg) { if (a.dead) return; a.hp = Math.max(0, a.hp - n); if (a.isMe) { sfx('hurt'); updateHealth(); } if (a.hp <= 0) crack(a, msg); }
+  function actorState(a, t) { return { p: a.p, yaw: a.yaw, walk: a.walk, phase: a.phase, air: a.air && !a.dead, emote: a.emote, t: t || now }; }
+
+  /* ---------------- camera & input ---------------- */
+  var camYaw = 0, camPitch = .32, camDist = 24, shiftLock = false, keys = {}, stick = [0, 0], jumpHeld = false;
+  var cam = { eye: [0, 10, 20], target: [0, 0, 0], fov: 1.05 };
+  var tool = 0, toolList = [], color = 2, brick = 1, undo = [], hover = null;
+  var PAL = [['White', '#f2f0e6'], ['Yolk', '#f5a623'], ['Red', '#c4281c'], ['Yellow', '#f5cd30'], ['Green', '#4b974b'], ['Blue', '#0d69ac'], ['Lavender', '#8b6fc9'], ['Brown', '#a0703c'], ['Stone', '#a3a2a5'], ['Charcoal', '#2b2b2e'], ['Pink', '#ff7fb0'], ['Teal', '#1fa39a']];
+  var BRICKS = [[2, 1, 2, '2×2'], [4, 1, 2, '4×2'], [4, 1, 4, '4×4'], [8, 1, 2, '8×2'], [2, 3, 2, 'Tall']];
+  var TOOLDEF = { walk: ['Walk', '🚶'], build: ['Build', '🧱'], paint: ['Paint', '🎨'], delete: ['Delete', '✖'], toss: ['Egg Toss', '🥚'] };
+  toolList = ['walk'].concat(nest.tools).concat(['toss']);
+  $('hotbar').innerHTML = toolList.map(function (k, i) { return '<button class="slot" data-t="' + i + '" aria-pressed="' + (i === 0) + '" title="' + TOOLDEF[k][0] + ' (' + (i + 1) + ')"><i>' + (i + 1) + '</i><span class="gi">' + TOOLDEF[k][1] + '</span>' + TOOLDEF[k][0] + '</button>'; }).join('');
+  $('palette').innerHTML = PAL.map(function (p, k) { return '<button data-c="' + k + '" title="' + p[0] + '" aria-label="' + p[0] + '" aria-pressed="' + (k === color) + '" style="background:' + p[1] + '"></button>'; }).join('') +
+    BRICKS.map(function (b, k) { return '<button class="sz" data-b="' + k + '" aria-pressed="' + (k === brick) + '">' + b[3] + '</button>'; }).join('');
+  function toolName() { return toolList[tool]; }
+  function setTool(i) {
+    if (i < 0 || i >= toolList.length) return;
+    tool = (tool === i && i !== 0) ? 0 : i; sfx('click');
+    Array.prototype.forEach.call($('hotbar').children, function (b) { b.setAttribute('aria-pressed', +b.dataset.t === tool); });
+    $('palette').hidden = !(toolName() === 'build' || toolName() === 'paint');
+    hover = null;
+  }
+  $('hotbar').addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) { setTool(+b.dataset.t); cv.focus(); } });
+  $('palette').addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.c != null) { color = +b.dataset.c; Array.prototype.forEach.call($('palette').querySelectorAll('[data-c]'), function (x) { x.setAttribute('aria-pressed', +x.dataset.c === color); }); }
+    if (b.dataset.b != null) { brick = +b.dataset.b; Array.prototype.forEach.call($('palette').querySelectorAll('[data-b]'), function (x) { x.setAttribute('aria-pressed', +x.dataset.b === brick); }); }
+    sfx('click'); cv.focus();
+  });
+  var brickRot = false;
+
+  function typing() { return document.activeElement === $('msg'); }
+  addEventListener('keydown', function (e) {
+    if (!started) { if (e.key === 'Enter' && !$('go').hidden) $('go').click(); return; }
+    if (typing()) {
+      if (e.key === 'Enter') { var t = $('msg').value.trim(); if (t) say(t); $('msg').value = ''; $('msg').blur(); cv.focus(); if (touch) $('chat').classList.add('closed'); }
+      else if (e.key === 'Escape') { $('msg').value = ''; $('msg').blur(); cv.focus(); }
+      return;
+    }
+    if (e.key === 'Escape') { if (!$('menu').hidden) closeMenu(); else openMenu(); return; }
+    if (!$('menu').hidden) return;
+    if (e.key === '/' || e.key === 'Enter') { e.preventDefault(); $('msg').focus(); return; }
+    if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') { e.preventDefault(); doUndo(); return; }
+    if (e.code === 'KeyR' && toolName() === 'build') { brickRot = !brickRot; sfx('click'); return; }
+    if (e.key === 'Shift') { toggleLock(); return; }
+    if (/^Digit[1-9]$/.test(e.code)) { setTool(+e.code.slice(5) - 1); return; }
+    if (e.code === 'KeyI' || e.code === 'KeyO') { camDist = clampDist(camDist * (e.code === 'KeyI' ? .85 : 1.18)); return; }
+    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].indexOf(e.code) >= 0) e.preventDefault();
+    keys[e.code] = true;
+  });
+  addEventListener('keyup', function (e) { keys[e.code] = false; });
+  addEventListener('blur', function () { for (var k in keys) keys[k] = false; });
+  function clampDist(d) { return Math.max(4, Math.min(80, d)); }
+
+  // pointer lock ("shift lock")
+  function toggleLock() {
+    if (touch) return;
+    if (document.pointerLockElement === cv) { document.exitPointerLock(); return; }
+    if (cv.requestPointerLock) cv.requestPointerLock();
+  }
+  document.addEventListener('pointerlockchange', function () { shiftLock = document.pointerLockElement === cv; $('btnLock').classList.toggle('on', shiftLock); });
+  $('btnLock').onclick = toggleLock;
+  document.addEventListener('mousemove', function (e) { if (shiftLock) { camYaw -= e.movementX * .004 * settings.cam; camPitch = clampPitch(camPitch + e.movementY * .0035 * settings.cam); } });
+  function clampPitch(p) { return Math.max(-.35, Math.min(1.4, p)); }
+
+  // pointers on the canvas: drag to look, tap/click to use tool, pinch to zoom
+  var ptrs = {}, pinch = null;
+  cv.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  cv.addEventListener('pointerdown', function (e) {
+    if (!started) return; cv.focus(); try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+    ptrs[e.pointerId] = { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: false, b: e.button, type: e.pointerType };
+    var ids = Object.keys(ptrs); if (ids.length === 2) { var a = ptrs[ids[0]], b = ptrs[ids[1]]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), dist: camDist }; }
+    if (shiftLock && e.button === 0) { useTool(innerWidth / 2, innerHeight / 2); }
+  });
+  cv.addEventListener('pointermove', function (e) {
+    var q = ptrs[e.pointerId];
+    if (!q) { if (!touch && toolName() !== 'walk' && toolName() !== 'toss') hover = pick(e.clientX, e.clientY); return; }
+    var dx = e.clientX - q.x, dy = e.clientY - q.y; q.x = e.clientX; q.y = e.clientY;
+    if (Math.hypot(q.x - q.sx, q.y - q.sy) > 6) q.moved = true;
+    var ids = Object.keys(ptrs);
+    if (ids.length === 2 && pinch) { var a = ptrs[ids[0]], b = ptrs[ids[1]]; camDist = clampDist(pinch.dist * pinch.d / Math.max(20, Math.hypot(a.x - b.x, a.y - b.y))); return; }
+    if (shiftLock) return;
+    var look = q.type !== 'mouse' || q.b === 2 || toolName() === 'walk' || toolName() === 'toss';
+    if (q.moved && look) { var k = q.type === 'mouse' ? .006 : .008; camYaw -= dx * k * settings.cam; camPitch = clampPitch(camPitch + dy * k * .85 * settings.cam); }
+  });
+  function ptrUp(e) {
+    var q = ptrs[e.pointerId]; if (!q) return; delete ptrs[e.pointerId];
+    if (Object.keys(ptrs).length < 2) pinch = null;
+    if (!q.moved && q.b === 0 && !shiftLock) useTool(e.clientX, e.clientY);
+  }
+  cv.addEventListener('pointerup', ptrUp); cv.addEventListener('pointercancel', function (e) { delete ptrs[e.pointerId]; pinch = null; });
+  cv.addEventListener('wheel', function (e) { e.preventDefault(); camDist = clampDist(camDist * (1 + Math.max(-.3, Math.min(.3, e.deltaY * .001)))); }, { passive: false });
+
+  // touch joystick: appears where the left thumb lands
+  var sz = $('stickzone'), st = $('stick'), kn = $('knob'), stickId = null, stickC = null;
+  sz.addEventListener('pointerdown', function (e) {
+    if (!started) return; e.preventDefault(); stickId = e.pointerId; try { sz.setPointerCapture(e.pointerId); } catch (_) {}
+    stickC = [e.clientX, e.clientY]; st.style.left = (e.clientX - 62) + 'px'; st.style.top = (e.clientY - 62) + 'px'; st.style.bottom = 'auto'; st.classList.add('on'); moveStick(e);
+  });
+  sz.addEventListener('pointermove', function (e) { if (e.pointerId === stickId) moveStick(e); });
+  function endStick() { stickId = null; stick = [0, 0]; kn.style.transform = ''; st.classList.remove('on'); st.style.left = ''; st.style.top = ''; st.style.bottom = ''; }
+  sz.addEventListener('pointerup', endStick); sz.addEventListener('pointercancel', endStick);
+  function moveStick(e) { var x = (e.clientX - stickC[0]) / 55, y = (e.clientY - stickC[1]) / 55, l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; } stick = [x, -y]; kn.style.transform = 'translate(' + (x * 37) + 'px,' + (y * 37) + 'px)'; }
+  var jb = $('jump');
+  jb.addEventListener('pointerdown', function (e) { e.preventDefault(); jumpHeld = true; jb.classList.add('on'); });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (n) { jb.addEventListener(n, function () { jumpHeld = false; jb.classList.remove('on'); }); });
+
+  /* ---------------- tools ---------------- */
+  function rayFrom(px, py) { var r = cv.getBoundingClientRect(); return eng.ray((px - r.left) / r.width * 2 - 1, -((py - r.top) / r.height * 2 - 1)); }
+  function pick(px, py) { var r = rayFrom(px, py); return SE.rayBoxes(r.o, r.d, boxes, 600); }
+  function useTool(px, py) {
+    var k = toolName();
+    if (k === 'walk' || !me || me.dead) return;
+    if (k === 'toss') { var r = rayFrom(px, py), h = SE.rayBoxes(r.o, r.d, boxes, 600), aim = h ? h.p : [r.o[0] + r.d[0] * 80, r.o[1] + r.d[1] * 80, r.o[2] + r.d[2] * 80]; toss(me, aim); if (net) net.send({ t: 'toss', aim: aim }); return; }
+    var hit = pick(px, py); if (!hit) return;
+    if (k === 'build') {
+      var B = BRICKS[brick], w = B[0], hh = B[1], d = B[2];
+      var side = Math.abs(Math.sin(camYaw)) > Math.abs(Math.cos(camYaw)); if (side !== brickRot) { var tmp = w; w = d; d = tmp; }
+      var sz3 = [w, hh, d], c = hit.p.map(function (v, i) { return v + hit.n[i] * (sz3[i] * .5 + .01); });
+      var nb = { x: Math.round(c[0] - w / 2), y: Math.round(c[1] - hh / 2), z: Math.round(c[2] - d / 2), w: w, h: hh, d: d, c: hex(PAL[color][1]), hexc: PAL[color][1], user: 1 };
+      if (overlap(nb, abox(me))) return;
+      for (var i = 0; i < boxes.length; i++) if (!boxes[i].kill && overlap(nb, boxes[i])) return;
+      if (boxes.filter(function (b) { return b.user; }).length >= 3000) { toast('Brick limit', '3000 bricks per place'); return; }
+      boxes.push(nb); undo.push({ k: 'add', b: nb }); afterEdit({ op: 'add', b: [nb.x, nb.y, nb.z, nb.w, nb.h, nb.d, nb.hexc] }); sfx('place');
+    } else if (k === 'paint') {
+      var b = hit.box; if (b.kill || b.lava) return;
+      undo.push({ k: 'paint', b: b, c: b.c, hc: b.hexc }); b.c = hex(PAL[color][1]); b.hexc = PAL[color][1]; if (!b.user) b.painted = 1;
+      afterEdit({ op: 'paint', at: [b.x, b.y, b.z], c: b.hexc }); sfx('place');
+    } else if (k === 'delete') {
+      var bb = hit.box; if (bb.base || bb.spawn || bb.kill || bb.win || bb.checkpoint) { toast('Locked', 'That part belongs to the map'); return; }
+      boxes.splice(boxes.indexOf(bb), 1); undo.push({ k: 'del', b: bb }); afterEdit({ op: 'del', at: [bb.x, bb.y, bb.z] }); sfx('crack');
+    }
+  }
+  function afterEdit(op) { staticDirty = true; savePlace(); if (net && op) net.send({ t: 'edit', e: op }); }
+  function doUndo() {
+    var u = undo.pop(); if (!u) return;
+    if (u.k === 'add') { boxes.splice(boxes.indexOf(u.b), 1); afterEdit({ op: 'del', at: [u.b.x, u.b.y, u.b.z] }); }
+    else if (u.k === 'paint') { u.b.c = u.c; u.b.hexc = u.hc; afterEdit(u.hc ? { op: 'paint', at: [u.b.x, u.b.y, u.b.z], c: u.hc } : null); }
+    else { boxes.push(u.b); afterEdit({ op: 'add', b: [u.b.x, u.b.y, u.b.z, u.b.w, u.b.h, u.b.d, u.b.hexc || '#a3a2a5'] }); }
+  }
+  function findBoxAt(at) { for (var i = 0; i < boxes.length; i++) { var b = boxes[i]; if (b.x === at[0] && b.y === at[1] && b.z === at[2]) return b; } return null; }
+  function applyEdit(e) {
+    if (e.op === 'add') { var q = e.b; if (!findBoxAt(q)) boxes.push({ x: q[0], y: q[1], z: q[2], w: q[3], h: q[4], d: q[5], c: hex(q[6]), hexc: q[6], user: 1 }); }
+    else if (e.op === 'del') { var b = findBoxAt(e.at); if (b && !b.base && !b.spawn) boxes.splice(boxes.indexOf(b), 1); }
+    else if (e.op === 'paint') { var p = findBoxAt(e.at); if (p) { p.c = hex(e.c); p.hexc = e.c; } }
+    staticDirty = true;
+  }
+
+  // egg toss projectiles + splats
+  var shots = [], bits = [];
+  function toss(a, aim) {
+    var c = Math.cos(a.yaw), s = Math.sin(a.yaw), from = [a.p[0] + 1.5 * c, a.p[1] + 4.6, a.p[2] - 1.5 * s];
+    var d = [aim[0] - from[0], aim[1] - from[1], aim[2] - from[2]], L = Math.hypot(d[0], d[1], d[2]) || 1, sp = 60;
+    shots.push({ p: from, v: [d[0] / L * sp, d[1] / L * sp + 6, d[2] / L * sp], t: 3, by: a, c: hex(['#ff7fb0', '#3b9be0', '#f5cd30', '#4bd18a'][Math.random() * 4 | 0]) });
+    a.emote = null; if (a.isMe) sfx('toss');
+  }
+  function splat(p, c) { for (var i = 0; i < 10; i++) bits.push({ p: p.slice(), v: [(Math.random() - .5) * 18, Math.random() * 14, (Math.random() - .5) * 18], t: .8 + Math.random() * .4, c: Math.random() < .5 ? c : [1, .9, .3] }); }
+
+  /* ---------------- chat ---------------- */
+  var BAD = /\b(fuck|shit|bitch|cunt|nigg\w*|fag\w*|porra|caralho|puta|merda|buceta|viado)\b/gi;
+  function filter(t) { return t.replace(BAD, function (w) { return new Array(w.length + 1).join('#'); }); }
+  function log(who, text, sys) { var p = document.createElement('p'); if (sys) p.className = 'sys'; var b = document.createElement('b'); b.textContent = who + ': '; p.appendChild(b); p.appendChild(document.createTextNode(text)); $('log').appendChild(p); while ($('log').children.length > 9) $('log').firstChild.remove(); }
+  function bubble(a, text) { a.bub.textContent = text; a.bub.hidden = false; a.bubT = 6; }
+  var lastSay = 0;
+  function say(text) {
+    text = filter(text.slice(0, 100));
+    var em = /^\/e\s+(wave|dance|cheer)$/i.exec(text) || /^\/(wave|dance|cheer)$/i.exec(text);
+    if (em) { me.emote = em[1].toLowerCase(); me.emoteT = 0; if (net) net.send({ t: 'emote', e: me.emote }); return; }
+    if (now - lastSay < .8) { log('Eggverse', 'Slow down a little!', true); return; }
+    lastSay = now;
+    log(me.name, text); bubble(me, text);
+    if (net) net.send({ t: 'chat', text: text });
+    else botsReact(text);
+  }
+  $('msg').addEventListener('focus', function () { for (var k in keys) keys[k] = false; });
+  $('btnChat').onclick = function () { var c = $('chat'); c.classList.toggle('closed'); if (!c.classList.contains('closed')) $('msg').focus(); };
+  $('btnPlayers').onclick = function () { $('players').classList.toggle('closed'); };
+  if (touch) { $('chat').classList.add('closed'); $('players').classList.add('closed'); }
+
+  /* ---------------- toast / status / health ---------------- */
+  var toastT = 0;
+  function toast(t, sub) { $('toast').innerHTML = esc(t) + (sub ? '<small>' + esc(sub) + '</small>' : ''); $('toast').classList.add('on'); toastT = 2.6; }
+  function status(html) { var s = $('status'); if (!html) { s.hidden = true; return; } s.hidden = false; s.innerHTML = html; }
+  function updateHealth() { var h = me ? me.hp : 100; $('hpfill').style.width = h + '%'; $('health').classList.toggle('low', h < 35); }
+
+  /* ---------------- bots (offline practice companions) ---------------- */
+  var BOT_NAMES = ['Pip', 'Sunny', 'Omelo', 'Bram', 'Yolanda', 'Scramble', 'Henrietta', 'Cluck'];
+  var BOT_LINES = ['hi!', 'nice hat', 'this place is egg-cellent', 'anyone wanna race?', 'lol', 'brb', 'wheee', 'I love this nest', 'who wants to build?', 'cool eggo!', 'o/'];
+  function randomAvatar(i) {
+    var cols = ['#c4281c', '#0d69ac', '#f5cd30', '#4b974b', '#8b6fc9', '#f5a623', '#1fa39a', '#ff7fb0', '#2b2b2e', '#f2f0e6'], r = function () { return cols[Math.random() * cols.length | 0]; };
+    var hats = ['hat_party', 'hat_yolkcap', 'hat_straw', 'hat_chick', 'hat_phones', 'hat_antenna', null, null], shells = ['shell_plain', 'shell_speckled', 'shell_polka', 'shell_striped', 'shell_crack'], faces = ['face_smile', 'face_grin', 'face_cool', 'face_sleepy'];
+    var arm = r(), leg = r();
+    return { colors: { shell: ['#f2f0e6', '#f7e0b5', '#e9cfa3', '#dff1ff', '#ffe1ec'][i % 5], torso: r(), larm: arm, rarm: arm, lleg: leg, rleg: leg }, hat: hats[Math.random() * hats.length | 0], shell: shells[i % shells.length], face: faces[Math.random() * faces.length | 0], back: Math.random() < .3 ? 'back_pack' : null };
+  }
+  function spawnBots(n) {
+    for (var i = 0; i < n; i++) {
+      var name = BOT_NAMES[(i + (Math.random() * 8 | 0)) % BOT_NAMES.length] + '_' + (10 + (Math.random() * 89 | 0));
+      makeActor({ id: 'bot' + i, name: name, avatar: randomAvatar(i), bot: true, p: [spawn[0] + (Math.random() - .5) * 30, spawn[1] + 2, spawn[2] + (Math.random() - .5) * 30] });
+    }
+  }
+  function stepBot(a, dt) {
+    a.think -= dt;
+    if (a.think <= 0) {
+      a.think = 2 + Math.random() * 5;
+      var r = Math.random();
+      if (r < .55) a.target = [spawn[0] + (Math.random() - .5) * 70, spawn[2] + (Math.random() - .5) * 70];
+      else if (r < .75) { a.target = null; if (Math.random() < .35) { a.emote = ['wave', 'dance', 'cheer'][Math.random() * 3 | 0]; } }
+      else if (me && !me.dead) a.target = [me.p[0] + (Math.random() - .5) * 12, me.p[2] + (Math.random() - .5) * 12];
+      if (Math.random() < .08) { var line = BOT_LINES[Math.random() * BOT_LINES.length | 0]; bubble(a, line); log(a.name, line); }
+    }
+    var ix = 0, iz = 0, jump = false;
+    if (a.target) {
+      var dx = a.target[0] - a.p[0], dz = a.target[1] - a.p[2], L = Math.hypot(dx, dz);
+      if (L < 2) a.target = null; else { ix = dx / L * .75; iz = dz / L * .75; if (Math.hypot(a.v[0], a.v[2]) > 1 && a.ground && Math.random() < dt * .6) jump = true; }
+      if (a.stuckT === undefined) a.stuckT = 0;
+      var moved = a.lastP ? Math.hypot(a.p[0] - a.lastP[0], a.p[2] - a.lastP[1]) : 1; a.lastP = [a.p[0], a.p[2]];
+      if (moved < dt * 2) { a.stuckT += dt; if (a.stuckT > .4) { jump = true; } if (a.stuckT > 1.5) { a.target = null; a.stuckT = 0; } } else a.stuckT = 0;
+    }
+    stepActor(a, dt, ix, iz, jump);
+  }
+  function botsReact(text) {
+    actors.forEach(function (a) {
+      if (!a.bot || Math.random() > .4) return;
+      setTimeout(function () {
+        if (actors.indexOf(a) < 0) return;
+        var reply = /\b(hi|hello|hey|oi|ola|olá)\b/i.test(text) ? ['hi ' + me.name + '!', 'hey!', 'hello :)'][Math.random() * 3 | 0] : BOT_LINES[Math.random() * BOT_LINES.length | 0];
+        bubble(a, reply); log(a.name, reply);
+      }, 700 + Math.random() * 1600);
+    });
+  }
+
+  /* ---------------- game modes ---------------- */
+  var mode = { won: false, eggs: world.eggs ? world.eggs.map(function (e) { return Object.assign({ got: false }, e); }) : null, found: 0, timer: nest.timer || 0, round: null, roundT: 12, hazards: [], floodY: -5, ended: false };
+  function modeStep(dt) {
+    if (!me) return;
+    // touches: kill, win, checkpoint
+    if (!me.dead) {
+      var bb = abox(me); bb.y -= .05; bb.h += .1; bb.x -= .02; bb.w += .04; bb.z -= .02; bb.d += .04;
+      for (var i = 0; i < boxes.length; i++) {
+        var b = boxes[i]; if (!overlap(bb, b)) continue;
+        if (b.kill) { if (b.water) crack(me, 'Eggs can\'t swim!'); else crack(me, 'Lava is hot!'); return; }
+        if (b.checkpoint && spawn._cp !== b.checkpoint) { spawn = [b.x + b.w / 2, b.y + b.h, b.z + b.d / 2]; spawn._cp = b.checkpoint; sfx('coin'); toast('Checkpoint ' + b.checkpoint, 'Progress saved'); }
+        if (b.win && !mode.won) {
+          mode.won = true; sfx('win'); me.emote = 'cheer';
+          Store.reward(nest.reward || 0, 'win:' + nest.id).then(function (n) { toast('You beat ' + nest.name + '!', n ? '+' + n + ' Crumbs' : 'Great run!'); renderPlayers(); });
+          log('Eggverse', me.name + ' reached the golden block!', true);
+          if (net) net.send({ t: 'chat', text: '★ reached the golden block!' });
+        }
+      }
+    }
+    if (mode.eggs) {
+      if (!mode.ended) {
+        mode.timer -= dt;
+        mode.eggs.forEach(function (e) {
+          if (e.got || me.dead) return;
+          if (Math.hypot(e.p[0] - me.p[0], e.p[1] - (me.p[1] + 2), e.p[2] - me.p[2]) < 3.2) {
+            e.got = true; mode.found++; sfx('coin'); splat(e.p, e.c);
+            Store.reward(nest.eggReward || 5, 'egg:' + nest.id).then(function (n) { if (n) { toast('Egg found!', '+' + n + ' Crumbs'); renderPlayers(); } });
+          }
+        });
+        if (mode.timer <= 0 || mode.found === mode.eggs.length) { mode.ended = true; toast(mode.found === mode.eggs.length ? 'All eggs found!' : 'Time\'s up!', 'You found ' + mode.found + ' of ' + mode.eggs.length + ' eggs'); sfx('win'); setTimeout(function () { mode.eggs.forEach(function (e) { e.got = false; }); mode.found = 0; mode.timer = nest.timer; mode.ended = false; toast('New hunt!', 'The eggs are back'); }, 8000); }
+      }
+      var s = Math.max(0, Math.ceil(mode.timer)), mm = Math.floor(s / 60), ss = s % 60;
+      status('Eggs: <b>' + mode.found + '/' + mode.eggs.length + '</b> &nbsp; Time: <b>' + mm + ':' + (ss < 10 ? '0' : '') + ss + '</b>');
+    }
+    if (nest.rounds) roundsStep(dt);
+  }
+  var ROUNDS = [
+    { id: 'bricks', name: 'Brick Rain', msg: 'Bricks are falling from the sky!' },
+    { id: 'meteors', name: 'Meteor Eggs', msg: 'Giant eggs are crashing down!' },
+    { id: 'flood', name: 'Flood', msg: 'The sea is rising! Get up high!' },
+    { id: 'wind', name: 'Gusty Wind', msg: 'Hold on to your hats!' }
+  ];
+  function roundsStep(dt) {
+    mode.roundT -= dt;
+    if (!mode.round) {
+      status('The next storm arrives in <b>' + Math.max(0, Math.ceil(mode.roundT)) + '</b> seconds');
+      if (mode.roundT <= 0) {
+        mode.round = ROUNDS[Math.random() * ROUNDS.length | 0]; mode.roundT = 25; mode.alive = !me.dead;
+        toast(mode.round.name, mode.round.msg); log('Eggverse', mode.round.msg, true); sfx('hurt');
+      }
+      return;
+    }
+    status('<b>' + mode.round.name + '</b> · survive <b>' + Math.max(0, Math.ceil(mode.roundT)) + '</b>s');
+    if (me.dead) mode.alive = false;
+    var R = mode.round.id;
+    if (R === 'bricks' && Math.random() < dt * 9) mode.hazards.push({ k: 'brick', p: [(Math.random() - .5) * 76, 90, (Math.random() - .5) * 76], v: [0, -20, 0], s: [2 + Math.random() * 3, 1, 2 + Math.random() * 3], c: hex(['#c4281c', '#0d69ac', '#f5cd30', '#4b974b', '#a3a2a5'][Math.random() * 5 | 0]), t: 6 });
+    if (R === 'meteors' && Math.random() < dt * 2.2) mode.hazards.push({ k: 'egg', p: [(Math.random() - .5) * 76, 110, (Math.random() - .5) * 76], v: [(Math.random() - .5) * 10, -40, (Math.random() - .5) * 10], s: [5, 5, 5], c: hex('#ffcf8a'), t: 6 });
+    if (R === 'flood') { mode.floodY = Math.min(2.6, mode.floodY + dt * .55); setFlood(mode.floodY); }
+    if (R === 'wind') { actors.forEach(function (a) { if (!a.dead && !a.remote) { a.p[0] += Math.sin(now * .7) * dt * 9; a.p[2] += Math.cos(now * .5) * dt * 4; } }); }
+    if (mode.roundT <= 0) {
+      if (mode.alive && !me.dead) { sfx('win'); Store.reward(nest.reward || 0, 'survive:' + nest.id).then(function (n) { toast('You survived!', n ? '+' + n + ' Crumbs' : ''); renderPlayers(); }); }
+      else toast('Round over', 'Survive the next one!');
+      mode.round = null; mode.roundT = 15; mode.floodY = -5; setFlood(-5); mode.hazards = [];
+    }
+  }
+  var floodBox = null;
+  function setFlood(y) {
+    if (!floodBox) { floodBox = boxes.filter(function (b) { return b.water && b.kill; })[0]; if (floodBox) floodBox.baseY = floodBox.y; }
+    if (!floodBox) return; var ny = Math.max(floodBox.baseY, y - floodBox.h); if (Math.abs(ny - floodBox.y) > .001) { floodBox.y = ny; staticDirty = true; }
+  }
+  function hazardsStep(dt) {
+    for (var i = mode.hazards.length - 1; i >= 0; i--) {
+      var h = mode.hazards[i]; h.t -= dt; h.v[1] -= 40 * dt;
+      for (var k = 0; k < 3; k++) h.p[k] += h.v[k] * dt;
+      var gy = groundBelow(h.p[0], h.p[1] + 4, h.p[2]);
+      if (h.p[1] - h.s[1] / 2 < gy) {
+        if (h.k === 'egg') { splat(h.p, h.c); actors.forEach(function (a) { if (a.remote) return; var d = Math.hypot(a.p[0] - h.p[0], a.p[2] - h.p[2]); if (d < 9 && Math.abs(a.p[1] - gy) < 6) { damage(a, 45, 'Squashed by a meteor egg!'); a.v[1] = 30; } }); sfx('crack'); mode.hazards.splice(i, 1); continue; }
+        h.p[1] = gy + h.s[1] / 2; h.v = [0, 0, 0];
+      }
+      if (h.k === 'brick' && h.v[1] < -5) actors.forEach(function (a) { if (a.remote || a.dead) return; if (Math.abs(a.p[0] - h.p[0]) < h.s[0] / 2 + 1 && Math.abs(a.p[2] - h.p[2]) < h.s[2] / 2 + 1 && h.p[1] > a.p[1] && h.p[1] < a.p[1] + HH + 1) { damage(a, 30, 'Bonked by a brick!'); h.v = [0, 0, 0]; } });
+      if (h.t <= 0) mode.hazards.splice(i, 1);
+    }
+  }
+
+  /* ---------------- menu ---------------- */
+  function openMenu() { $('menu').hidden = false; if (document.pointerLockElement) document.exitPointerLock(); }
+  function closeMenu() { $('menu').hidden = true; cv.focus(); }
+  $('btnMenu').onclick = openMenu;
+  $('btnLeave').onclick = function () { location.href = '/games.html'; };
+  $('optQ').value = settings.q; $('optS').value = settings.sound; $('optCam').value = settings.cam;
+  $('optQ').onchange = function () { settings.q = this.value; saveSettings(); resize(); };
+  $('optS').onchange = function () { settings.sound = this.value; saveSettings(); };
+  $('optCam').oninput = function () { settings.cam = +this.value; saveSettings(); };
+  $('menu').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-act]'); if (!b) { if (e.target === $('menu')) closeMenu(); return; }
+    var a = b.dataset.act;
+    if (a === 'resume') closeMenu();
+    if (a === 'reset') { closeMenu(); crack(me, 'Reset'); }
+    if (a === 'leave') location.href = '/games.html';
+    if (a === 'help') { closeMenu(); toast('Controls', touch ? 'Left thumb moves · right thumb turns · pinch zooms' : 'WASD move · Space jump · right-drag camera · Shift lock'); }
+  });
+  $('btnZoomIn').onclick = function () { camDist = clampDist(camDist * .8); };
+  $('btnZoomOut').onclick = function () { camDist = clampDist(camDist * 1.25); };
+  $('btnFull').onclick = function () {
+    var d = document.documentElement;
+    if (document.fullscreenElement || document.webkitFullscreenElement) { (document.exitFullscreen || document.webkitExitFullscreen).call(document); return; }
+    var p = (d.requestFullscreen || d.webkitRequestFullscreen); if (p) { var r = p.call(d); if (r && r.then) r.then(lockLandscape).catch(function () {}); }
+  };
+  function lockLandscape() { try { if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(function () {}); } catch (e) {} }
+
+  /* ---------------- networking ---------------- */
+  var net = null;
+  function startNet() {
+    if (!CFG.server || !window.EggNet) return false;
+    net = window.EggNet.connect(CFG.server, nest.id, profile, {
+      welcome: function (m) {
+        log('Eggverse', 'Connected to server · ' + (m.players.length + 1) + ' in this Clutch', true);
+        m.players.forEach(addRemote); (m.edits || []).forEach(applyEdit);
+        if (m.you) { me.id = m.you.id; me.name = m.you.name; me.el.querySelector('.nm').textContent = me.name; renderPlayers(); }
+      },
+      join: function (p) { addRemote(p); log('Eggverse', p.name + ' joined', true); },
+      leave: function (id) { var a = byId(id); if (a) { log('Eggverse', a.name + ' left', true); removeActor(a); } },
+      state: function (list) { list.forEach(function (s) { var a = byId(s.id); if (!a) return; a.tp = s.p; a.tyaw = s.yaw; a.walk = s.walk; a.air = s.air; if (s.emote !== undefined) a.emote = s.emote; }); },
+      chat: function (m) { var a = byId(m.id); var n = a ? a.name : m.name; log(n, m.text); if (a) bubble(a, m.text); },
+      sys: function (text) { log('Eggverse', text, true); },
+      emote: function (m) { var a = byId(m.id); if (a) a.emote = m.e; },
+      crack: function (m) { var a = byId(m.id); if (a) crack(a); },
+      toss: function (m) { var a = byId(m.id); if (a) toss(a, m.aim); },
+      edit: function (m) { applyEdit(m.e); },
+      avatar: function (m) { var a = byId(m.id); if (a) a.avatar = m.avatar; },
+      close: function () { log('Eggverse', 'Disconnected from the server. Reload to rejoin.', true); actors.filter(function (a) { return a.remote; }).forEach(removeActor); net = null; }
+    });
+    return true;
+  }
+  function byId(id) { for (var i = 0; i < actors.length; i++) if (actors[i].id === id && !actors[i].isMe) return actors[i]; return null; }
+  function addRemote(p) { if (byId(p.id)) return; var a = makeActor({ id: p.id, name: p.name, avatar: p.avatar, remote: true, p: p.p || spawn, crumbs: p.crumbs }); a.tp = a.p.slice(); }
+  var sendT = 0;
+
+  /* ---------------- frame loop ---------------- */
+  var started = false, now = 0, last = performance.now();
+  function shadowItem(a) { var gy = groundBelow(a.p[0], a.p[1] + .5, a.p[2]); if (gy < -1e8 || a.p[1] - gy > 40) return null; var k = Math.max(.3, 1 - (a.p[1] - gy) / 30); return { mesh: 'disc', m: M.chain(M.T(a.p[0], gy + .06, a.p[2]), M.S(3.2 * k, 1, 2.4 * k)), c: [0, 0, 0], alpha: .28 * k }; }
+  function frame(t) {
+    var dt = Math.min(.05, Math.max(0, (t - last) / 1000)); last = t; now += dt;
+    if (started && me) {
+      var ix = 0, iz = 0;
+      if (!typing() && $('menu').hidden) { if (keys.KeyW || keys.ArrowUp) iz += 1; if (keys.KeyS || keys.ArrowDown) iz -= 1; if (keys.KeyA || keys.ArrowLeft) ix -= 1; if (keys.KeyD || keys.ArrowRight) ix += 1; }
+      ix += stick[0]; iz += stick[1]; var l = Math.hypot(ix, iz); if (l > 1) { ix /= l; iz /= l; }
+      if (keys.KeyQ) camYaw += dt * 2.2; if (keys.KeyE) camYaw -= dt * 2.2;
+      var fx = -Math.sin(camYaw), fz = -Math.cos(camYaw), rx = Math.cos(camYaw), rz = -Math.sin(camYaw);
+      // movers
+      movers.forEach(function (b) { var nx = b.mover.ox + Math.sin(now * b.mover.speed) * b.mover.amp; b.mdx = nx - b.x; b.x = nx; });
+      stepActor(me, dt, fx * iz + rx * ix, fz * iz + rz * ix, (keys.Space || jumpHeld) && !typing());
+      actors.forEach(function (a) {
+        if (a.bot) stepBot(a, dt);
+        else if (a.remote) {
+          if (a.tp) { var k = Math.min(1, dt * 12); for (var i = 0; i < 3; i++) a.p[i] += (a.tp[i] - a.p[i]) * k; var dy = Math.atan2(Math.sin(a.tyaw - a.yaw), Math.cos(a.tyaw - a.yaw)); a.yaw += dy * k; }
+          if (a.walk > .1) a.phase += dt * 9;
+          if (a.dead) { stepActorDead(a, dt); }
+        }
+        if (a.emote) { a.emoteT += dt; if (a.emoteT > 6) { a.emote = null; a.emoteT = 0; } }
+        if (!a.dead && a.hp < 100 && !a.remote) { a.hp = Math.min(100, a.hp + dt * 2); if (a.isMe) updateHealth(); }
+      });
+      modeStep(dt); hazardsStep(dt);
+      shots.forEach(function (s) { s.v[1] -= 40 * dt; for (var i = 0; i < 3; i++) s.p[i] += s.v[i] * dt; s.t -= dt;
+        var hit = null; for (var k = 0; k < boxes.length && !hit; k++) { var b = boxes[k]; if (solid(b) && s.p[0] > b.x && s.p[0] < b.x + b.w && s.p[1] > b.y && s.p[1] < b.y + b.h && s.p[2] > b.z && s.p[2] < b.z + b.d) hit = b; }
+        actors.forEach(function (a) { if (a !== s.by && !a.dead && Math.abs(a.p[0] - s.p[0]) < 1.4 && Math.abs(a.p[2] - s.p[2]) < 1.4 && s.p[1] > a.p[1] && s.p[1] < a.p[1] + HH + .5) { hit = true; if (a.bot && Math.random() < .6) { var r = ['hey!', 'lol', 'egg fight!', 'rude :P'][Math.random() * 4 | 0]; bubble(a, r); log(a.name, r); } } });
+        if (hit) { s.t = 0; splat(s.p, s.c); if (s.by.isMe) sfx('crack'); } });
+      shots = shots.filter(function (s) { return s.t > 0; });
+      bits.forEach(function (b) { b.v[1] -= 40 * dt; for (var i = 0; i < 3; i++) b.p[i] += b.v[i] * dt; b.t -= dt; var gy = groundBelow(b.p[0], b.p[1] + .5, b.p[2]); if (b.p[1] < gy + .15) { b.p[1] = gy + .15; b.v = [b.v[0] * .5, 0, b.v[2] * .5]; } });
+      bits = bits.filter(function (b) { return b.t > 0; });
+      if (net) { sendT -= dt; if (sendT <= 0) { sendT = .1; net.send({ t: 's', p: me.p.map(function (v) { return Math.round(v * 100) / 100; }), yaw: Math.round(me.yaw * 100) / 100, walk: Math.round(me.walk * 10) / 10, air: me.air, emote: me.emote }); } }
+    } else { camYaw += dt * .12; }
+
+    if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('toast').classList.remove('on'); }
+    if (staticDirty) { eng.setStatic(boxes); staticDirty = false; }
+
+    // camera
+    var focus = me ? me.p : spawn, tgt = [focus[0], Math.max(focus[1], -40) + 4.6, focus[2]];
+    if (shiftLock) { tgt[0] += Math.cos(camYaw) * 1.6; tgt[2] -= Math.sin(camYaw) * 1.6; }
+    var dist = started ? camDist : 34;
+    // pull camera in if a wall is between the egg and the camera
+    var dir = [Math.cos(camPitch) * Math.sin(camYaw), Math.sin(camPitch), Math.cos(camPitch) * Math.cos(camYaw)];
+    var occl = SE.rayBoxes(tgt, dir, boxes.filter(function (b) { return solid(b) && b.h > 2 && !b.base; }), dist);
+    if (occl) dist = Math.max(3, occl.t - .8);
+    cam.target = tgt; cam.eye = [tgt[0] + dir[0] * dist, tgt[1] + dir[1] * dist, tgt[2] + dir[2] * dist];
+    if (cam.eye[1] < -3 && tgt[1] > 0) cam.eye[1] = -3;
+
+    // draw list
+    var list = [];
+    actors.forEach(function (a) {
+      if (a.dead && a.pieces) { list.push.apply(list, Eggo.piecesDraw(a.pieces)); return; }
+      if (!catalog) return;
+      list.push.apply(list, Eggo.build(a.avatar, catalog, actorState(a, now)));
+      var sh = shadowItem(a); if (sh) list.push(sh);
+    });
+    movers.forEach(function (b) { list.push({ mesh: 'cube', m: M.chain(M.T(b.x + b.w / 2, b.y + b.h / 2, b.z + b.d / 2), M.S(b.w, b.h, b.d)), c: b.c, stud: true }); });
+    if (mode.eggs) mode.eggs.forEach(function (e) { if (e.got) return; var bob = Math.sin(now * 2 + e.p[0]) * .25; list.push({ mesh: 'egg', egg: true, face: -1, pat: e.pat, patC: e.patC, m: M.chain(M.T(e.p[0], e.p[1] + bob, e.p[2]), M.RY(now * 1.5 + e.p[2]), M.S(1.2, 1.4, 1.2)), c: e.c, glow: .15 + .1 * Math.sin(now * 4) }); });
+    mode.hazards.forEach(function (h) { list.push(h.k === 'egg' ? { mesh: 'egg', egg: true, face: 4, m: M.chain(M.T(h.p[0], h.p[1], h.p[2]), M.RX(now * 3), M.S(h.s[0], h.s[1] * 1.2, h.s[2])), c: h.c, glow: .2 } : { mesh: 'cube', stud: true, m: M.chain(M.T(h.p[0], h.p[1], h.p[2]), M.S(h.s[0], h.s[1], h.s[2])), c: h.c }); });
+    shots.forEach(function (s) { list.push({ mesh: 'egg', egg: true, face: -1, m: M.chain(M.T(s.p[0], s.p[1], s.p[2]), M.S(.6, .7, .6)), c: s.c }); });
+    bits.forEach(function (b) { var k = Math.min(1, b.t * 2) * .45; list.push({ mesh: 'cube', m: M.chain(M.T(b.p[0], b.p[1], b.p[2]), M.S(k, k, k)), c: b.c }); });
+    if (hover && started && toolName() !== 'walk') list.push({ mesh: 'cube', m: M.chain(M.T(hover.box.x + hover.box.w / 2, hover.box.y + hover.box.h / 2, hover.box.z + hover.box.d / 2), M.S(hover.box.w + .12, hover.box.h + .12, hover.box.d + .12)), c: toolName() === 'delete' ? [1, .2, .2] : [1, 1, .4], alpha: .35 });
+    if (world.signs) world.signs.forEach(function (s) { /* drawn as DOM tag */ });
+
+    eng.render(cam, list, now);
+    placeTags();
+    requestAnimationFrame(frame);
+  }
+  function stepActorDead(a, dt) { a.dead -= dt; if (a.pieces) a.pieces.forEach(function (q) { q.v[1] -= 110 * dt; for (var i = 0; i < 3; i++) { q.p[i] += q.v[i] * dt; q.r[i] += q.w[i] * dt; } var gy = groundBelow(q.p[0], q.p[1] + 1, q.p[2]); if (q.p[1] < gy + .4) { q.p[1] = gy + .4; if (q.v[1] < 0) q.v[1] *= -.3; q.v[0] *= .8; q.v[2] *= .8; } }); if (a.dead <= 0) { a.dead = 0; a.pieces = null; a.hp = 100; } }
+
+  var signEls = [];
+  if (world.signs) world.signs.forEach(function (s) { var el = document.createElement('div'); el.innerHTML = '<span style="font:900 40px Arial Black,Arial;color:#e8302a;text-shadow:0 3px 0 #000">' + esc(s.text) + '</span>'; $('tags').appendChild(el); signEls.push({ s: s, el: el }); });
+  function placeTags() {
+    var VP = eng.getVP(), W = innerWidth, H = innerHeight;
+    function put(el, p, maxD) {
+      var c = M.xf(VP, p), d = Math.hypot(p[0] - cam.eye[0], p[1] - cam.eye[1], p[2] - cam.eye[2]);
+      var vis = c[3] > 0 && Math.abs(c[0]) < 1.1 && Math.abs(c[1]) < 1.2 && d < maxD;
+      el.style.display = vis ? '' : 'none';
+      if (vis) el.style.transform = 'translate(' + ((c[0] * .5 + .5) * W) + 'px,' + ((-c[1] * .5 + .5) * H) + 'px) translate(-50%,-100%)';
+      return vis;
+    }
+    actors.forEach(function (a) {
+      a.el.style.left = '0'; a.el.style.top = '0';
+      var vis = !a.dead && put(a.el, [a.p[0], a.p[1] + 7.1, a.p[2]], a.isMe ? 999 : 140);
+      if (!vis && a.dead) a.el.style.display = 'none';
+      a.hpEl.hidden = a.hp >= 100 || a.remote; if (!a.hpEl.hidden) a.hpEl.firstChild.style.width = a.hp + '%';
+      if (a.bubT > 0) { a.bubT -= 1 / 60; if (a.bubT <= 0) a.bub.hidden = true; }
+    });
+    signEls.forEach(function (o) { o.el.style.left = '0'; o.el.style.top = '0'; put(o.el, o.s.p, 300); });
+  }
+
+  /* ---------------- boot ---------------- */
+  var bar = $('loadBar');
+  bar.style.width = '35%';
+  Store.refresh().then(function () { profile = Store.get(); return Store.catalog(); }).then(function (c) {
+    catalog = c; bar.style.width = '75%';
+    me = makeActor({ id: 'me', name: profile.name, avatar: profile.avatar, isMe: true, p: spawn });
+    me.yaw = Math.PI;
+    try { $('loadPic').style.backgroundImage = 'url(' + Eggo.snapshot({ w: 400, h: 150, boxes: boxes.filter(function (b) { return !b.hidden; }), sky: nest.sky, cam: { eye: [spawn[0] + 30, spawn[1] + 22, spawn[2] + 40], target: [spawn[0], spawn[1] + 2, spawn[2]], fov: 1 }, list: Eggo.build(profile.avatar, catalog, { p: spawn, yaw: .6, t: 1, emote: 'wave' }) }) + ')'; } catch (e) {}
+    bar.style.width = '100%';
+    $('loadMsg').textContent = (eng.mode === 'webgl' ? '' : 'Compatibility mode (no WebGL): simpler graphics. ') + (CFG.server ? 'Online · server ready' : 'Offline world · practice bots');
+    $('go').hidden = false; $('go').focus();
+  }).catch(function (e) { $('loadMsg').textContent = 'Could not load the game: ' + e.message; });
+
+  $('go').onclick = function () {
+    try { var A = window.AudioContext || window.webkitAudioContext; if (A) ac = new A(); } catch (e) {}
+    $('loading').remove(); $('hud').hidden = false; started = true; cv.focus();
+    Store.visit(nest.id);
+    camYaw = nest.camYaw || 0;
+    log('Eggverse', 'Welcome to ' + nest.name + ', ' + profile.name + '!', true);
+    if (!startNet()) {
+      if (nest.id !== 'lava-leap') spawnBots(nest.id === 'egg-town' ? 5 : 3);
+      log('Eggverse', 'Offline mode: these Eggos are practice bots.', true);
+    }
+    if (eng.mode !== 'webgl') log('Eggverse', 'Running in Canvas compatibility mode.', true);
+    if (touch) lockLandscape();
+    updateHealth();
+  };
+  Store.onChange(function () { renderPlayers(); });
+  window.EggGame = { me: function () { return me; }, boxes: boxes, actors: actors, mode: mode, engine: eng };
+  requestAnimationFrame(frame);
+})();

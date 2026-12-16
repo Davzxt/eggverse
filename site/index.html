@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1b5fc6">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Eggverse">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/icon-192.png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<link rel="stylesheet" href="/css/site.css">
+<title>Eggverse · The free online egg-building game</title>
+<meta name="description" content="Eggverse is a free retro 3D world where you play as an Eggo, build with studded bricks, hunt eggs, beat obbies and hang out. Play in your browser, on your phone or on desktop.">
+</head>
+<body data-page="home">
+<div id="hdr"></div>
+<main id="page" class="wrap">
+<section class="hero">
+  <div class="login" id="loginBox"></div>
+  <div class="show"><canvas id="showcase" aria-label="Eggverse live preview"></canvas><div class="cap">Hatch, build and play · Eggverse</div><div class="ctl"><span>▶</span><span id="showT">0:00</span><span class="tr"><i id="showBar"></i></span><span>LIVE</span></div></div>
+  <a class="roundplay" href="/games.html">Play<br>Now</a>
+</section>
+<div class="cols">
+  <div class="main box white">
+    <div class="promo"><h2>The FREE online<br>egg-building game.</h2><a class="btn green huge" href="/games.html">▶ PLAY NOW</a></div>
+    <div style="height:20px"></div>
+    <div class="feat" id="feat"></div>
+  </div>
+  <div class="side" style="width:310px">
+    <div class="box parents"><h2 class="ph">Parents</h2><div class="in"><p>Eggverse is a friendly place on the internet where kids can build and play together. Chat is filtered, guests have limited chat, and there is no real money in the game: Crumbs are earned only by playing.</p><div class="btns"><a class="btn grey" href="/about.html#parents">Learn More</a><a class="btn grey" href="/about.html#privacy">Privacy</a></div></div></div>
+    <div class="box"><h2 class="ph">Eggverse Stats</h2><div id="stats"></div></div>
+    <div class="box"><h2 class="ph">Eggverse News</h2><ul class="news">
+      <li><a href="/about.html#news">Shell Engine 0.2 is here: clouds, lava and a Canvas mode for old computers</a></li>
+      <li><a href="/play.html?nest=sky-storm">New Nest: Survive the Sky</a></li>
+      <li><a href="/download.html">Install Eggverse on your phone</a></li>
+      <li><a href="/catalog.html">New in the Catalog: Rainbow Shell</a></li>
+    </ul></div>
+  </div>
+</div>
+</main>
+<div id="ftr"></div>
+<script src="/js/config.js"></script>
+<script src="/js/shell.js"></script>
+<script src="/js/store.js"></script>
+<script src="/js/eggo.js"></script>
+<script src="/js/nests.js"></script>
+<script src="/js/site.js"></script>
+<script src="/js/pwa.js"></script>
+<script src="/js/home.js"></script>
+</body>
+</html>

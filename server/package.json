@@ -1,0 +1,15 @@
+{
+  "name": "eggverse-server",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Eggverse game server: accounts, profiles, catalog purchases and real-time Clutches over WebSocket.",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node src/selftest.js"
+  },
+  "engines": { "node": ">=18" },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}
