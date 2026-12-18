@@ -2,7 +2,7 @@
 # Eggverse server installer. Run on the VPS from the repository folder:
 #   bash server/install.sh
 # Options (environment variables):
-#   PORT=8080                      port for the server
+#   PORT=8787                      port for the server
 #   ORIGINS=https://x.vercel.app   site origins allowed to connect (default: *)
 #   SERVE_SITE=1                   also serve the website from this VPS
 #   TUNNEL=quick                   start a free Cloudflare quick tunnel (gives an https:// address, changes on restart)
@@ -34,7 +34,7 @@ cd "$HERE" && npm install --omit=dev --no-audit --no-fund
 # 3) config file
 if [ ! -f "$HERE/.env" ]; then
   cat > "$HERE/.env" <<CFG
-PORT=${PORT:-8080}
+PORT=${PORT:-8787}
 HOST=0.0.0.0
 DATA_DIR=$HERE/data
 SITE_DIR=$ROOT/site
@@ -87,6 +87,6 @@ if [ "${TUNNEL:-}" = "quick" ]; then
   fi
   pkill -f "cloudflared tunnel" 2>/dev/null || true
   nohup cloudflared tunnel --no-autoupdate --url "http://127.0.0.1:$PORT" > "$HERE/data/tunnel.log" 2>&1 &
-  for i in $(seq 1 30); do url="$(grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' "$HERE/data/tunnel.log" | head -1 || true)"; [ -n "$url" ] && break; sleep 1; done
+  for i in $(seq 1 30); do url="$(grep -ao 'https://[a-z0-9-]*\.trycloudflare\.com' "$HERE/data/tunnel.log" | head -1 || true)"; [ -n "$url" ] && break; sleep 1; done
   if [ -n "${url:-}" ]; then say "Public HTTPS address: $url"; say "Put it in site/js/config.js as server: '$url'"; else say "Tunnel did not start; see $HERE/data/tunnel.log"; fi
 fi
