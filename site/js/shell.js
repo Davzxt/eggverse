@@ -204,7 +204,8 @@
       '   else if(uFace<1.5){if(ell(q,vec2(-0.24,0.16),vec2(0.07,0.1))<1.0||ell(q,vec2(0.24,0.16),vec2(0.07,0.1))<1.0)c=ink;if(ell(q,vec2(0.0,-0.14),vec2(0.24,0.13))<1.0&&q.y<-0.12)c=vec3(0.55,0.08,0.1);}\n' +
       '   else if(uFace<2.5){if(q.y>0.07&&q.y<0.24&&abs(q.x)<0.42&&(abs(q.x)>0.05||q.y>0.18))c=vec3(0.05);float r=length(q-vec2(0.04,0.02));if(abs(r-0.26)<0.028&&q.y<-0.08&&q.x>-0.1&&q.x<0.24)c=ink;}\n' +
       '   else if(uFace<3.5){if(abs(q.y-0.14)<0.022&&abs(abs(q.x)-0.24)<0.09)c=ink;if(ell(q,vec2(0.0,-0.14),vec2(0.06,0.06))<1.0)c=ink;}\n' +
-      '   else{vec2 a=q-vec2(-0.24,0.15),b=q-vec2(0.24,0.15);if((abs(a.x+a.y)<0.03||abs(a.x-a.y)<0.03)&&length(a)<0.1)c=ink;if((abs(b.x+b.y)<0.03||abs(b.x-b.y)<0.03)&&length(b)<0.1)c=ink;float r=length(q-vec2(0.0,-0.28));if(abs(r-0.15)<0.03&&q.y>-0.2)c=ink;}\n' +
+      '   else if(uFace<4.5){vec2 a=q-vec2(-0.24,0.15),b=q-vec2(0.24,0.15);if((abs(a.x+a.y)<0.03||abs(a.x-a.y)<0.03)&&length(a)<0.1)c=ink;if((abs(b.x+b.y)<0.03||abs(b.x-b.y)<0.03)&&length(b)<0.1)c=ink;float r=length(q-vec2(0.0,-0.28));if(abs(r-0.15)<0.03&&q.y>-0.2)c=ink;}\n' +
+      '   else{vec2 a=abs(q-vec2(-0.24,0.15)),b=abs(q-vec2(0.24,0.15));vec3 gold=vec3(1.0,0.78,0.1);if((a.x<0.025&&a.y<0.13)||(a.y<0.025&&a.x<0.11)||(a.x+a.y<0.075))c=gold;if((b.x<0.025&&b.y<0.13)||(b.y<0.025&&b.x<0.11)||(b.x+b.y<0.075))c=gold;float r=length(q-vec2(0.0,0.08));if(abs(r-0.3)<0.03&&q.y<-0.05&&abs(q.x)<0.24)c=ink;}\n' +
       '   if(ell(q,vec2(-0.36,-0.04),vec2(0.08,0.05))<1.0||ell(q,vec2(0.36,-0.04),vec2(0.08,0.05))<1.0)c=mix(c,vec3(1.0,0.5,0.5),0.35);}\n' +
       ' }\n' +
       ' float l=uAmb+(1.0-uAmb)*max(dot(n,uSun),0.0)*0.95+0.06*n.y;\n' +
