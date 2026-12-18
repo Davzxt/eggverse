@@ -7,7 +7,7 @@ window.EGG_CONFIG = {
 
   // Where the desktop client installers are published (GitHub Releases from .github/workflows/desktop.yml).
   // Example: 'https://github.com/YOUR_USER/eggverse/releases/latest'
-  releases: '',
+  releases: 'https://github.com/Davzxt/eggverse/releases/latest',
 
   version: '0.2.0'
 };
