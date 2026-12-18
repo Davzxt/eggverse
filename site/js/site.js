@@ -7,7 +7,7 @@
   if (standalone) document.body.classList.add('app');
   var esc = function (s) { return String(s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); };
 
-  var NAV = [['home', '/', 'Home', '🏠'], ['games', '/games.html', 'Games', '🎮'], ['catalog', '/catalog.html', 'Catalog', '🛍️'], ['character', '/character.html', 'My Eggo', '🥚'], ['download', '/download.html', 'Download', '⬇️'], ['about', '/about.html', 'Help', '❔']];
+  var NAV = [['home', '/', 'Home', '🏠'], ['games', '/games.html', 'Games', '🎮'], ['catalog', '/catalog.html', 'Catalog', '🛍️'], ['character', '/character.html', 'My Eggo', '🥚'], ['download', '/download.html', 'Get App', '📲'], ['about', '/about.html', 'Help', '❔']];
 
   var top = document.getElementById('hdr');
   if (top) {

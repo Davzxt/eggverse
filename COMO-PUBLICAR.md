@@ -1,6 +1,6 @@
 # Como publicar o Eggverse
 
-São três partes: o **site** (Vercel), o **servidor** (sua VPS) e o **client desktop** (GitHub Releases).
+São duas partes: o **site** (Vercel) e o **servidor** (sua VPS).
 O site funciona sozinho em modo offline; o servidor liga contas, loja de verdade e multiplayer.
 
 ## 1. Site na Vercel
@@ -43,19 +43,6 @@ Faça commit e a Vercel publica de novo.
 - Logs: `server/data/server.log`. Banco de dados: `server/data/eggverse.db` (faça backup dessa pasta).
 - `SERVE_SITE=1` no `.env` faz a VPS servir o site também, se um dia quiser sair da Vercel.
 
-## 3. Client desktop (Windows, macOS, Linux)
-
-1. No GitHub, aba **Actions → Desktop client → Run workflow** (ou crie uma tag `v0.2.0`).
-2. Em uns 15 minutos aparecem os instaladores em **Releases** (.msi/.exe, .dmg, .AppImage/.deb).
-3. Coloque o link em `site/js/config.js`:
-
-```js
-releases: 'https://github.com/SEU_USUARIO/eggverse/releases/latest',
-```
-
-A página **Download** do site passa a mostrar os botões de download.
-
-> No macOS, como o app não é assinado pela Apple, na primeira vez é preciso clicar com o botão direito no app → **Abrir**.
 
 ## 4. App no celular (PWA)
 

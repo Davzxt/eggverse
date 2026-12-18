@@ -3,6 +3,3 @@ node_modules/
 .vercel
 server/data/
 server/.env
-desktop/src-tauri/target/
-desktop/src-tauri/gen/
-desktop/src-tauri/icons/

@@ -10,8 +10,6 @@ Everything here is original: the Eggverse name, the Eggo, the art, the maps and 
 |---|---|---|
 | `site/` | Website + browser game + installable mobile app (PWA). Plain HTML/CSS/JS, no build step. | Vercel (or any static host) |
 | `server/` | Game server: accounts, Crumbs, catalog purchases, real-time multiplayer (WebSocket), SQLite database. | Your VPS |
-| `desktop/` | Desktop client (Tauri 2) for Windows, macOS and Linux. | Built by GitHub Actions |
-| `.github/workflows/desktop.yml` | Builds the desktop installers and publishes them on GitHub Releases. | GitHub |
 
 ## Nests (games)
 
@@ -35,7 +33,7 @@ cd server && npm install && npm test && npm start
 
 Then put the server's public **https** address in `site/js/config.js` (`server: 'https://...'`).
 
-See **COMO-PUBLICAR.md** for the full deploy guide (Vercel + VPS + desktop client).
+See **COMO-PUBLICAR.md** for the full deploy guide (Vercel + VPS).
 
 ## Engine notes (Shell Engine 0.2)
 
