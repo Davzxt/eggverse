@@ -1,6 +1,6 @@
 /* Eggverse service worker: offline play and fast start. Bump VERSION on every deploy. */
-var VERSION = 'eggverse-0.4.0-1';
-var CORE = ['/', '/index.html', '/games.html', '/catalog.html', '/character.html', '/download.html', '/about.html', '/play.html', '/404.html', '/studio.html', '/profile.html', '/mod.html', '/docs.html',
+var VERSION = 'eggverse-0.4.1-1';
+var CORE = ['/', '/index.html', '/games.html', '/catalog.html', '/character.html', '/download.html', '/about.html', '/play.html', '/404.html', '/studio.html', '/profile.html', '/mod.html', '/docs.html', '/status.html', '/js/status.js',
   '/css/site.css', '/css/play.css', '/css/studio.css', '/data/catalog.json', '/manifest.webmanifest',
   '/js/config.js', '/js/shell.js', '/js/store.js', '/js/eggo.js', '/js/nests.js', '/js/net.js', '/js/game.js', '/js/site.js', '/js/pwa.js',
   '/js/home.js', '/js/games.js', '/js/catalog.js', '/js/character.js', '/js/download.js',
@@ -14,7 +14,7 @@ self.addEventListener('activate', function (e) {
 });
 self.addEventListener('fetch', function (e) {
   var req = e.request, url = new URL(req.url);
-  if (req.method !== 'GET' || url.origin !== location.origin || url.pathname.indexOf('/api/') === 0) return;
+  if (req.method !== 'GET' || url.origin !== location.origin || url.pathname.indexOf('/api/') === 0 || url.pathname.indexOf('/gs/') === 0) return;
   if (req.mode === 'navigate' || url.pathname === '/js/config.js') {
     // pages and config.js (it holds the game server address): network first, cache when offline
     e.respondWith(fetch(req).then(function (res) { var copy = res.clone(); caches.open(VERSION).then(function (c) { c.put(req, copy); }); return res; })

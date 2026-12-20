@@ -24,11 +24,20 @@
 
   function save() { try { localStorage.setItem(KEY, JSON.stringify(profile)); } catch (e) {} listeners.forEach(function (f) { try { f(profile); } catch (e) {} }); }
 
+  var RELAY = CFG.relay === undefined ? '/gs' : CFG.relay; // same-site path that Vercel forwards to the game server
+  function relayOn(v) {
+    try {
+      if (v === undefined) return !!RELAY && sessionStorage.getItem('egg_relay') === '1';
+      if (v) sessionStorage.setItem('egg_relay', '1'); else sessionStorage.removeItem('egg_relay');
+    } catch (e) {}
+    return !!v;
+  }
   var DOWN_MSG = 'Can\'t reach the game server right now. It may be restarting: try again in a minute. You can still play offline.';
   function api(path, body, tries) {
     if (!CFG.server) return Promise.reject(new Error('offline'));
     tries = tries == null ? (body ? 1 : 2) : tries; // GETs retry twice, POSTs once (only when the request never reached the server)
-    return fetch(CFG.server.replace(/\/$/, '') + '/api' + path, {
+    var useRelay = relayOn();
+    return fetch((useRelay ? RELAY : CFG.server.replace(/\/$/, '')) + '/api' + path, {
       method: body ? 'POST' : 'GET', credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store',
       headers: Object.assign(body ? { 'Content-Type': 'application/json' } : {}, profile.token ? { Authorization: 'Bearer ' + profile.token } : {}),
       body: body ? JSON.stringify(body) : undefined
@@ -36,6 +45,9 @@
       return r.json().catch(function () { var e = new Error(r.status >= 500 ? DOWN_MSG : 'HTTP ' + r.status); e.status = r.status; e.down = r.status >= 500; throw e; })
         .then(function (j) { if (!r.ok) { var e = new Error(j.error || ('HTTP ' + r.status)); e.status = r.status; e.data = j; throw e; } serverUp(true); return j; });
     }, function () {
+      // this browser can't reach the server directly (old browser, blocker, network): go through the site's own relay
+      if (!useRelay && RELAY) { relayOn(true); return api(path, body, tries); }
+      if (useRelay) relayOn(false);
       if (tries > 0) return new Promise(function (ok) { setTimeout(ok, 1200); }).then(function () { return api(path, body, tries - 1); });
       serverUp(false); var e = new Error(DOWN_MSG); e.down = true; throw e;
     });
@@ -71,6 +83,7 @@
     get: function () { return profile; },
     online: function () { return !!CFG.server; },
     onServerState: function (f) { upListeners.push(f); if (upState !== null) f(upState); },
+    viaRelay: function () { return relayOn(); },
     ping: function () { return api('/status', null, 0).then(function () { return true; }, function () { return false; }); },
     loggedIn: function () { return !!profile.token && !profile.guest; },
     isStaff: function () { return ['mod', 'admin', 'owner'].indexOf(profile.role) >= 0 && Store.loggedIn(); },

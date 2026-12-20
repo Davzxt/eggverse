@@ -852,7 +852,7 @@
   (function () { var hd = $('exHead'), box = $('exec'), sx = null, sy, ox, oy; hd.addEventListener('pointerdown', function (e) { if (e.target.closest('button')) return; sx = e.clientX; sy = e.clientY; var r = box.getBoundingClientRect(); ox = r.left; oy = r.top; hd.setPointerCapture(e.pointerId); }); hd.addEventListener('pointermove', function (e) { if (sx == null) return; box.style.left = Math.max(0, ox + e.clientX - sx) + 'px'; box.style.top = Math.max(0, oy + e.clientY - sy) + 'px'; box.style.right = 'auto'; }); hd.addEventListener('pointerup', function () { sx = null; }); })();
   // assets used by scripts: sounds and images from this server's asset library
   var audioCache = {};
-  function assetUrl(id) { return CFG.server.replace(/\/$/, '') + '/api/asset/raw?id=' + encodeURIComponent(id); }
+  function assetUrl(id) { return (Store.viaRelay() ? '/gs' : CFG.server.replace(/\/$/, '')) + '/api/asset/raw?id=' + encodeURIComponent(id); }
   function playAsset(id, vol) { if (!CFG.server || !/^ast_[a-f0-9]{10}$/.test(id)) return; try { var a = audioCache[id] || (audioCache[id] = new Audio(assetUrl(id))); var c = a.cloneNode(); c.volume = Math.max(0, Math.min(1, +vol || 1)); c.play().catch(function () {}); } catch (e) {} }
   function showImage(id, secs) { if (!CFG.server) return; var im = $('luaimg'); if (!im) { im = document.createElement('img'); im.id = 'luaimg'; im.alt = ''; document.body.appendChild(im); } im.src = assetUrl(id); im.hidden = false; clearTimeout(im._t); im._t = setTimeout(function () { im.hidden = true; }, Math.max(.5, Math.min(30, secs || 4)) * 1000); }
   if (Store.get().exec) setExec(true); // confirmed again by the server when you join

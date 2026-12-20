@@ -64,5 +64,11 @@
         }
       ]
     }
+  ],
+  "rewrites": [
+    {
+      "source": "/gs/:path*",
+      "destination": "https://8787-agrjgku7yv6a247ixi56qj3tg4.instabox.tech/:path*"
+    }
   ]
 }
