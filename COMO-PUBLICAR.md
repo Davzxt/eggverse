@@ -70,6 +70,28 @@ Ele pede a senha ali mesmo (não aparece na tela e não passa por nenhum chat). 
 
 Com a conta de dono logada no site, aparece o link **Moderation** (`/mod.html`): fila de denúncias com o trecho do chat, avisos, mutes, kicks, bans, histórico e cargos.
 
+## 3b. Servidor sempre no ar (vigia) e endereço que se atualiza sozinho
+
+O `install.sh` instala um vigia (`server/watchdog.sh`). A cada minuto ele confere se o servidor responde e se o endereço https do túnel abre; se algo caiu, ele reinicia sozinho. Para ver como está:
+
+```bash
+bash ~/eggverse/server/watchdog.sh --status
+```
+
+O endereço `trycloudflare.com` muda quando o túnel reinicia. Para o site receber o endereço novo sem você editar nada, dê ao servidor uma chave do GitHub que só mexe neste repositório:
+
+1. GitHub → Settings → Developer settings → Fine-grained tokens → **Generate new token**.
+2. Repository access: **Only select repositories** → `eggverse`. Permissions → **Contents: Read and write**. Mais nada.
+3. Na VPS (cole a chave só lá, nunca em chat):
+
+```bash
+cd ~/eggverse/server && read -rsp "Token: " T && echo "GITHUB_TOKEN=$T" >> .env && chmod 600 .env && unset T
+```
+
+Pronto: quando o túnel mudar, o vigia troca o `server:` em `site/js/config.js` direto na main e a Vercel publica em cerca de 1 minuto.
+
+Para um endereço que **nunca** muda, é preciso um domínio (uns R$ 15 a 60 por ano) com um túnel nomeado da Cloudflare. Se quiser isso um dia, é só pedir.
+
 ## 4. App no celular (PWA)
 
 Não precisa de loja. No Android, o Chrome oferece **Instalar app** (o site também mostra um botão). No iPhone, Safari → Compartilhar → **Adicionar à Tela de Início**. O app abre em tela cheia, tem barra de abas embaixo e funciona offline nos mundos single-player.

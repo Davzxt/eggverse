@@ -24,14 +24,24 @@
 
   function save() { try { localStorage.setItem(KEY, JSON.stringify(profile)); } catch (e) {} listeners.forEach(function (f) { try { f(profile); } catch (e) {} }); }
 
-  function api(path, body) {
+  var DOWN_MSG = 'Can\'t reach the game server right now. It may be restarting: try again in a minute. You can still play offline.';
+  function api(path, body, tries) {
     if (!CFG.server) return Promise.reject(new Error('offline'));
+    tries = tries == null ? (body ? 1 : 2) : tries; // GETs retry twice, POSTs once (only when the request never reached the server)
     return fetch(CFG.server.replace(/\/$/, '') + '/api' + path, {
-      method: body ? 'POST' : 'GET', credentials: 'omit', referrerPolicy: 'no-referrer',
+      method: body ? 'POST' : 'GET', credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store',
       headers: Object.assign(body ? { 'Content-Type': 'application/json' } : {}, profile.token ? { Authorization: 'Bearer ' + profile.token } : {}),
       body: body ? JSON.stringify(body) : undefined
-    }).then(function (r) { return r.json().then(function (j) { if (!r.ok) { var e = new Error(j.error || ('HTTP ' + r.status)); e.status = r.status; e.data = j; throw e; } return j; }); });
+    }).then(function (r) {
+      return r.json().catch(function () { var e = new Error(r.status >= 500 ? DOWN_MSG : 'HTTP ' + r.status); e.status = r.status; e.down = r.status >= 500; throw e; })
+        .then(function (j) { if (!r.ok) { var e = new Error(j.error || ('HTTP ' + r.status)); e.status = r.status; e.data = j; throw e; } serverUp(true); return j; });
+    }, function () {
+      if (tries > 0) return new Promise(function (ok) { setTimeout(ok, 1200); }).then(function () { return api(path, body, tries - 1); });
+      serverUp(false); var e = new Error(DOWN_MSG); e.down = true; throw e;
+    });
   }
+  var upState = null, upListeners = [];
+  function serverUp(v) { if (upState === v) return; upState = v; upListeners.forEach(function (f) { try { f(v); } catch (e) {} }); }
   function adopt(p) { // server profile -> local
     if (!p) return;
     ['name', 'crumbs', 'owned', 'role', 'badges', 'stats', 'serials', 'streak', 'notices', 'safeChat', 'mutedUntil', 'friendRequests'].forEach(function (k) { if (p[k] !== undefined) profile[k] = p[k]; });
@@ -60,6 +70,8 @@
   var Store = {
     get: function () { return profile; },
     online: function () { return !!CFG.server; },
+    onServerState: function (f) { upListeners.push(f); if (upState !== null) f(upState); },
+    ping: function () { return api('/status', null, 0).then(function () { return true; }, function () { return false; }); },
     loggedIn: function () { return !!profile.token && !profile.guest; },
     isStaff: function () { return ['mod', 'admin', 'owner'].indexOf(profile.role) >= 0 && Store.loggedIn(); },
     onChange: function (f) { listeners.push(f); },

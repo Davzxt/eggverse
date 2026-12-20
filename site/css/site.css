@@ -258,3 +258,7 @@ table.mt{width:100%;border-collapse:collapse;font-size:12px;background:#fff}tabl
 .chatlog{font:12px monospace;background:#f4f4f4;border:1px solid #ccc;padding:6px;max-height:220px;overflow:auto}.chatlog .x{color:#b3261b;font-weight:700}
 table.api td:first-child{width:45%}table.api code{font-size:12px;color:#123c8a}
 pre.code{background:#1e1f24;color:#e6e6e6;padding:10px;overflow:auto;font:13px/1.45 Consolas,"Courier New",monospace;margin:0}
+
+/* game server offline banner */
+#srvdown{position:sticky;top:0;z-index:60;background:#fff4c2;border-bottom:2px solid #e0b000;color:#5a4300;padding:6px 12px;font-size:13px;text-align:center}
+#srvdown .btn{margin-left:8px;padding:2px 8px;font-size:12px}

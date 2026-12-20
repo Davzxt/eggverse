@@ -6,6 +6,8 @@
 #   ORIGINS=https://x.vercel.app   site origins allowed to connect (default: *)
 #   SERVE_SITE=1                   also serve the website from this VPS
 #   TUNNEL=quick                   start a free Cloudflare quick tunnel (gives an https:// address, changes on restart)
+#   GITHUB_TOKEN=...               optional: lets the server put a new tunnel address on the site by itself
+# A watchdog (server/watchdog.sh) then checks every minute and restarts the server or the tunnel if one is down.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
@@ -44,6 +46,11 @@ CLUTCH_SIZE=24
 CFG
   say "Wrote $HERE/.env (edit it to change settings)"
 fi
+# remember the tunnel choice and the optional GitHub token for the watchdog
+setenv() { grep -q "^$1=" "$HERE/.env" && sed -i "s|^$1=.*|$1=$2|" "$HERE/.env" || echo "$1=$2" >> "$HERE/.env"; }
+[ -n "${TUNNEL:-}" ] && setenv TUNNEL "$TUNNEL"
+[ -n "${GITHUB_TOKEN:-}" ] && setenv GITHUB_TOKEN "$GITHUB_TOKEN" && chmod 600 "$HERE/.env"
+[ -n "${GITHUB_REPO:-}" ] && setenv GITHUB_REPO "$GITHUB_REPO"
 
 # 4) run script that restarts the server if it crashes
 cat > "$HOME_DIR/bin/eggverse-run" <<RUN
@@ -72,7 +79,6 @@ UNIT
 else
   pkill -f eggverse-run 2>/dev/null || true; pkill -f "src/server.js" 2>/dev/null || true
   nohup "$HOME_DIR/bin/eggverse-run" >/dev/null 2>&1 &
-  if command -v crontab >/dev/null 2>&1; then (crontab -l 2>/dev/null | grep -v eggverse-run; echo "@reboot $HOME_DIR/bin/eggverse-run >/dev/null 2>&1") | crontab -; fi
   say "Started in the background (logs: $HERE/data/server.log)"
 fi
 sleep 2
@@ -80,13 +86,34 @@ sleep 2
 if curl -fsS "http://127.0.0.1:$PORT/health" >/dev/null; then say "Server is up on port $PORT"; else say "Server did not answer yet; check $HERE/data/server.log"; fi
 
 # 6) optional free HTTPS address through Cloudflare (needed because the Vercel site is https)
+. "$HERE/.env"
 if [ "${TUNNEL:-}" = "quick" ]; then
   if ! command -v cloudflared >/dev/null 2>&1; then
     case "$(uname -m)" in x86_64) c=amd64;; aarch64|arm64) c=arm64;; *) c=arm;; esac
     curl -fsSL "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-$c" -o "$HOME_DIR/bin/cloudflared" && chmod +x "$HOME_DIR/bin/cloudflared"
   fi
-  pkill -f "cloudflared tunnel" 2>/dev/null || true
-  nohup cloudflared tunnel --no-autoupdate --url "http://127.0.0.1:$PORT" > "$HERE/data/tunnel.log" 2>&1 &
-  for i in $(seq 1 30); do url="$(grep -ao 'https://[a-z0-9-]*\.trycloudflare\.com' "$HERE/data/tunnel.log" | head -1 || true)"; [ -n "$url" ] && break; sleep 1; done
-  if [ -n "${url:-}" ]; then say "Public HTTPS address: $url"; say "Put it in site/js/config.js as server: '$url'"; else say "Tunnel did not start; see $HERE/data/tunnel.log"; fi
+  rm -f "$HERE/data/public-url.txt"
 fi
+
+# 7) watchdog: every minute it restarts the server or the tunnel if one is down,
+#    and (with GITHUB_TOKEN) puts a new tunnel address on the site by itself
+chmod +x "$HERE/watchdog.sh"
+pkill -f "watchdog.sh --loop" 2>/dev/null || true
+if command -v crontab >/dev/null 2>&1 && (crontab -l 2>/dev/null | grep -v -e eggverse-run -e watchdog.sh; echo "@reboot bash $HERE/watchdog.sh >/dev/null 2>&1"; echo "* * * * * bash $HERE/watchdog.sh >/dev/null 2>&1") | crontab - 2>/dev/null; then
+  say "Watchdog runs every minute (cron)"
+else
+  say "No cron here: running the watchdog in the background instead"
+fi
+# always keep a background loop too: some VPS boxes have cron installed but not running
+nohup bash "$HERE/watchdog.sh" --loop >/dev/null 2>&1 &
+if [ "${TUNNEL:-}" = "quick" ]; then
+  pkill -f "cloudflared tunnel" 2>/dev/null || true
+  bash "$HERE/watchdog.sh"
+  url="$(cat "$HERE/data/public-url.txt" 2>/dev/null || true)"
+  if [ -n "$url" ]; then
+    say "Public HTTPS address: $url"
+    if [ -n "${GITHUB_TOKEN:-}" ]; then say "The watchdog puts it on the site by itself (see server/data/watchdog.log)."
+    else say "Put it in site/js/config.js as server: '$url'  (or add GITHUB_TOKEN to server/.env so this happens by itself)"; fi
+  else say "Tunnel did not start; see $HERE/data/tunnel.log"; fi
+fi
+bash "$HERE/watchdog.sh" --status

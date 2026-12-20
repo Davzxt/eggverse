@@ -47,6 +47,19 @@
   }
   Store.onChange(renderAcct);
   renderAcct();
+  /* game server status: a small banner while it can't be reached, re-checked until it is back */
+  var downBar = null, downTimer = null;
+  Store.onServerState(function (up) {
+    if (up) { if (downBar) { downBar.remove(); downBar = null; } clearTimeout(downTimer); return; }
+    if (!downBar) {
+      downBar = document.createElement('div'); downBar.id = 'srvdown'; downBar.setAttribute('role', 'status');
+      downBar.innerHTML = '<b>Game server offline.</b> It may be restarting. Trying again by itself… You can still play the official Nests offline. <button class="btn grey" type="button">Retry now</button>';
+      downBar.querySelector('button').onclick = function () { Store.ping(); };
+      document.body.insertBefore(downBar, document.body.firstChild);
+    }
+    clearTimeout(downTimer); downTimer = setTimeout(function again() { Store.ping().then(function (ok) { if (!ok) downTimer = setTimeout(again, 15000); }); }, 15000);
+  });
+  if (CFG.server) Store.ping();
   Store.refresh().then(function (p) {
     if (p.ban) { showBan(p.ban); delete p.ban; Store.save(); }
     showNotices(); daily();
