@@ -42,9 +42,9 @@
     '  local ready = {}',
     '  for k = #tasks, 1, -1 do local t = tasks[k] if t.at <= clock then remove(tasks, k) insert(ready, 1, t) end end',
     '  for _, t in ipairs(ready) do',
-    '    reset() current = t',
+    '    reset(true) current = t',
     '    local ok, err = co_resume(t.co, unpack(t.args, 1, t.args.n))',
-    '    current = nil',
+    '    current = nil reset(false)',
     '    if not ok then out({ op = "error", text = tostring(err), script = t.script }) end',
     '  end',
     'end',
@@ -265,13 +265,16 @@
     opts = opts || {};
     var lua = fengari.lua, lauxlib = fengari.lauxlib, lualib = fengari.lualib, S = fengari.to_luastring;
     var L = lauxlib.luaL_newstate();
-    var LIMIT = opts.budget || 2000000, used = 0, outbox = [];
+    // user code gets LIMIT instructions each time it runs until its next wait(); the engine's own work (building
+    // the object tree of a big game, GUI snapshots) only has a much larger safety cap, so it never stops a game
+    var LIMIT = opts.budget || 3000000, SAFE = opts.safeBudget || 400000000, used = 0, inUser = false, outbox = [];
     [['_G', lualib.luaopen_base], ['coroutine', lualib.luaopen_coroutine], ['table', lualib.luaopen_table], ['string', lualib.luaopen_string], ['math', lualib.luaopen_math], ['utf8', lualib.luaopen_utf8]].forEach(function (l) {
       lauxlib.luaL_requiref(L, S(l[0]), l[1], 1); lua.lua_pop(L, 1);
     });
     // remove anything that loads code from outside or reaches the host
     ['dofile', 'loadfile', 'load', 'loadstring', 'require', 'collectgarbage', 'module', 'package', 'debug', 'os', 'io', 'js', 'fengari'].forEach(function (k) { lua.lua_pushnil(L); lua.lua_setglobal(L, S(k)); });
 
+    var KEY = Object.create(null); // field names repeat a lot (big object trees), so convert each once
     function push(v, depth) {
       depth = depth || 0;
       if (v === null || v === undefined || depth > 8) lua.lua_pushnil(L);
@@ -279,7 +282,7 @@
       else if (typeof v === 'number') lua.lua_pushnumber(L, v);
       else if (typeof v === 'string') lua.lua_pushstring(L, S(v));
       else if (Array.isArray(v)) { lua.lua_createtable(L, v.length, 0); for (var i = 0; i < v.length; i++) { push(v[i], depth + 1); lua.lua_rawseti(L, -2, i + 1); } }
-      else if (typeof v === 'object') { lua.lua_newtable(L); for (var k in v) { if (!Object.prototype.hasOwnProperty.call(v, k)) continue; push(v[k], depth + 1); lua.lua_setfield(L, -2, S(k)); } }
+      else if (typeof v === 'object') { lua.lua_newtable(L); for (var k in v) { if (!Object.prototype.hasOwnProperty.call(v, k)) continue; push(v[k], depth + 1); lua.lua_setfield(L, -2, KEY[k] || (KEY[k] = S(k))); } }
       else lua.lua_pushnil(L);
     }
     function read(L, idx, depth) {
@@ -302,7 +305,7 @@
     }
     lua.lua_pushjsfunction(L, function (L2) { if (outbox.length < 5000) outbox.push(read(L2, 1)); return 0; });
     lua.lua_setglobal(L, S('__out'));
-    lua.lua_pushjsfunction(L, function () { used = 0; return 0; });
+    lua.lua_pushjsfunction(L, function (L2) { used = 0; inUser = lua.lua_toboolean(L2, 1); return 0; });
     lua.lua_setglobal(L, S('__reset'));
     // compile(source, chunkname, env): text only, never bytecode
     lua.lua_pushjsfunction(L, function (L2) {
@@ -316,12 +319,12 @@
     });
     lua.lua_setglobal(L, S('__compile'));
     // instruction budget: hooks are inherited by coroutines created later
-    lua.lua_sethook(L, function (L2) { used += 1000; if (used > LIMIT) lauxlib.luaL_error(L2, S('script ran too long without wait() (endless loop?)')); }, lua.LUA_MASKCOUNT, 1000);
+    lua.lua_sethook(L, function (L2) { used += 1000; if (used > (inUser ? LIMIT : SAFE)) { used = 0; lauxlib.luaL_error(L2, S(inUser ? 'script ran too long without wait() (endless loop?)' : 'the game is too big for scripts to start')); } }, lua.LUA_MASKCOUNT, 1000);
     var full = PRELUDE.replace(/\nfunction __dispatch/, function () { return '\n' + (root.EggLuaRoblox || '') + '\nfunction __dispatch'; });
     if (lauxlib.luaL_dostring(L, S(full)) !== lua.LUA_OK) throw new Error('Lua prelude failed: ' + lua.lua_tojsstring(L, -1));
 
     function dispatch(msg) {
-      used = 0;
+      used = 0; inUser = false;
       lua.lua_getglobal(L, S('__dispatch'));
       push(msg);
       if (lua.lua_pcall(L, 1, 0, 0) !== lua.LUA_OK) { outbox.push({ op: 'error', text: String(lua.lua_tojsstring(L, -1)) }); lua.lua_pop(L, 1); }
