@@ -1063,7 +1063,7 @@ rbxHooks.init = function(m)
   local function attach(t, parent) local d = D(t) d.parent = parent table.insert(D(parent).kids, t) end
   local srcByNode = {}
   for _, s in ipairs(m.scripts or {}) do if s.node ~= nil then srcByNode[s.node] = s end end
-  local used = {}
+  local used, promptsIn, autoSounds = {}, {}, {}
   for i, n in ipairs(m.tree or {}) do
     local t
     if n.p == -1 then t = svc[n.c] or newInst(n.c, n.n) if not svc[n.c] then attach(t, gameI) end
@@ -1090,6 +1090,7 @@ rbxHooks.init = function(m)
         elseif type(v) == "string" and v:match("^#%x%x%x%x%x%x$") and (k:match("Color3$") or k == "Color") then v = hexC(v) end
         d.props[k] = v end end
       d.autoplay = a.play
+      if n.c == "ProximityPrompt" then promptsIn[#promptsIn + 1] = t elseif n.c == "Sound" and a.play then autoSounds[#autoSounds + 1] = t end
       local s = srcByNode[i - 1] if s then srcOf[t] = s.source end
       local parent = nodes[n.p] or ws
       attach(t, parent)
@@ -1111,9 +1112,10 @@ rbxHooks.init = function(m)
     for _, x in ipairs(M.GetChildren(svc.StarterGui)) do setParent(x, M.FindFirstChild(pi, "PlayerGui")) end
     sendGear()
   end
-  for _, x in ipairs(descendants(ws)) do local xd = D(x) if xd.cls == "ProximityPrompt" then regPrompt(x) end end
+  -- found while building the tree: walking a big tree again costs seconds in the browser
+  for _, x in ipairs(promptsIn) do if inWorld(x) then regPrompt(x) end end
   startReady(gameI)
-  for _, x in ipairs(descendants(gameI)) do if D(x).cls == "Sound" and D(x).autoplay and (inPlay(x) or D(x).parent == svc.SoundService) then x:Play() end end
+  for _, x in ipairs(autoSounds) do if D(x).cls == "Sound" and D(x).autoplay and (inPlay(x) or D(x).parent == svc.SoundService) then x:Play() end end
 end
 ---------------------------------------------------------------- screen GUIs (ScreenGui, Frame, TextLabel, TextButton, TextBox, ImageLabel...), drawn by the page over the game
 local guiEvent
