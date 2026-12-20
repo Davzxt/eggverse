@@ -61,12 +61,76 @@
       var f = $('rf'); if (f) f.onsubmit = function (e) { e.preventDefault(); Store.api('/mod/role', { name: $('rfn').value.trim(), role: $('rfr').value }).then(function () { staff(); }).catch(function (x) { $('rfm').textContent = x.message; }); };
     }).catch(err);
   }
-  function load() { if (tab === 'open' || tab === 'closed') reports(tab); else if (tab === 'log') modLog(); else staff(); }
+  /* ---------------- admin panel (admins and the owner) ---------------- */
+  function ago(sec) { var d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60); return (d ? d + 'd ' : '') + h + 'h ' + m + 'm'; }
+  function dash() {
+    Store.api('/mod/stats').then(function (j) {
+      var tile = function (n, l) { return '<div class="box" style="flex:1;min-width:120px"><div class="in" style="text-align:center"><div style="font-size:26px;font-weight:700">' + esc(String(n)) + '</div>' + esc(l) + '</div></div>'; };
+      main.innerHTML = '<h2 class="ph">Dashboard</h2><div style="display:flex;gap:8px;flex-wrap:wrap">' + tile(j.online, 'Playing now') + tile(j.users, 'Accounts') + tile(j.nests, 'Community Nests') + tile(j.openReports, 'Open reports') + '</div>' +
+        '<div class="box"><div class="in">Server ' + esc(j.version) + ' · database ' + esc(j.db) + ' · up ' + ago(j.uptime) + ' · ' + j.memoryMB + ' MB · ' + j.clutches + ' active Clutches · ' + j.hiddenNests + ' Nests taken down</div></div>' +
+        '<h2 class="ph">Playing now by Nest</h2><table class="mt"><tr><th>Nest</th><th>Players</th></tr>' + (Object.keys(j.onlineByNest).filter(function (k) { return j.onlineByNest[k]; }).map(function (k) { return '<tr><td>' + esc(k) + '</td><td>' + j.onlineByNest[k] + '</td></tr>'; }).join('') || '<tr><td colspan="2">Nobody is playing right now.</td></tr>') + '</table>';
+    }).catch(err);
+  }
+  var upage = 0;
+  function users(q) {
+    Store.api('/mod/users?page=' + upage + (q ? '&q=' + encodeURIComponent(q) : '')).then(function (j) {
+      main.innerHTML = '<h2 class="ph">Users</h2><div class="box"><div class="in"><input id="uq" placeholder="Search by name" value="' + esc(q || '') + '"> <button class="btn grey" id="ugo">Search</button></div></div>' +
+        '<table class="mt"><tr><th>Name</th><th>Role</th><th>Joined</th><th>Status</th><th>Executor</th></tr>' + j.users.map(function (u) {
+          return '<tr><td><a href="#" data-user="' + esc(u.name) + '">' + esc(u.name) + '</a></td><td class="role-' + esc(u.role) + '">' + esc(u.role) + '</td><td>' + new Date(u.created).toLocaleDateString() + '</td><td>' + (u.ban ? '<b style="color:#b3261b">banned</b>' : u.muted ? 'muted' : 'ok') + (u.online ? ' · <i>in ' + esc(u.online) + '</i>' : '') + '</td><td>' + (u.exec ? '⚡' : '') + '</td></tr>';
+        }).join('') + '</table>' + (q ? '' : '<p>' + (upage ? '<a href="#" id="uprev">← Newer</a> ' : '') + (j.users.length === 50 ? '<a href="#" id="unext">Older →</a>' : '') + '</p>');
+      $('ugo').onclick = function () { upage = 0; users($('uq').value.trim()); };
+      $('uq').onkeydown = function (e) { if (e.key === 'Enter') $('ugo').click(); };
+      if ($('unext')) $('unext').onclick = function (e) { e.preventDefault(); upage++; users(); };
+      if ($('uprev')) $('uprev').onclick = function (e) { e.preventDefault(); upage--; users(); };
+    }).catch(err);
+  }
+  function nests() {
+    Store.api('/mod/nests').then(function (j) {
+      main.innerHTML = '<h2 class="ph">Community Nests <small>' + j.nests.length + '</small></h2><table class="mt"><tr><th>Nest</th><th>Owner</th><th>Visits</th><th>👍/👎</th><th>Parts</th><th>Status</th><th></th></tr>' + j.nests.map(function (n) {
+        return '<tr><td><a href="/play.html?nest=u-' + esc(n.id) + '" target="_blank">' + esc(n.title) + '</a></td><td><a href="#" data-user="' + esc(n.owner) + '">' + esc(n.owner) + '</a></td><td>' + n.plays + '</td><td>' + n.likes + '/' + n.dislikes + '</td><td>' + n.parts + ' · ' + n.scripts + ' scripts</td><td>' + (n.hidden ? '<b style="color:#b3261b">taken down</b>' + (n.hiddenReason ? ': ' + esc(n.hiddenReason) : '') : 'public') + '</td><td>' +
+          (n.hidden ? '<button class="btn grey" data-nest="' + esc(n.id) + '" data-na="show">Restore</button>' : '<button class="btn grey" data-nest="' + esc(n.id) + '" data-na="hide">Take down</button>') + ' <button class="btn red" data-nest="' + esc(n.id) + '" data-na="delete">Delete</button></td></tr>';
+      }).join('') + '</table>';
+    }).catch(err);
+  }
+  main.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-nest]'); if (!b) return; e.preventDefault();
+    var a = b.dataset.na, reason = '';
+    if (a !== 'show') { reason = prompt(a === 'delete' ? 'Delete this Nest forever? Reason for the owner:' : 'Reason for taking it down (the owner sees it):'); if (reason === null) return; }
+    Store.api('/mod/nest', { id: b.dataset.nest, action: a, reason: reason }).then(nests).catch(function (x) { alert(x.message); });
+  });
+  function execTab() {
+    Store.api('/mod/exec').then(function (j) {
+      var owner = Store.get().role === 'owner';
+      main.innerHTML = '<h2 class="ph">Eggverse Executor</h2><div class="box"><div class="in"><p>People with access see a <b>⚡ Executor</b> button in games. It runs Lua for everyone in their server (or only for themselves) using the normal script sandbox, plus <code>admin.announce</code>, <code>admin.kick</code> and <code>admin.mute</code>. Admins and the owner always have it. Only the owner can give it to someone else or remove it. Every run is saved below with its code.</p>' +
+        (owner ? '<form id="xf"><input id="xfn" placeholder="Username"> <button class="btn green" data-on="1">Give access</button> <button class="btn red" data-on="0">Remove access</button> <span id="xfm"></span></form>' : '<p><i>Only the owner can change who has access.</i></p>') + '</div></div>' +
+        '<h3>Who has access</h3><table class="mt"><tr><th>Name</th><th>Role</th><th>Since</th><th>Given by</th></tr><tr><td colspan="4"><i>Admins and the owner (always)</i></td></tr>' + j.access.map(function (a) { return '<tr><td><a href="#" data-user="' + esc(a.name) + '">' + esc(a.name) + '</a></td><td>' + esc(a.role) + '</td><td>' + when(a.since) + '</td><td>' + esc(a.by || '') + '</td></tr>'; }).join('') + '</table>' +
+        '<h3>Recent runs</h3>' + (j.runs.map(function (r) { return '<details class="box"><summary class="in">#' + r.id + ' · ' + when(r.at) + ' · <b>' + esc(r.by) + '</b> · ' + esc(r.nest) + ' (Clutch ' + r.clutch + ', ' + r.players + ' players) · ' + (r.scope === 'me' ? 'only them' : 'everyone') + '</summary><pre class="code">' + esc(r.source) + '</pre></details>'; }).join('') || '<div class="box"><div class="in">No runs yet.</div></div>');
+      var f = $('xf');
+      if (f) f.addEventListener('click', function (e) { var b = e.target.closest('button'); if (!b) return; e.preventDefault(); var n = $('xfn').value.trim(); if (!n) return; Store.api('/mod/exec', { name: n, on: b.dataset.on === '1' }).then(execTab).catch(function (x) { $('xfm').textContent = x.message; }); });
+    }).catch(err);
+  }
+  function assetsTab() {
+    Store.api('/mod/assets').then(function (j) {
+      main.innerHTML = '<h2 class="ph">Assets <small>' + j.assets.length + '</small></h2><p>Lua modules, sounds and images uploaded to this server. Uploading is for admins and people with Executor access.</p><table class="mt"><tr><th>Asset</th><th>Kind</th><th>Owner</th><th>Size</th><th>When</th><th></th></tr>' + j.assets.map(function (a) {
+        var view = a.kind === 'lua' ? '' : ' <a href="' + esc((window.EGG_CONFIG.server || '').replace(/\/$/, '') + '/api/asset/raw?id=' + a.id) + '" target="_blank" rel="noopener">open</a>';
+        return '<tr><td>' + esc(a.name) + '<br><code>' + esc(a.id) + '</code>' + view + '</td><td>' + esc(a.kind) + '</td><td><a href="#" data-user="' + esc(a.owner) + '">' + esc(a.owner) + '</a></td><td>' + Math.round(a.size / 1024) + ' KB</td><td>' + when(a.at) + '</td><td><button class="btn red" data-adel="' + esc(a.id) + '">Delete</button></td></tr>';
+      }).join('') + '</table>';
+    }).catch(err);
+  }
+  main.addEventListener('click', function (e) { var b = e.target.closest('[data-adel]'); if (!b) return; if (!confirm('Delete this asset?')) return; Store.api('/assets/delete', { id: b.dataset.adel }).then(assetsTab).catch(function (x) { alert(x.message); }); });
+  function load() { if (tab === 'open' || tab === 'closed') reports(tab); else if (tab === 'log') modLog(); else if (tab === 'dash') dash(); else if (tab === 'users') users(); else if (tab === 'nests') nests(); else if (tab === 'exec') execTab(); else if (tab === 'assets') assetsTab(); else staff(); }
   $('mtabs').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; tab = b.dataset.t; Array.prototype.forEach.call($('mtabs').querySelectorAll('button'), function (x) { x.classList.toggle('on', x === b); }); load(); };
   $('mgo').onclick = function () { var n = $('mq').value.trim(); if (n) lookup(n); };
   $('mq').onkeydown = function (e) { if (e.key === 'Enter') $('mgo').click(); };
   Store.catalog().then(function (c) { catalog = c; return Store.refresh(); }).then(function () {
     if (!Store.isStaff()) { main.innerHTML = '<div class="box"><div class="in">This page is only for Eggverse moderators.</div></div>'; return; }
+    var r = Store.get().role;
+    if (r === 'admin' || r === 'owner') {
+      Array.prototype.forEach.call(document.querySelectorAll('#mtabs .adm'), function (el) { el.hidden = false; });
+      $('mtitle').textContent = 'Admin Panel'; document.title = 'Admin Panel - Eggverse';
+      tab = /exec/.test(location.hash) ? 'exec' : 'dash';
+      Array.prototype.forEach.call($('mtabs').querySelectorAll('button'), function (x) { x.classList.toggle('on', x.dataset.t === tab); });
+    }
     load();
   });
 })();

@@ -15,6 +15,7 @@
     'local co_create, co_resume, co_status, co_running, co_yield = coroutine.create, coroutine.resume, coroutine.status, coroutine.running, coroutine.yield',
     'local clock = 0',
     'local G = _G',
+    'local rbxEnv = {}',
     // ---- vectors
     'local Vec = {}',
     'Vec.__index = Vec',
@@ -158,8 +159,24 @@
     '  toast = function(t, sub) out({ op = "ui", kind = "toast", text = tostring(t):sub(1, 120), sub = sub and tostring(sub):sub(1, 120) or nil }) end,',
     '  status = function(t) out({ op = "ui", kind = "status", text = t and tostring(t):sub(1, 160) or "" }) end,',
     '  announce = function(t, secs) out({ op = "ui", kind = "announce", text = tostring(t):sub(1, 80), secs = tonumber(secs) or 3 }) end,',
+    '  image = function(id, secs) out({ op = "ui", kind = "image", id = tostring(id), secs = tonumber(secs) or 4 }) end,',
     '}',
-    'G.sound = { play = function(name) out({ op = "sound", name = tostring(name) }) end }',
+    'G.sound = { play = function(name, volume) out({ op = "sound", name = tostring(name), volume = tonumber(volume) or 1 }) end }',
+    // ---- require(assetId): Lua modules uploaded to the Eggverse asset library (the host loads them before the code runs)
+    'local modules, loadedMods = {}, {}',
+    'G.require = function(id)',
+    '  id = tostring(id)',
+    '  if loadedMods[id] ~= nil then return loadedMods[id] end',
+    '  local src = modules[id]',
+    '  if not src then error("module " .. id .. " is not available (use the id of a Lua module from the Eggverse asset library, written as require(\\"ast_...\\"))", 2) end',
+    '  loadedMods[id] = false',
+    '  local fn, err = compile(src, "=module " .. id, setmetatable({ script = { name = "module " .. id, Name = id } }, { __index = function(_, k) local v = rbxEnv[k] if v ~= nil then return v end return G[k] end }))',
+    '  if not fn then error(err, 2) end',
+    '  local r = fn()',
+    '  if r == nil then r = true end',
+    '  loadedMods[id] = r',
+    '  return r',
+    'end',
     'local saved = {}',
     'G.data = {',
     '  get = function(player, key) local d = pd(player) if not d.isMe then return nil end return saved[tostring(key)] end,',
@@ -172,9 +189,16 @@
     'string.dump = nil',
     'local rep = string.rep',
     'string.rep = function(s, n, sep) if #tostring(s) * (tonumber(n) or 0) > 100000 then error("string.rep result too big", 2) end return rep(s, n, sep) end',
+    // ---- Admin Executor: extra commands, only for code run by the person who has executor access
+    'local adminApi = {',
+    '  announce = function(text) out({ op = "admin", cmd = "announce", text = tostring(text) }) end,',
+    '  kick = function(p, reason) out({ op = "admin", cmd = "kick", name = type(p) == "table" and p.name or tostring(p), reason = reason and tostring(reason) or nil }) end,',
+    '  mute = function(p, minutes, reason) out({ op = "admin", cmd = "mute", name = type(p) == "table" and p.name or tostring(p), minutes = tonumber(minutes) or 10, reason = reason and tostring(reason) or nil }) end,',
+    '}',
     // ---- host events
     'function __dispatch(m)',
     '  local t = m.t',
+    '  for k, v in pairs(m.modules or {}) do modules[k] = v end',
     '  if t == "init" then',
     '    for _, d in ipairs(m.parts or {}) do parts[d.id] = d end',
     '    for k, v in pairs(m.saved or {}) do saved[k] = v end',
@@ -185,6 +209,10 @@
     '    end',
     '    runReady()',
     '    for _, p in ipairs(m.players or {}) do addPlayer(p) end',
+    '  elseif t == "run" then',
+    '    local env = setmetatable({ script = { name = m.name, Name = m.name, Parent = rbxEnv.workspace }, executor = { by = m.by, mine = m.mine and true or false }, admin = m.mine and adminApi or nil }, { __index = function(_, k) local v = rbxEnv[k] if v ~= nil then return v end return G[k] end })',
+    '    local fn, err = compile(m.source, "=" .. m.name, env)',
+    '    if not fn then out({ op = "error", text = err, script = m.name }) else insert(tasks, { co = co_create(fn), at = 0, args = pack(), script = m.name }) end',
     '  elseif t == "tick" then',
     '    clock = m.time or clock',
     '    for _, s in ipairs(m.players or {}) do local d = players[s.id] if d then d.x, d.y, d.z, d.health = s.x, s.y, s.z, s.health if s.dead and not d.dead and d.died then d.died:fire() end d.dead = s.dead and true or false end end',
@@ -254,7 +282,8 @@
     lua.lua_setglobal(L, S('__compile'));
     // instruction budget: hooks are inherited by coroutines created later
     lua.lua_sethook(L, function (L2) { used += 1000; if (used > LIMIT) lauxlib.luaL_error(L2, S('script ran too long without wait() (endless loop?)')); }, lua.LUA_MASKCOUNT, 1000);
-    if (lauxlib.luaL_dostring(L, S(PRELUDE)) !== lua.LUA_OK) throw new Error('Lua prelude failed: ' + lua.lua_tojsstring(L, -1));
+    var full = PRELUDE.replace(/\nfunction __dispatch/, function () { return '\n' + (root.EggLuaRoblox || '') + '\nfunction __dispatch'; });
+    if (lauxlib.luaL_dostring(L, S(full)) !== lua.LUA_OK) throw new Error('Lua prelude failed: ' + lua.lua_tojsstring(L, -1));
 
     function dispatch(msg) {
       used = 0;

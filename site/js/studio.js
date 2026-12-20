@@ -67,6 +67,36 @@
     r.readAsText(f);
   };
 
+  /* ---------------- import from Roblox Studio files (read on this device) ---------------- */
+  $('rbxBtn').addEventListener('click', function (e) { if (!$('rbxOk').checked) { e.preventDefault(); $('rbxMsg').textContent = 'Tick the box first: only import things you made or may use.'; } });
+  $('rbxImp').onchange = function () {
+    var f = this.files[0]; this.value = ''; if (!f) return;
+    if (f.size > 60e6) { $('rbxMsg').textContent = 'That file is too big (60 MB max).'; return; }
+    $('rbxMsg').textContent = 'Converting…';
+    var r = new FileReader();
+    r.onload = function () {
+      setTimeout(function () {
+        var res; try { res = window.EggRbx.convert(r.result, f.name); } catch (e) { $('rbxMsg').textContent = 'Could not import: ' + e.message; return; }
+        $('rbxMsg').textContent = '';
+        var isModel = /\.rbxmx?$/i.test(f.name), base = f.name.replace(/\.[^.]+$/, '').slice(0, 40);
+        if (isModel && proj) {
+          pushUndo();
+          var room = 6000 - parts.length, add = res.data.parts.slice(0, Math.max(0, room)), t = cam.target;
+          add.forEach(function (p) { p.x += Math.round(t[0]); p.z += Math.round(t[2]); delete p.spawn; parts.push(p); });
+          res.data.scripts.forEach(function (s) { if (proj.data.scripts.length < 30) proj.data.scripts.push(s); });
+          dirtyStatic = true; renderExplorer(); renderScripts(); markUnsaved(); $('home').hidden = true;
+          out('Added model "' + base + '": ' + add.length + ' parts' + (add.length < res.data.parts.length ? ' (the Nest is full at 6000)' : '') + '.');
+        } else {
+          var p = { id: uid(), title: base || 'Imported Nest', desc: 'Imported from ' + f.name, tag: 'Other', color: '#1fa39a', data: res.data, created: Date.now(), updated: Date.now() };
+          store = UN.projects(); store.projects[p.id] = p; UN.saveProjects(store); openProject(p);
+        }
+        res.report.forEach(function (l, i) { out(l, i > 0 && /left out|did not fit|not imported/i.test(l)); });
+      }, 30);
+    };
+    r.onerror = function () { $('rbxMsg').textContent = 'Could not read the file.'; };
+    r.readAsArrayBuffer(f);
+  };
+
   /* ---------------- 3D view ---------------- */
   var cv = $('view'), eng = SE.create(cv, {}), cam = { target: [0, 0, 0], dist: 70, yaw: .7, pitch: .55 }, keys = {}, hover = null;
   function resize() { var r = cv.getBoundingClientRect(), d = Math.min(1.5, window.devicePixelRatio || 1); eng.resize(Math.max(1, Math.round(r.width * d)), Math.max(1, Math.round(r.height * d))); }

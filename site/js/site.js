@@ -39,7 +39,7 @@
     if (cr) cr.textContent = 'Crumbs: ' + p.crumbs;
     if (!el) return;
     el.innerHTML = '<span class="av"' + (portraitUrl ? ' style="background-image:url(' + portraitUrl + ')"' : '') + '></span><span><b>' + esc(p.name) + '</b><span class="cr">' + p.crumbs + ' Crumbs</span><br>' +
-      (Store.online() ? (Store.loggedIn() ? '<a href="/profile.html">Profile</a>' + (p.friendRequests ? '<span class="pill">' + p.friendRequests + '</span>' : '') + (Store.isStaff() ? ' · <a href="/mod.html">Moderation</a>' : '') + ' · <a href="#" id="lnkOut">Log out</a>' : '<a href="#" id="lnkIn">Log in</a> · <a href="#" id="lnkReg">Sign up</a>') : '<a href="/character.html">Edit Eggo</a>') + '</span>';
+      (Store.online() ? (Store.loggedIn() ? '<a href="/profile.html">Profile</a>' + (p.friendRequests ? '<span class="pill">' + p.friendRequests + '</span>' : '') + (Store.isStaff() ? ' · <a href="/mod.html">' + (p.role === 'admin' || p.role === 'owner' ? 'Admin' : 'Moderation') + '</a>' : '') + ' · <a href="#" id="lnkOut">Log out</a>' : '<a href="#" id="lnkIn">Log in</a> · <a href="#" id="lnkReg">Sign up</a>') : '<a href="/character.html">Edit Eggo</a>') + '</span>';
     var a = document.getElementById('lnkIn'), r = document.getElementById('lnkReg'), o = document.getElementById('lnkOut');
     if (a) a.onclick = function (e) { e.preventDefault(); loginModal('login'); };
     if (r) r.onclick = function (e) { e.preventDefault(); loginModal('register'); };

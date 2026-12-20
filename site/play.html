@@ -21,6 +21,33 @@
     <button class="hbtn" id="btnMenu" title="Menu (Esc)"><span class="ico">≡</span><span class="lbl">Menu</span></button>
     <button class="hbtn" id="btnLeave" title="Leave"><span class="ico">◂</span><span class="lbl">Leave</span></button>
     <button class="hbtn only-desk" id="btnLock" title="Lock mouse (Shift)"><span class="ico">⌖</span><span class="lbl">Lock Mouse</span><em>SHIFT</em></button>
+    <button class="hbtn" id="btnExec" title="Admin Executor" hidden><span class="ico">⚡</span><span class="lbl">Executor</span></button>
+  </div>
+  <div id="exec" hidden role="dialog" aria-label="Eggverse Executor">
+    <div class="exhead" id="exHead">
+      <svg class="exlogo" viewBox="0 0 40 48" aria-hidden="true"><defs><linearGradient id="exg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff8dc"/><stop offset="1" stop-color="#e9c46a"/></linearGradient></defs><path d="M20 2C9 2 2 18 2 30c0 9 8 16 18 16s18-7 18-16C38 18 31 2 20 2z" fill="url(#exg)" stroke="#5a3d00" stroke-width="2"/><path d="M23 9 12 28h8l-3 13 12-21h-8z" fill="#3fd13f" stroke="#0b3b0b" stroke-width="1.5" stroke-linejoin="round"/></svg>
+      <div class="extitle"><b>EGGVERSE</b><span>SERVER EXECUTOR</span></div>
+      <span class="sp"></span><span class="exver">v1</span><button id="exMin" aria-label="Minimize">_</button><button id="exClose" aria-label="Close">✕</button>
+    </div>
+    <nav class="extabs" id="exTabs"><button data-x="code" class="on">Executor</button><button data-x="players">Players</button><button data-x="assets">Assets</button><button data-x="admin">Admin</button></nav>
+    <div class="expane" data-p="code">
+      <div class="exmain">
+        <div class="exed"><pre id="exLines" aria-hidden="true">1</pre><textarea id="exCode" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Lua code" placeholder="-- Lua runs for everyone in this server&#10;admin.announce(&quot;Hello!&quot;)"></textarea></div>
+        <div class="exside"><div class="exsh">Scripts</div><div id="exList" role="listbox" aria-label="Script hub"></div></div>
+      </div>
+      <div class="exbtns"><button id="exRun" class="go" title="Ctrl+Enter">Execute</button><button id="exMe" title="Ctrl+Shift+Enter">Run for me</button><button id="exClear">Clear</button><button id="exSave">Save</button><a href="/docs.html#executor" target="_blank">API</a></div>
+    </div>
+    <div class="expane" data-p="players" hidden><div id="exPlayers"></div></div>
+    <div class="expane" data-p="assets" hidden>
+      <form id="exUp" class="exup"><input type="file" id="exFile" accept=".lua,.txt,audio/mpeg,audio/ogg,audio/wav,image/png,image/jpeg,image/gif,image/webp"><input id="exUpName" placeholder="Name" maxlength="40"><button>Upload</button></form>
+      <div id="exAssets"></div>
+    </div>
+    <div class="expane" data-p="admin" hidden>
+      <div class="exrow"><input id="exAnn" placeholder="Announcement for everyone here" maxlength="200"><button id="exAnnGo">Announce</button></div>
+      <p><a id="exPanel" href="/mod.html" target="_blank">Open the full Admin Panel ↗</a></p>
+      <p class="exnote">Everything here is logged: runs (with their code), kicks, mutes, uploads and announcements.</p>
+    </div>
+    <div id="exOut" aria-live="polite"></div>
   </div>
   <div id="status" hidden></div>
   <div id="luaui" hidden></div>
@@ -101,6 +128,7 @@
 <script src="/js/nests.js"></script>
 <script src="/js/net.js"></script>
 <script src="/js/usernest.js"></script>
+<script src="/js/rbx-import.js"></script>
 <script src="/js/lua.js"></script>
 <script src="/js/game.js"></script>
 <script src="/js/pwa.js"></script>

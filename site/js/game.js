@@ -193,6 +193,7 @@
       else if (e.key === 'Escape') { $('msg').value = ''; $('msg').blur(); cv.focus(); }
       return;
     }
+    var af = document.activeElement; if (af && /^(TEXTAREA|INPUT|SELECT)$/.test(af.tagName)) return; // typing in the Admin Executor or another field
     if (e.key === 'Escape') { if (!$('menu').hidden) closeMenu(); else openMenu(); return; }
     if (!$('menu').hidden) return;
     if (e.key === '/' || e.key === 'Enter') { e.preventDefault(); $('msg').focus(); return; }
@@ -539,7 +540,7 @@
         netTries = 0;
         log('Eggverse', 'Connected to server · ' + (m.players.length + 1) + ' in this Clutch', true);
         m.players.forEach(addRemote); (m.edits || []).forEach(applyEdit);
-        if (m.you) { me.id = m.you.id; me.name = m.you.name; me.role = m.you.role; me.el.querySelector('.nm').textContent = me.name; setSafe(!!m.you.safeOnly); renderPlayers(); }
+        if (m.you) { me.id = m.you.id; me.name = m.you.name; me.role = m.you.role; setExec(!!m.you.exec); me.el.querySelector('.nm').textContent = me.name; setSafe(!!m.you.safeOnly); renderPlayers(); }
         if (m.mutedUntil) log('Eggverse', 'You are muted until ' + new Date(m.mutedUntil).toLocaleTimeString() + '.', true);
       },
       join: function (p) { addRemote(p); log('Eggverse', p.name + ' joined', true); },
@@ -549,6 +550,9 @@
       kicked: function (text) { kickedMsg = text; },
       ls: function (m) { var a = byId(m.id); if (a) { a.stats = m.stats; renderPlayers(); } },
       sys: function (text) { log('Eggverse', text, true); },
+      exec: function (m) { runExec(m); },
+      announce: function (m) { log('📢 ' + m.by, m.text, true); luaAnnounce('📢 ' + m.text, 5); },
+      execaccess: function (m) { setExec(!!m.on); log('Eggverse', m.on ? 'You now have Admin Executor access.' : 'Your Admin Executor access was removed.', true); },
       emote: function (m) { var a = byId(m.id); if (a) a.emote = m.e; },
       crack: function (m) { var a = byId(m.id); if (a) crack(a); },
       toss: function (m) { var a = byId(m.id); if (a) toss(a, m.aim); },
@@ -695,12 +699,14 @@
   /* ---------------- Lua scripts (Nests made in Eggverse Studio) ---------------- */
   var luaOn = false, dynParts = [], saveKey = 'eggverse_nestdata_' + nest.id, saved = {};
   try { saved = JSON.parse(localStorage.getItem(saveKey) || '{}'); } catch (e) {}
-  function startLua() {
-    if (!nest.scripts || !nest.scripts.length || !window.EggLua) return;
+  function luaAnnounce(t, secs) { var el = $('luaui'); if (!t) return; el.innerHTML = '<div class="big">' + esc(t) + '</div>'; el.hidden = false; clearTimeout(el._t); el._t = setTimeout(function () { el.hidden = true; }, Math.max(.5, Math.min(30, secs || 3)) * 1000); }
+  function startLua(force) {
+    if (!window.EggLua || window.EggLua.running()) return;
+    if (!force && (!nest.scripts || !nest.scripts.length)) return;
     me.luaId = 'me';
     var byPid = {}; boxes.forEach(function (b) { if (b.pid) byPid[b.pid] = b; });
     var dev = /^local:/.test(nest.id);
-    luaOn = window.EggLua.start(nest.scripts, boxes.filter(function (b) { return b.pid; }), actors, {
+    luaOn = window.EggLua.start(nest.scripts || [], boxes.filter(function (b) { return b.pid; }), actors, {
       saved: saved,
       partById: function (id) { return byPid[id] || null; },
       addPart: function (d) { var b = { dynamic: 1, x: d.x, y: d.y, z: d.z, w: d.w, h: d.h, d: d.d, c: hex(d.c), hexc: d.c, pid: d.id, name: d.name }; if (d.kill) b.kill = 1; if (d.noCollide) b.ghost = 1; b.hidden = 1; if (d.invisible) b.invis = 1; byPid[d.id] = b; boxes.push(b); dynParts.push(b); },
@@ -709,7 +715,11 @@
       addDynamic: function (b) { dynParts.push(b); },
       toast: function (t, sub) { if (t) toast(t, sub); },
       status: function (t) { status(t ? esc(t) : ''); },
-      announce: function (t, secs) { var el = $('luaui'); if (!t) return; el.innerHTML = '<div class="big">' + esc(t) + '</div>'; el.hidden = false; clearTimeout(el._t); el._t = setTimeout(function () { el.hidden = true; }, Math.max(.5, Math.min(30, secs || 3)) * 1000); },
+      announce: luaAnnounce,
+      playAsset: function (id, v) { playAsset(id, v); },
+      showImage: function (id, secs) { showImage(id, secs); },
+      fetchModule: function (id) { return Store.api('/asset?id=' + encodeURIComponent(id)).then(function (j) { if (j.kind !== 'lua') throw new Error('not a Lua module'); return j.source; }); },
+      adminOp: function (o) { if (!execOn || !net) return; net.send({ t: 'adminop', op: o.cmd, text: o.text, name: o.name, reason: o.reason, minutes: o.minutes }); },
       sfx: function (n) { if (['jump', 'place', 'coin', 'win', 'hurt', 'toss', 'click', 'crack'].indexOf(n) >= 0) sfx(n); },
       actorById: function (id) { if (id === 'me') return me; for (var i = 0; i < actors.length; i++) if (String(actors[i].id) === id) return actors[i]; return null; },
       damage: function (a, n) { damage(a, Math.max(0, Math.min(1000, +n || 0)), 'Ouch!'); },
@@ -717,9 +727,136 @@
       setSpawn: function (p) { spawn = p; },
       save: function (k, v) { if (v === null || v === undefined) delete saved[k]; else saved[k] = v; try { localStorage.setItem(saveKey, JSON.stringify(saved)); } catch (e) {} },
       stats: function (id, st) { if (id === 'me') { renderPlayers(); if (net) net.send({ t: 'ls', stats: st }); } },
-      log: function (text, err) { if (err || dev) log(err ? 'Script error' : 'Script', text, true); if (window.console) console[err ? 'warn' : 'log']('[Lua] ' + text); }
+      log: function (text, err) { if (execOn && !$('exec').hidden) execOut(text, err); if (err || dev) log(err ? 'Script error' : 'Script', text, true); if (window.console) console[err ? 'warn' : 'log']('[Lua] ' + text); }
     });
   }
+  /* ---------------- Eggverse Executor (admins, the owner, and people the owner allows) ---------------- */
+  var EXEC_KEY = 'eggverse_executor_v1', exAssets = [], exFiles = [];
+  var EXAMPLES = [
+    ['Announce', 'admin.announce("Hello from the admins!")'],
+    ['Speed boost (everyone)', 'for _, p in ipairs(players.list()) do\n  p:setSpeed(40)\nend\nui.toast("Speed boost!", "Everyone is fast for 20 seconds")\nwait(20)\nfor _, p in ipairs(players.list()) do p:setSpeed(16) end'],
+    ['Super jump (Run for me)', 'players.me:setJump(120)\nui.toast("Super jump on")'],
+    ['Rainbow world', 'local cols = { color(255,60,60), color(255,150,30), color(255,230,50), color(60,200,80), color(60,130,255), color(150,80,230) }\nlocal list = world.parts()\nfor i = 1, 30 do\n  for j, part in ipairs(list) do part.color = cols[(i + j) % #cols + 1] end\n  wait(0.3)\nend'],
+    ['Drop a tower', '-- executor.by is who ran it (players.me is each player)\nlocal me = players.find(executor.by) or players.me\nfor i = 0, 9 do\n  world.create({ name = "Tower", position = vec(me.position.x + 8, 2 + i * 4, me.position.z), size = vec(4, 4, 4), color = color(230, 200, 50) })\n  wait(0.1)\nend'],
+    ['Bring everyone to me', 'local me = players.find(executor.by) or players.me\nfor _, p in ipairs(players.list()) do\n  if p ~= me then p:teleport(me.position + vec(0, 3, 0)) end\nend'],
+    ['Countdown', 'for i = 10, 1, -1 do\n  ui.announce(tostring(i), 1)\n  wait(1)\nend\nui.announce("GO!", 2)'],
+    ['Roblox style: kill bricks', '-- Roblox-style code runs too\nfor _, part in ipairs(workspace:GetChildren()) do\n  if part.Name == "Lava" or part.Name == "KillBrick" then\n    part.Touched:Connect(function(hit)\n      local h = hit.Parent:FindFirstChild("Humanoid")\n      if h then h.Health = 0 end\n    end)\n  end\nend'],
+    ['Roblox style: leaderstats', 'local Players = game:GetService("Players")\nfor _, player in ipairs(Players:GetPlayers()) do\n  local stats = Instance.new("Folder")\n  stats.Name = "leaderstats"\n  stats.Parent = player\n  local cash = Instance.new("IntValue")\n  cash.Name = "Cash"\n  cash.Value = 100\n  cash.Parent = stats\nend'],
+    ['Roblox style: message', 'local m = Instance.new("Message", workspace)\nm.Text = "Welcome to the server!"\ntask.wait(4)\nm:Destroy()']
+  ];
+  var execOn = false;
+  function setExec(on) { execOn = on; if (me) me.exec = on; $('btnExec').hidden = !on; if (!on) $('exec').hidden = true; }
+  function execSaved() { try { return JSON.parse(localStorage.getItem(EXEC_KEY) || '{}'); } catch (e) { return {}; } }
+  function exLines() { var n = $('exCode').value.split('\n').length, t = ''; for (var i = 1; i <= n; i++) t += i + '\n'; $('exLines').textContent = t; $('exLines').scrollTop = $('exCode').scrollTop; }
+  function execMenu() {
+    var sv = execSaved(), h = '<div class="grp">EXAMPLES</div>' + EXAMPLES.map(function (x, i) { return '<div tabindex="0" data-e="' + i + '">' + esc(x[0]) + '</div>'; }).join('');
+    if (exFiles.length) h += '<div class="grp">FROM FILE</div>' + exFiles.map(function (x, i) { return '<div tabindex="0" data-f="' + i + '">' + esc(x.name) + '</div>'; }).join('');
+    var keys = Object.keys(sv); if (keys.length) h += '<div class="grp">MY SCRIPTS</div>' + keys.map(function (k) { return '<div tabindex="0" data-s="' + esc(k) + '" title="Right-click to delete">' + esc(k) + '</div>'; }).join('');
+    h += '<div tabindex="0" data-open="1">📂 Open .lua / .rbxm…</div>';
+    $('exList').innerHTML = h;
+  }
+  function execOut(t, err) { var d = document.createElement('div'); if (err) d.className = 'x'; d.textContent = t; var o = $('exOut'); o.appendChild(d); while (o.childNodes.length > 80) o.removeChild(o.firstChild); o.scrollTop = 1e9; }
+  function runExec(m) {
+    startLua(true);
+    if (!window.EggLua || !window.EggLua.running()) { if (m.byId === me.id) execOut('Scripts can\'t run on this device.', true); return; }
+    var mine = m.byId === me.id;
+    if (m.scope !== 'me') log('Eggverse', m.by + ' ran a server script (run ' + m.run + ').', true);
+    if (mine) execOut('▶ Run ' + m.run + (m.scope === 'me' ? ' (only you)' : ' (whole server)'));
+    window.EggLua.run(m.source, 'Executor run ' + m.run, m.by, mine);
+  }
+  function exTab(name) {
+    Array.prototype.forEach.call($('exTabs').querySelectorAll('button'), function (b) { b.classList.toggle('on', b.dataset.x === name); });
+    Array.prototype.forEach.call($('exec').querySelectorAll('.expane'), function (p) { p.hidden = p.dataset.p !== name; });
+    if (name === 'players') exPlayers(); else if (name === 'assets') exLoadAssets(); else if (name === 'admin') $('exPanel').textContent = Store.isStaff() ? 'Open the full Admin Panel ↗' : 'Admin Panel (staff only) ↗';
+  }
+  function exInsert(text) { var t = $('exCode'), a = t.selectionStart; t.value = t.value.slice(0, a) + text + t.value.slice(t.selectionEnd); t.selectionStart = t.selectionEnd = a + text.length; exLines(); exTab('code'); t.focus(); }
+  function exPlayers() {
+    $('exPlayers').innerHTML = actors.filter(function (a) { return !a.bot; }).map(function (a) {
+      return '<div class="exl"><span class="n">' + esc(a.name) + (a.isMe ? ' (you)' : '') + (a.role && a.role !== 'user' ? ' · ' + esc(a.role) : '') + '</span>' + (a.isMe ? '' : '<button data-pa="goto" data-n="' + esc(a.name) + '">Go to</button><button data-pa="bring" data-n="' + esc(a.name) + '">Bring</button><button data-pa="mute" data-n="' + esc(a.name) + '">Mute 10m</button><button data-pa="kick" data-n="' + esc(a.name) + '">Kick</button>') + '</div>';
+    }).join('') || '<p>Nobody else is here.</p>';
+  }
+  $('exPlayers').addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b || !net) return; var n = b.dataset.n, a = b.dataset.pa, q = JSON.stringify(n);
+    if (a === 'goto') { var t = actors.filter(function (x) { return x.name === n; })[0]; if (t) { me.p = [t.p[0] + 2, t.p[1] + 1, t.p[2]]; me.v = [0, 0, 0]; } }
+    else if (a === 'bring') net.send({ t: 'exec', scope: 'all', source: 'local p, me = players.find(' + q + '), players.find(executor.by)\nif p and me then p:teleport(me.position + vec(2, 1, 0)) end' });
+    else if (a === 'kick') { var r = prompt('Reason for kicking ' + n + ':', 'Breaking the rules'); if (r !== null) net.send({ t: 'adminop', op: 'kick', name: n, reason: r }); }
+    else if (a === 'mute') net.send({ t: 'adminop', op: 'mute', name: n, minutes: 10, reason: 'Muted from the Executor' });
+  });
+  function exLoadAssets() {
+    Store.api('/assets').then(function (j) {
+      exAssets = j.assets;
+      $('exUp').hidden = !j.canUpload;
+      $('exAssets').innerHTML = j.assets.map(function (a) {
+        var use = a.kind === 'lua' ? 'local M = require("' + a.id + '")' : a.kind === 'sound' ? 'sound.play("' + a.id + '")' : 'ui.image("' + a.id + '", 4)';
+        return '<div class="exl"><span class="n">' + (a.kind === 'lua' ? '📜' : a.kind === 'sound' ? '🔊' : '🖼') + ' ' + esc(a.name) + ' <code>' + esc(a.id) + '</code></span><button data-ai="' + esc(use) + '">Insert</button>' + (a.kind === 'sound' ? '<button data-play="' + esc(a.id) + '">▶</button>' : '') + '<button data-del="' + esc(a.id) + '">✕</button></div>';
+      }).join('') || '<p>No assets yet. Upload your own Lua modules (.lua), sounds (mp3, ogg, wav) or images (png, jpg, gif, webp). Use them with <code>require("ast_…")</code>, <code>sound.play("ast_…")</code> and <code>ui.image("ast_…")</code>.</p>';
+    }).catch(function (e) { $('exAssets').textContent = e.message; });
+  }
+  $('exAssets').addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.ai) exInsert(b.dataset.ai + '\n');
+    else if (b.dataset.play) playAsset(b.dataset.play, 1);
+    else if (b.dataset.del && confirm('Delete this asset? Scripts that use it will stop finding it.')) Store.api('/assets/delete', { id: b.dataset.del }).then(exLoadAssets).catch(function (x) { execOut(x.message, true); });
+  });
+  $('exUp').onsubmit = function (e) {
+    e.preventDefault(); var f = $('exFile').files[0]; if (!f) return;
+    var name = $('exUpName').value.trim() || f.name.replace(/\.[^.]+$/, '');
+    var done = function (p) { p.then(function (j) { execOut('Uploaded ' + j.asset.name + ' as ' + j.asset.id); $('exUp').reset(); exLoadAssets(); }).catch(function (x) { execOut('Upload failed: ' + x.message, true); }); };
+    var rd = new FileReader();
+    if (/\.(lua|luau|txt)$/i.test(f.name)) { rd.onload = function () { done(Store.api('/assets/upload', { kind: 'lua', name: name, source: window.EggLua ? window.EggLua.luau(rd.result) : rd.result })); }; rd.readAsText(f); }
+    else if (/\.rbxmx?$/i.test(f.name)) { rd.onload = function () { uploadModules(rd.result, f.name); }; rd.readAsArrayBuffer(f); }
+    else { rd.onload = function () { done(Store.api('/assets/upload', { kind: 'media', name: name, mime: f.type, data: String(rd.result).split(',')[1] || '' })); }; rd.readAsDataURL(f); }
+  };
+  // ModuleScripts and Scripts inside your .rbxm become Lua modules in your asset library
+  function uploadModules(buf, fname) {
+    var res; try { res = window.EggRbx.extractScripts(buf); } catch (e) { execOut('Could not read ' + fname + ': ' + e.message, true); return; }
+    if (!res.length) { execOut('No scripts in ' + fname + '.', true); return; }
+    res.slice(0, 20).reduce(function (p, s) { return p.then(function () { return Store.api('/assets/upload', { kind: 'lua', name: s.name, source: window.EggLua.luau(s.source) }).then(function (j) { execOut('Module ' + s.name + ' → ' + j.asset.id); }).catch(function (x) { execOut(s.name + ': ' + x.message, true); }); }); }, Promise.resolve()).then(exLoadAssets);
+  }
+  // open a file into the editor's script list (nothing is uploaded)
+  var exPick = document.createElement('input'); exPick.type = 'file'; exPick.accept = '.lua,.luau,.txt,.rbxm,.rbxmx';
+  exPick.onchange = function () {
+    var f = exPick.files[0]; exPick.value = ''; if (!f) return; var rd = new FileReader();
+    if (/\.rbxmx?$/i.test(f.name)) { rd.onload = function () { try { window.EggRbx.extractScripts(rd.result).forEach(function (s) { exFiles.push(s); }); execMenu(); execOut('Loaded scripts from ' + f.name); } catch (e) { execOut(e.message, true); } }; rd.readAsArrayBuffer(f); }
+    else { rd.onload = function () { $('exCode').value = rd.result; exLines(); }; rd.readAsText(f); }
+  };
+  $('exList').addEventListener('click', function (e) {
+    var it = e.target.closest('[data-e],[data-s],[data-f],[data-open]'); if (!it) return;
+    if (it.dataset.open) return exPick.click();
+    $('exCode').value = it.dataset.e != null ? EXAMPLES[+it.dataset.e][1] : it.dataset.f != null ? exFiles[+it.dataset.f].source : (execSaved()[it.dataset.s] || ''); exLines();
+  });
+  $('exList').addEventListener('contextmenu', function (e) { var it = e.target.closest('[data-s]'); if (!it) return; e.preventDefault(); if (!confirm('Delete "' + it.dataset.s + '"?')) return; var sv = execSaved(); delete sv[it.dataset.s]; try { localStorage.setItem(EXEC_KEY, JSON.stringify(sv)); } catch (x) {} execMenu(); });
+  $('exList').addEventListener('keydown', function (e) { if (e.key === 'Enter') e.target.click(); });
+  $('exTabs').onclick = function (e) { var b = e.target.closest('button'); if (b) exTab(b.dataset.x); };
+  $('btnExec').onclick = function () { var x = $('exec'); x.hidden = !x.hidden; if (!x.hidden) { execMenu(); exLines(); $('exCode').focus(); } };
+  $('exClose').onclick = function () { $('exec').hidden = true; cv.focus(); };
+  $('exMin').onclick = function () { $('exec').classList.toggle('min'); };
+  $('exSave').onclick = function () { var n = (prompt('Name for this script:') || '').trim().slice(0, 40); if (!n) return; var sv = execSaved(); sv[n] = $('exCode').value; try { localStorage.setItem(EXEC_KEY, JSON.stringify(sv)); } catch (e) {} execMenu(); execOut('Saved "' + n + '" on this device.'); };
+  $('exClear').onclick = function () { $('exCode').value = ''; $('exOut').innerHTML = ''; exLines(); };
+  $('exAnnGo').onclick = function () { var t = $('exAnn').value.trim(); if (t && net) { net.send({ t: 'adminop', op: 'announce', text: t }); $('exAnn').value = ''; } };
+  function sendExec(scope) {
+    var src = $('exCode').value; if (!src.trim()) return;
+    if (!net) { execOut('The Executor needs the online server.', true); return; }
+    net.send({ t: 'exec', source: src, scope: scope });
+  }
+  $('exRun').onclick = function () { sendExec('all'); };
+  $('exMe').onclick = function () { sendExec('me'); };
+  $('exCode').addEventListener('input', exLines);
+  $('exCode').addEventListener('scroll', function () { $('exLines').scrollTop = this.scrollTop; });
+  $('exCode').addEventListener('keydown', function (e) {
+    if (e.key === 'Tab') { e.preventDefault(); var t = this, a = t.selectionStart; t.value = t.value.slice(0, a) + '  ' + t.value.slice(t.selectionEnd); t.selectionStart = t.selectionEnd = a + 2; exLines(); }
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); sendExec(e.shiftKey ? 'me' : 'all'); }
+    if (e.key === 'Escape') { $('exec').hidden = true; cv.focus(); }
+  });
+  $('exCode').addEventListener('focus', function () { for (var k in keys) keys[k] = false; });
+  (function () { var hd = $('exHead'), box = $('exec'), sx = null, sy, ox, oy; hd.addEventListener('pointerdown', function (e) { if (e.target.closest('button')) return; sx = e.clientX; sy = e.clientY; var r = box.getBoundingClientRect(); ox = r.left; oy = r.top; hd.setPointerCapture(e.pointerId); }); hd.addEventListener('pointermove', function (e) { if (sx == null) return; box.style.left = Math.max(0, ox + e.clientX - sx) + 'px'; box.style.top = Math.max(0, oy + e.clientY - sy) + 'px'; box.style.right = 'auto'; }); hd.addEventListener('pointerup', function () { sx = null; }); })();
+  // assets used by scripts: sounds and images from this server's asset library
+  var audioCache = {};
+  function assetUrl(id) { return CFG.server.replace(/\/$/, '') + '/api/asset/raw?id=' + encodeURIComponent(id); }
+  function playAsset(id, vol) { if (!CFG.server || !/^ast_[a-f0-9]{10}$/.test(id)) return; try { var a = audioCache[id] || (audioCache[id] = new Audio(assetUrl(id))); var c = a.cloneNode(); c.volume = Math.max(0, Math.min(1, +vol || 1)); c.play().catch(function () {}); } catch (e) {} }
+  function showImage(id, secs) { if (!CFG.server) return; var im = $('luaimg'); if (!im) { im = document.createElement('img'); im.id = 'luaimg'; im.alt = ''; document.body.appendChild(im); } im.src = assetUrl(id); im.hidden = false; clearTimeout(im._t); im._t = setTimeout(function () { im.hidden = true; }, Math.max(.5, Math.min(30, secs || 4)) * 1000); }
+  if (Store.get().exec) setExec(true); // confirmed again by the server when you join
+
   Store.onChange(function () { renderPlayers(); });
   window.EggGame = { me: function () { return me; }, boxes: boxes, actors: actors, mode: mode, engine: eng };
   requestAnimationFrame(frame);

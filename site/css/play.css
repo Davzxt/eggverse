@@ -120,3 +120,51 @@ body.touch .help .only-touch{display:block!important}
 #chat{position:fixed}
 #luaui{position:fixed;left:50%;top:calc(60px + env(safe-area-inset-top));transform:translateX(-50%);color:#fff;font:700 18px Arial,sans-serif;text-shadow:0 2px 0 #000;text-align:center;pointer-events:none;z-index:5}
 #luaui .big{font-size:30px;color:#ffd65a}
+
+/* Eggverse Executor (old-school serverside look: dark window, code box, script list) */
+#exec{position:fixed;right:12px;top:58px;width:min(640px,calc(100vw - 16px));z-index:40;display:flex;flex-direction:column;background:#1b1b1f;color:#e6e6e6;border:2px solid #3fd13f;border-radius:2px;box-shadow:0 0 0 1px #000,0 8px 30px rgba(0,0,0,.6);font:12px Tahoma,Verdana,Segoe UI,sans-serif}
+#exec[hidden]{display:none}
+#exec.min .extabs,#exec.min .expane,#exec.min #exOut{display:none}
+#exec .exhead{display:flex;align-items:center;gap:8px;padding:5px 8px;background:linear-gradient(#2c2c34,#18181c);border-bottom:2px solid #3fd13f;cursor:move;touch-action:none;user-select:none}
+#exec .exlogo{width:26px;height:30px;flex:none}
+#exec .extitle{display:flex;flex-direction:column;line-height:1}
+#exec .extitle b{font:900 15px Impact,Arial Black,sans-serif;letter-spacing:2px;color:#fff;text-shadow:0 0 6px #3fd13f}
+#exec .extitle span{font-size:9px;letter-spacing:3px;color:#3fd13f}
+#exec .sp{flex:1}
+#exec .exver{color:#777;font-size:10px}
+#exec button{font:inherit;background:#2a2a31;color:#e6e6e6;border:1px solid #4a4a55;border-radius:0;padding:4px 10px;cursor:pointer}
+#exec button:hover{border-color:#3fd13f;color:#fff}
+#exec button.go{background:#1f6b1f;border-color:#3fd13f;color:#fff;font-weight:700}
+#exec input{font:inherit;background:#101013;color:#e6e6e6;border:1px solid #4a4a55;padding:4px 6px}
+#exec .extabs{display:flex;background:#141417;border-bottom:1px solid #333}
+#exec .extabs button{border:0;border-right:1px solid #333;background:none;padding:6px 12px;color:#aaa}
+#exec .extabs button.on{background:#1b1b1f;color:#3fd13f;box-shadow:inset 0 -2px #3fd13f}
+#exec .expane{padding:8px}
+#exec .exmain{display:flex;gap:8px;height:230px}
+#exec .exed{flex:1;display:flex;background:#0c0c0e;border:1px solid #3a3a42;min-width:0}
+#exLines{margin:0;padding:6px 6px 6px 4px;min-width:28px;text-align:right;color:#55555f;background:#141418;font:12px/1.45 Consolas,ui-monospace,Menlo,monospace;overflow:hidden;user-select:none;border-right:1px solid #2a2a30}
+#exCode{flex:1;resize:none;border:0;outline:0;background:transparent;color:#cde8c4;padding:6px;font:12px/1.45 Consolas,ui-monospace,Menlo,monospace;tab-size:2;white-space:pre;overflow:auto}
+#exec .exside{width:150px;display:flex;flex-direction:column;background:#141418;border:1px solid #3a3a42}
+#exec .exsh{padding:4px 6px;background:#24242a;color:#3fd13f;font-weight:700;border-bottom:1px solid #333}
+#exList{overflow:auto;flex:1}
+#exList div{padding:4px 6px;cursor:pointer;border-bottom:1px solid #222;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#exList div:hover,#exList div:focus{background:#24432a;color:#fff;outline:0}
+#exList .grp{cursor:default;color:#777;font-size:10px;letter-spacing:1px;background:#101013}
+#exec .exbtns{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px}
+#exec .exbtns a,#exec a{color:#7fd77f}
+#exec .exbtns a{margin-left:auto}
+#exOut{margin:0 8px 8px;max-height:110px;min-height:34px;overflow:auto;background:#0c0c0e;border:1px solid #333;font:11px/1.4 Consolas,ui-monospace,Menlo,monospace;padding:4px 6px}
+#exOut .x{color:#ff8f80}
+#exec .exrow{display:flex;gap:6px}
+#exec .exrow input{flex:1}
+#exec .exnote{font-size:11px;color:#999;margin:6px 0 0}
+#exec .exl{display:flex;align-items:center;gap:6px;padding:4px 0;border-bottom:1px solid #2a2a30}
+#exec .exl .n{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#exec .exl code{color:#9cc8ff;font-size:11px}
+#exec .exl button{padding:2px 6px;font-size:11px}
+#exPlayers,#exAssets{max-height:260px;overflow:auto}
+#exec .exup{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px}
+#exec .exup input[type=file]{max-width:220px}
+#btnExec .ico{color:#3fd13f}
+#luaimg{position:fixed;left:50%;top:45%;transform:translate(-50%,-50%);max-width:60vw;max-height:50vh;z-index:30;pointer-events:none;border:3px solid #fff;box-shadow:0 6px 30px rgba(0,0,0,.5)}
+@media (max-width:620px){#exec .exmain{flex-direction:column;height:auto}#exec .exed{height:180px}#exec .exside{width:auto;max-height:110px}}
