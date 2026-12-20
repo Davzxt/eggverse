@@ -59,7 +59,33 @@
   }
   var WANT = { Name: 1, CFrame: 1, size: 1, Size: 1, Color3uint8: 1, BrickColor: 1, Color: 1, Transparency: 1, CanCollide: 1, shape: 1, Shape: 1, Source: 1, Disabled: 1, Enabled: 1,
     TopSurface: 1, Material: 1, Neutral: 1, TeamColor: 1, AutoAssignable: 1,
-    Value: 1, SoundId: 1, Volume: 1, Looped: 1, Playing: 1, PlaybackSpeed: 1, AnimationId: 1, Grip: 1, Time: 1, Loop: 1, CanBeDropped: 1, RequiresHandle: 1, ToolTip: 1, Anchored: 1, RunContext: 1, MaxHealth: 1, WalkSpeed: 1, JumpPower: 1, Text: 1, MaxActivationDistance: 1, ActionText: 1, ObjectText: 1, HoldDuration: 1 };
+    Value: 1, SoundId: 1, Volume: 1, Looped: 1, Playing: 1, PlaybackSpeed: 1, AnimationId: 1, Grip: 1, Time: 1, Loop: 1, CanBeDropped: 1, RequiresHandle: 1, ToolTip: 1, Anchored: 1, RunContext: 1, MaxHealth: 1, WalkSpeed: 1, JumpPower: 1, Text: 1, MaxActivationDistance: 1, ActionText: 1, ObjectText: 1, HoldDuration: 1,
+    Position: 1, AnchorPoint: 1, BackgroundColor3: 1, BackgroundTransparency: 1, Visible: 1, ZIndex: 1, TextColor3: 1, TextSize: 1, TextScaled: 1, TextTransparency: 1, TextWrapped: 1,
+    BorderSizePixel: 1, BorderColor3: 1, Rotation: 1, Image: 1, ImageTransparency: 1, ClipsDescendants: 1, PlaceholderText: 1, ClearTextOnFocus: 1, TextXAlignment: 1, TextYAlignment: 1,
+    DisplayOrder: 1, ResetOnSpawn: 1, CornerRadius: 1, Padding: 1, FillDirection: 1, Thickness: 1, PaddingLeft: 1, PaddingRight: 1, PaddingTop: 1, PaddingBottom: 1, AutoButtonColor: 1 };
+  // screen GUI properties kept for the game (see js/gui.js); enums as their names
+  var GUIP = { Size: 'u2', Position: 'u2', AnchorPoint: 'v2', BackgroundColor3: 'c', BackgroundTransparency: 'n', Visible: 'b', ZIndex: 'n', TextColor3: 'c', TextSize: 'n', TextScaled: 'b',
+    TextTransparency: 'n', TextWrapped: 'b', BorderSizePixel: 'n', BorderColor3: 'c', Rotation: 'n', Image: 's', ImageTransparency: 'n', ClipsDescendants: 'b', Text: 's', PlaceholderText: 's',
+    ClearTextOnFocus: 'b', TextXAlignment: ['Left', 'Right', 'Center'], TextYAlignment: ['Top', 'Center', 'Bottom'], DisplayOrder: 'n', ResetOnSpawn: 'b', Enabled: 'b', CornerRadius: 'u',
+    Padding: 'u', FillDirection: ['Horizontal', 'Vertical'], Thickness: 'n', Color: 'c', PaddingLeft: 'u', PaddingRight: 'u', PaddingTop: 'u', PaddingBottom: 'u', AutoButtonColor: 'b' };
+  var GUIKEEP = /^(ScreenGui|Frame|ScrollingFrame|TextLabel|TextButton|TextBox|ImageLabel|ImageButton|UICorner|UIStroke|UIListLayout|UIPadding)$/;
+  function guiProps(pr) {
+    var g = {}, any = false;
+    Object.keys(GUIP).forEach(function (k) {
+      var v = pr[k], t = GUIP[k]; if (v === undefined || v === null) return;
+      if (t === 'u2' && Array.isArray(v) && v.length === 4) v = v.map(function (x) { return Math.round(x * 1e4) / 1e4; });
+      else if ((t === 'v2' || t === 'u') && Array.isArray(v) && v.length === 2) v = v.map(function (x) { return Math.round(x * 1e4) / 1e4; });
+      else if (t === 'c' && v.r !== undefined) v = '#' + h2(v.r * 255) + h2(v.g * 255) + h2(v.b * 255);
+      else if (t === 'c' && v.r8 !== undefined) v = '#' + h2(v.r8) + h2(v.g8) + h2(v.b8);
+      else if (t === 'n' && typeof v === 'number' && isFinite(v)) v = Math.round(v * 1e4) / 1e4;
+      else if (t === 'b' && typeof v === 'boolean') v = v;
+      else if (t === 's' && typeof v === 'string') v = v.slice(0, 2000);
+      else if (Array.isArray(t) && typeof v === 'number') { v = t[v]; if (!v) return; }
+      else return;
+      g[k] = v; any = true;
+    });
+    return any ? g : null;
+  }
   function parseBinary(u8) {
     var r = new Reader(u8);
     r.o = 32;
@@ -107,6 +133,9 @@
       }
       case 0x05: { var dv = new DataView(c.b.buffer, c.b.byteOffset + c.o, n * 8); for (i = 0; i < n; i++) out[i] = dv.getFloat64(i * 8, true); c.o += n * 8; return out; }
       case 0x13: return refs(c, n);
+      case 0x06: { var us = floats(c, n), uo = inter(c, n); for (i = 0; i < n; i++) out[i] = [us[i], zz(uo[i])]; return out; }
+      case 0x07: { var sx = floats(c, n), sy = floats(c, n), ox = inter(c, n), oy = inter(c, n); for (i = 0; i < n; i++) out[i] = [sx[i], zz(ox[i]), sy[i], zz(oy[i])]; return out; }
+      case 0x0D: { var vx = floats(c, n), vy = floats(c, n); for (i = 0; i < n; i++) out[i] = [vx[i], vy[i]]; return out; }
       case 0x1B: { var bb = c.bytes(n * 8); for (i = 0; i < n; i++) { var hi = 0, lo = 0; for (var q = 0; q < 4; q++) { hi = hi * 256 + bb[i + q * n]; lo = lo * 256 + bb[i + (q + 4) * n]; } var u = hi * 4294967296 + lo, neg = lo & 1; out[i] = neg ? -Math.floor(u / 2) - 1 : Math.floor(u / 2); } return out; }
       case 0x1A: { var r8 = c.bytes(n), g8 = c.bytes(n), b8 = c.bytes(n); for (i = 0; i < n; i++) out[i] = { r8: r8[i], g8: g8[i], b8: b8[i] }; return out; }
       default: return null;
@@ -145,6 +174,9 @@
     if (t === 'CoordinateFrame') return { p: [kid(e, 'X'), kid(e, 'Y'), kid(e, 'Z')], r: ['R00', 'R01', 'R02', 'R10', 'R11', 'R12', 'R20', 'R21', 'R22'].map(function (n) { return kid(e, n); }) };
     if (t === 'Color3uint8') { var u = parseInt(e.textContent, 10) >>> 0; return { r8: (u >> 16) & 255, g8: (u >> 8) & 255, b8: u & 255 }; }
     if (t === 'Color3') return { r: kid(e, 'R'), g: kid(e, 'G'), b: kid(e, 'B') };
+    if (t === 'UDim2') return [kid(e, 'XS'), kid(e, 'XO'), kid(e, 'YS'), kid(e, 'YO')];
+    if (t === 'UDim') return [kid(e, 'S'), kid(e, 'O')];
+    if (t === 'Vector2') return [kid(e, 'X'), kid(e, 'Y')];
     return undefined;
   }
 
@@ -250,13 +282,25 @@
     var ws = ids.filter(function (id) { return inst[id].cls === 'Workspace'; })[0];
     var model = !ws;
     var parts = [], scripts = [], tree = [], anims = [], nodeOf = {}, refsToFix = [];
-    var counts = { tilted: 0, approx: 0, out: 0, clamped: 0, dropped: 0, scriptsSkipped: 0, terrain: 0, tools: 0, gui: 0, guiScripts: 0, nodesCut: 0, sounds: 0, anims: 0, store: 0 }, assets = {};
+    var counts = { tilted: 0, approx: 0, out: 0, clamped: 0, dropped: 0, scriptsSkipped: 0, terrain: 0, tools: 0, gui: 0, guiOther: 0, guiScripts: 0, nodesCut: 0, sounds: 0, anims: 0, store: 0 }, assets = {};
     var teams = [], toolNames = [], scriptTotal = 0;
     ids.forEach(function (tid) { var t = inst[tid]; if (t.cls === 'Team' && teams.length < 8) teams.push({ name: String(t.props.Name || 'Team').slice(0, 24), color: brickHex(t.props.TeamColor), auto: t.props.AutoAssignable !== false }); if (t.cls === 'Terrain') counts.terrain = 1; });
+    // terrain saved by the Eggverse terrain exporter (a Folder "EggverseTerrain" with an Info value and the voxel data in pieces)
+    var terrain = null, terrainFolder = ids.filter(function (id) { return inst[id].cls === 'Folder' && inst[id].props.Name === 'EggverseTerrain'; })[0];
+    if (terrainFolder) {
+      var kids = (children[String(terrainFolder)] || []).map(function (k) { return inst[k]; }).filter(function (k) { return k && k.cls === 'StringValue'; });
+      var info = kids.filter(function (k) { return k.props.Name === 'Info'; })[0], pieces = kids.filter(function (k) { return /^\d+$/.test(k.props.Name || ''); }).sort(function (a, b) { return +a.props.Name - +b.props.Name; });
+      var hm = info && /^EGT1;(\d+);(-?[\d.]+);(-?[\d.]+);(-?[\d.]+);(\d+);(\d+);(\d+)$/.exec(String(info.props.Value || ''));
+      if (hm) {
+        var tt = { r: +hm[1], o: [+hm[2], +hm[3], +hm[4]], n: [+hm[5], +hm[6], +hm[7]], d: pieces.map(function (k) { return String(k.props.Value || ''); }).join('') };
+        var ok = G.EggTerrain ? G.EggTerrain.validate(tt) : 'no terrain module';
+        if (typeof ok === 'string') counts.terrainBad = ok; else terrain = ok;
+      } else counts.terrainBad = 'the Info value is missing or broken';
+    }
     function addNode(id, parentIdx, inWorld) {
-      var o = inst[id]; if (!o) return;
+      var o = inst[id]; if (!o || id === terrainFolder) return;
       if (DROP[o.cls] || o.cls === 'Team' || o.cls === 'Teams') return;
-      if (GUI.test(o.cls)) { counts.gui++; var st = [id]; while (st.length) { var g = st.pop(); if (SCRIPTS[inst[g].cls] && String(inst[g].props.Source || '').trim()) counts.guiScripts++; (children[String(g)] || []).forEach(function (c) { st.push(c); }); } return; }
+      if (GUI.test(o.cls) && !GUIKEEP.test(o.cls)) { counts.guiOther++; return; }
       if (tree.length >= MAX_NODES) { counts.nodesCut++; return; }
       if (o.cls === 'KeyframeSequence') { if (anims.length < MAX_ANIMS) { var an = animOf(inst, children, id); if (an) { anims.push(an); counts.anims++; } } return; }
       var pr = o.props, node = { c: o.cls, n: String(pr.Name || o.cls).slice(0, 60), p: parentIdx }, idx = tree.length;
@@ -264,6 +308,7 @@
       if (ASSETS[o.cls]) assets[ASSETS[o.cls]] = (assets[ASSETS[o.cls]] || 0) + 1;
       if (o.cls === 'Tool' || o.cls === 'HopperBin') { counts.tools++; if (toolNames.length < 12) toolNames.push(node.n); }
       var a = {};
+      if (GUIKEEP.test(o.cls)) { var gp = guiProps(pr); if (gp) a.gui = gp; counts.gui++; }
       if (isPart(o)) {
         var q = partGeo(o, inWorld ? counts : null);
         if (q) {
@@ -347,13 +392,16 @@
     if (counts.clamped) report.push(counts.clamped + ' parts were bigger than 1024 studs and were cut down.');
     if (counts.out) report.push(counts.out + ' parts were too far away (more than 4000 studs) and were left out.');
     if (counts.dropped) report.push(counts.dropped + ' smaller parts were left out: a Nest can have 50,000 parts.');
-    if (counts.terrain) report.push('Terrain is not imported. Build the ground with parts.');
-    if (counts.gui) report.push(counts.gui + ' screen GUIs were left out' + (counts.guiScripts ? ' with their ' + counts.guiScripts + ' scripts' : '') + ': Eggverse has no custom GUIs yet.');
+    if (terrain) report.push('Terrain imported: ' + terrain.n.join(' × ') + ' voxels of ' + terrain.r + ' studs.');
+    else if (counts.terrainBad) report.push('The exported terrain could not be read (' + counts.terrainBad + '). Export it again.');
+    else if (counts.terrain) report.push('Terrain is inside the file in a format only Roblox can read. To bring it: open this place in Roblox Studio, run the Eggverse terrain exporter (Docs → Terrain), save, and import again. Or make terrain here with the Terrain tool.');
+    if (counts.gui) report.push(counts.gui + ' GUI objects kept (ScreenGui, frames, text, buttons, text boxes, images): they show on the player\'s screen and their scripts run.');
+    if (counts.guiOther) report.push(counts.guiOther + ' GUI objects of other kinds (SurfaceGui, BillboardGui, ViewportFrame...) were left out.');
     if (counts.scriptsSkipped) report.push(counts.scriptsSkipped + ' scripts did not fit (200 scripts, 60,000 characters each, 800,000 in all).');
     if (counts.nodesCut) report.push(counts.nodesCut + ' objects did not fit (100,000 max).');
     var al = Object.keys(assets).filter(function (k) { return k !== 'sounds' && k !== 'animations'; }).map(function (k) { return assets[k] + ' ' + k; });
     if (al.length) report.push('Kept as objects but not drawn yet: ' + al.join(', ') + '.');
-    var st = { sky: 'day', maxPlayers: 12, tools: [] }; if (teams.length) st.teams = teams; if (gear) st.gear = gear;
+    var st = { sky: 'day', maxPlayers: 12, tools: [] }; if (teams.length) st.teams = teams; if (gear) st.gear = gear; if (terrain) st.terrain = terrain;
     return { data: { parts: parts, scripts: scripts, settings: st, tree: tree, anims: anims }, report: report };
   }
   function parseAny(buf) {

@@ -40,6 +40,18 @@
     return true;
   }
   function flush() { return saving; }
+  // terrain voxels as merged boxes, colored by material (water is walk-through and see-through)
+  function terrainBoxes(t) {
+    var T = G.EggTerrain; if (!t || !T) return [];
+    var list; try { list = T.toBoxes(t); } catch (e) { return []; }
+    return list.map(function (q) {
+      var m = T.MATS[q.mat] || T.MATS[2], b = { x: q.x, y: q.y, z: q.z, w: q.w, h: q.h, d: q.d, c: hex(m[1]), hexc: m[1], name: 'Terrain', terrain: 1, mat: m[0] };
+      if (m[2] === 'w') { b.water = 1; b.ghost = 1; b.alpha = .55; b.glassy = 1; b.smooth = 1; }
+      else if (m[2] === 'l') { b.lava = 1; b.kill = 1; }
+      else b.smooth = 1;
+      return b;
+    });
+  }
   function boxesOf(data) {
     return (data.parts || []).map(function (p, i) {
       var b = { x: p.x, y: p.y, z: p.z, w: p.w, h: p.h, d: p.d, c: hex(p.c), hexc: p.c, pid: i + 1, name: p.name || 'Part' };
@@ -58,7 +70,7 @@
       if (p.climb) b.climb = 1;
       if (p.k != null) b.k = p.k;
       return b;
-    });
+    }).concat(terrainBoxes((data.settings || {}).terrain));
   }
   function bounds(boxes) {
     var lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
@@ -101,5 +113,5 @@
     if (!m) return Promise.reject(new Error('Unknown Nest'));
     return G.EggStore.api('/nest?id=' + m[1]).then(function (j) { var n = j.nest; return toNest(id, { title: n.title, desc: n.desc, color: n.color, tag: n.tag, owner: n.owner }, n.data); });
   }
-  G.EggUserNests = { load: load, toNest: toNest, boxesOf: boxesOf, bounds: bounds, projects: projects, saveProjects: saveProjects, ready: ready, flush: flush, onSaveError: function (f) { onSaveError = f; }, KEY: KEY };
+  G.EggUserNests = { load: load, toNest: toNest, boxesOf: boxesOf, bounds: bounds, terrainBoxes: terrainBoxes, projects: projects, saveProjects: saveProjects, ready: ready, flush: flush, onSaveError: function (f) { onSaveError = f; }, KEY: KEY };
 })(window);

@@ -147,6 +147,15 @@ server.on('listening', async () => {
   g1.ws.send(JSON.stringify({ t: 'anim', a: 'Swing', s: 1 })); await wait(150); ok(g2.msgs.some((m) => m.t === 'anim' && m.a === 'Swing' && m.id === g1.me.id), 'animation relayed');
   g1.ws.send(JSON.stringify({ t: 'hit', id: g2.me.id, k: 'gear', n: 40 })); await wait(150); ok(g2.msgs.some((m) => m.t === 'hit' && m.k === 'gear' && m.n === 40), 'tool hit reaches the target');
   g1.ws.send(JSON.stringify({ t: 'hit', id: g2.me.id, k: 'gear', n: 5000 })); await wait(150); ok(!g2.msgs.some((m) => m.t === 'hit' && m.n > 100), 'tool damage capped');
+  // terrain and screen GUIs
+  const TER = require('../../site/js/terrain.js');
+  const tv = new Uint8Array(8 * 2 * 8); tv.fill(1, 0, 64); tv.fill(5, 64, 72);
+  const terNest = { parts: [], scripts: [], settings: { terrain: { r: 4, o: [-16, -8, -16], n: [8, 2, 8], d: TER.encode(tv) } },
+    tree: [{ c: 'StarterGui', n: 'StarterGui', p: -1 }, { c: 'ScreenGui', n: 'Hud', p: 0 }, { c: 'TextLabel', n: 'Title', p: 1, a: { gui: { Text: 'Welcome!', Size: [0, 200, 0, 50], BackgroundColor3: '#112233', Visible: true, Bad: { x: 1 } } } }] };
+  r = await post('/nests/publish', { title: 'Terrain Test', data: terNest }, ptok); ok(r.status === 200, 'publish terrain and GUI' + (r.status !== 200 ? ' ' + JSON.stringify(r.body) : ''));
+  r = await fetch(base + '/api/nest?id=' + (r.body.nest ? r.body.nest.id : r.body.id)).then((x) => x.json());
+  ok(r.nest.data.settings.terrain.d === terNest.settings.terrain.d && r.nest.data.tree[2].a.gui.Text === 'Welcome!' && r.nest.data.tree[2].a.gui.Size[1] === 200 && !r.nest.data.tree[2].a.gui.Bad, 'terrain and GUI kept, bad GUI values dropped');
+  r = await post('/nests/publish', { title: 'Bad Terrain', data: { parts: [], scripts: [], settings: { terrain: { r: 4, o: [0, 0, 0], n: [2, 2, 2], d: '1*9' } } } }, ptok); ok(r.status === 400, 'broken terrain refused');
   // big games: 20,000 parts sent gzipped, and the answer comes back gzipped
   const big = { parts: [], scripts: [], settings: {} }; for (let i = 0; i < 20000; i++) big.parts.push({ name: 'P', x: (i % 200) * 4, y: 0, z: Math.floor(i / 200) * 4, w: 4, h: 1, d: 4, c: '#a3a2a5' });
   const gzBody = require('zlib').gzipSync(JSON.stringify({ title: 'Big World', data: big }));

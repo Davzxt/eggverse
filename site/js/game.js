@@ -199,6 +199,12 @@
   function stepBlocked(a, b) { var t = { x: a.p[0] - HX, y: b.y + b.h + .01, z: a.p[2] - HX, w: HX * 2, h: HH, d: HX * 2 }, c = near(t.x - 1, t.z - 1, t.x + t.w + 1, t.z + t.d + 1, nearB); for (var k = 0; k < c.length; k++) if (c[k] !== b && solid(c[k]) && overlap(t, c[k])) return true; return false; }
   function groundBelow(x, y, z) { var top = -1e9, c = near(x - 1, z - 1, x + 1, z + 1, nearC); for (var k = 0; k < c.length; k++) { var b = c[k]; if (!solid(b) && !b.water) continue; if (x > b.x - .5 && x < b.x + b.w + .5 && z > b.z - .5 && z < b.z + b.d + .5 && b.y + b.h <= y + .2 && b.y + b.h > top) top = b.y + b.h; } return top; }
 
+  function inWater(a) {
+    var x = a.p[0], y = a.p[1] + HH * .45, z = a.p[2], c = near(x - 1, z - 1, x + 1, z + 1, nearB);
+    for (var k = 0; k < c.length; k++) { var b = c[k]; if (b.water && !b.kill && x > b.x && x < b.x + b.w && z > b.z && z < b.z + b.d && y > b.y && y < b.y + b.h) return true; }
+    return false;
+  }
+  var fallY = -60; boxes.forEach(function (b) { if (b.y - 60 < fallY) fallY = b.y - 60; });
   function stepActor(a, dt, ix, iz, jump) {
     if (a.dead) {
       a.dead -= dt;
@@ -220,6 +226,9 @@
     // ladders and trusses: walk into them to climb, stand still to hang on, jump to let go
     var cb = climbAt(a);
     if (cb && !jump) { if (sp > .5) a.v[1] = Math.max(a.v[1], speed * .7); else if (!a.ground) a.v[1] = Math.max(a.v[1], 0); a.climbing = true; } else a.climbing = false;
+    // swimming in water (terrain water and water parts that are not deadly): float, hold jump to rise
+    a.swim = inWater(a);
+    if (a.swim) { a.v[1] += 100 * dt; if (jump) a.v[1] = Math.max(a.v[1], 16); a.v[1] = Math.max(-14, Math.min(a.v[1], 22)); }
     // ride movers
     if (a.ground && a.groundBox && a.groundBox.mover) { a.p[0] += a.groundBox.mdx || 0; }
     a.wasGround = a.ground; a.ground = false; a.groundBox = null;
@@ -229,7 +238,7 @@
       pushOutObb(a); for (var si = 0; si < n; si++) { moveAxis(a, 1, a.v[1] * dt / n); pushOutObb(a); }
     } else moveAxis(a, 1, a.v[1] * dt);
     a.air = !a.ground;
-    if (a.p[1] < -60) crack(a, 'You fell off the world!');
+    if (a.p[1] < fallY) crack(a, 'You fell off the world!');
   }
   function respawnActor(a) {
     var sp = null;
@@ -337,7 +346,7 @@
   });
   var brickRot = false;
 
-  function typing() { return document.activeElement === $('msg'); }
+  function typing() { var a = document.activeElement; return a === $('msg') || !!(a && a.closest && a.closest('#gui') && /INPUT|TEXTAREA/.test(a.tagName)); }
   addEventListener('keydown', function (e) {
     if (!started) { if (e.key === 'Enter' && !$('go').hidden) $('go').click(); return; }
     if (typing()) {
@@ -972,7 +981,7 @@
   var luaOn = false, dynParts = [], saveKey = 'eggverse_nestdata_' + nest.id, saved = {};
   try { saved = JSON.parse(localStorage.getItem(saveKey) || '{}'); } catch (e) {}
   function luaAnnounce(t, secs) { var el = $('luaui'); if (!t) return; el.innerHTML = '<div class="big">' + esc(t) + '</div>'; el.hidden = false; clearTimeout(el._t); el._t = setTimeout(function () { el.hidden = true; }, Math.max(.5, Math.min(30, secs || 3)) * 1000); }
-  var luaByPid = {};
+  var luaByPid = {}, guiR = null;
   function luaBox(pid) { return luaByPid[pid] || null; }
   var loopSounds = {};
   function shapeUp(b) { if (SE.shaped(b)) { b.obb = 1; if (obbs.indexOf(b) < 0 && !b.ghost && !b.kill) obbs.push(b); } else { b.obb = 0; var i = obbs.indexOf(b); if (i >= 0) obbs.splice(i, 1); } }
@@ -985,6 +994,7 @@
     luaOn = window.EggLua.start(nest.scripts || [], boxes.filter(function (b) { return b.pid; }), actors, {
       saved: saved,
       tree: nest.tree || null, anims: nest.anims || [], sounds: nest.sounds || {},
+      gui: function (nodes) { if (!guiR) guiR = window.EggGui.create($('gui'), { assetUrl: function (id) { return CFG.server ? assetUrl(id) : ''; }, onEvent: function (m) { if (luaOn) window.EggLua.gui(m); } }); guiR.update(nodes); },
       partById: function (id) { return byPid[id] || null; },
       addPart: function (d) { var b = { dynamic: 1, x: d.x, y: d.y, z: d.z, w: d.w, h: d.h, d: d.d, c: hex(d.c), hexc: d.c, pid: d.id, name: d.name }; if (d.kill) b.kill = 1; if (d.noCollide) b.ghost = 1; b.hidden = 1; if (d.invisible) b.invis = 1; ['shape', 'r', 's', 'alpha', 'climb', 'smooth'].forEach(function (k) { if (d[k] != null) b[k] = d[k]; }); shapeUp(b); if (b.climb) climbs.push(b); byPid[d.id] = b; boxes.push(b); dynParts.push(b); },
       reshape: shapeUp,

@@ -10,13 +10,14 @@ window.EggUserNests.ready().then(function () {
   /* ---------------- project state ---------------- */
   var store = UN.projects(), proj = null, parts = [], sel = null, undoS = [], redoS = [], dirtyStatic = true, curScript = null, tool = 'select', color = '#c4281c', unsaved = false;
   function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
-  function snapshot() { return JSON.stringify({ parts: parts, scripts: proj.data.scripts }); }
+  function snapshot() { return JSON.stringify({ parts: parts, scripts: proj.data.scripts, terrain: terrainSnap() }); }
   function pushUndo() { undoS.push(snapshot()); if (undoS.length > 80) undoS.shift(); redoS = []; markUnsaved(); }
-  function restore(s) { var o = JSON.parse(s); parts = o.parts; proj.data.scripts = o.scripts; sel = null; refreshAll(); }
+  function restore(s) { var o = JSON.parse(s); parts = o.parts; proj.data.scripts = o.scripts; terrainLoad(o.terrain || null); sel = null; refreshAll(); }
   function markUnsaved() { unsaved = true; $('saved').textContent = 'Not saved'; }
   UN.onSaveError(function (e) { unsaved = true; $('saved').textContent = 'Not saved'; toast('Could not save: ' + ((e && e.name === 'QuotaExceededError') ? 'this device is out of space' : 'storage error')); });
   function save(quiet) {
     if (!proj) return false;
+    if (tDirty) terrainCommit();
     proj.data.parts = parts; proj.updated = Date.now();
     store = UN.projects(); store.projects[proj.id] = proj;
     if (!UN.saveProjects(store)) { toast('Could not save: this device is out of space'); return false; }
@@ -24,7 +25,7 @@ window.EggUserNests.ready().then(function () {
     return true;
   }
   function openProject(p) {
-    proj = p; parts = p.data.parts; undoS = []; redoS = []; sel = null; curScript = null;
+    proj = p; parts = p.data.parts; undoS = []; redoS = []; sel = null; curScript = null; terrainLoad((p.data.settings || {}).terrain || null);
     document.title = (p.title || 'Untitled') + ' · Eggverse Studio';
     eng.setSky(window.EggNests.SKIES[(p.data.settings || {}).sky] || window.EggNests.SKIES.day);
     $('home').hidden = true; $('editor').hidden = true; unsaved = false; $('saved').textContent = 'Saved';
@@ -121,7 +122,65 @@ window.EggUserNests.ready().then(function () {
   function resize() { var r = cv.getBoundingClientRect(), d = Math.min(1.5, window.devicePixelRatio || 1); eng.resize(Math.max(1, Math.round(r.width * d)), Math.max(1, Math.round(r.height * d))); }
   addEventListener('resize', resize);
   function camEye() { var cp = Math.cos(cam.pitch); return [cam.target[0] + Math.sin(cam.yaw) * cp * cam.dist, cam.target[1] + Math.sin(cam.pitch) * cam.dist, cam.target[2] + Math.cos(cam.yaw) * cp * cam.dist]; }
-  function boxes() { return parts.map(function (p, i) { var b = { x: p.x, y: p.y, z: p.z, w: p.w, h: p.h, d: p.d, c: hex(p.c), i: i }; if (p.lava) b.lava = 1; if (p.smooth || p.water) b.smooth = 1; if (p.invisible) b.hidden = 1; if (p.shape && p.shape !== 'block') b.shape = p.shape; if (p.r) b.r = p.r; if (p.s) b.s = p.s; return b; }); }
+  function boxes() { return parts.map(function (p, i) { var b = { x: p.x, y: p.y, z: p.z, w: p.w, h: p.h, d: p.d, c: hex(p.c), i: i }; if (p.lava) b.lava = 1; if (p.smooth || p.water) b.smooth = 1; if (p.invisible) b.hidden = 1; if (p.shape && p.shape !== 'block') b.shape = p.shape; if (p.r) b.r = p.r; if (p.s) b.s = p.s; return b; }).concat(tBoxes); }
+  /* ---------------- terrain (voxels of 4 studs, see js/terrain.js) ---------------- */
+  var TR = window.EggTerrain, tv = null, tset = null, tBoxes = [], tDirty = false, tMat = 1, tSize = 3, tMode = 'add';
+  function terrainLoad(t) { tset = t ? { r: t.r, o: t.o.slice(), n: t.n.slice() } : null; tv = null; if (t) try { tv = TR.decode(t); } catch (e) { tset = null; } tDirty = false; meshTerrain(); }
+  function terrainSnap() { if (!tset || !tv) return null; return { r: tset.r, o: tset.o, n: tset.n, d: TR.encode(tv) }; }
+  function terrainCommit() { if (!proj) return; var st = proj.data.settings || (proj.data.settings = {}); if (tset && tv) st.terrain = terrainSnap(); else delete st.terrain; tDirty = false; }
+  function meshTerrain() { tBoxes = []; if (tset && tv) { tBoxes = TR.toBoxes(tset, tv).map(function (q) { var m = TR.MATS[q.mat] || TR.MATS[2]; var b = { x: q.x, y: q.y, z: q.z, w: q.w, h: q.h, d: q.d, c: hex(m[1]), smooth: 1, terrain: 1 }; if (m[2] === 'w') { b.glassy = 1; } if (m[2] === 'l') b.lava = 1; return b; }); } dirtyStatic = true; }
+  function terrainEnsure() {
+    if (tset) return;
+    tset = { r: 4, o: [-512, -64, -512], n: [256, 48, 256] }; tv = new Uint8Array(tset.n[0] * tset.n[1] * tset.n[2]);
+  }
+  // fills (or clears, or repaints) a ball of voxels around a point
+  function brush(p, mode) {
+    terrainEnsure();
+    var r = tset.r, n = tset.n, o = tset.o, rad = tSize, cx = Math.floor((p[0] - o[0]) / r), cy = Math.floor((p[1] - o[1]) / r), cz = Math.floor((p[2] - o[2]) / r), ch = 0;
+    for (var y = cy - rad; y <= cy + rad; y++) for (var z = cz - rad; z <= cz + rad; z++) for (var x = cx - rad; x <= cx + rad; x++) {
+      if (x < 0 || y < 0 || z < 0 || x >= n[0] || y >= n[1] || z >= n[2]) continue;
+      if ((x - cx) * (x - cx) + (y - cy) * (y - cy) + (z - cz) * (z - cz) > rad * rad + .5) continue;
+      var i = (y * n[2] + z) * n[0] + x;
+      if (mode === 'add' && !tv[i]) { tv[i] = tMat; ch++; } else if (mode === 'remove' && tv[i]) { tv[i] = 0; ch++; } else if (mode === 'paint' && tv[i] && tv[i] !== tMat) { tv[i] = tMat; ch++; }
+    }
+    if (ch) { tDirty = true; markUnsaved(); meshTerrain(); }
+    return ch;
+  }
+  function terrainAt(h) { // where a click lands: on the surface for Add, inside the ground for Remove and Paint
+    var r = tset ? tset.r : 4, k = tMode === 'add' ? .5 : -.5;
+    return [h.p[0] + h.n[0] * r * k, h.p[1] + h.n[1] * r * k, h.p[2] + h.n[2] * r * k];
+  }
+  function generate(kind, size, mat) {
+    var r = 4, nx = Math.max(8, Math.min(512, Math.round(size / r))), ny = kind === 'flat' ? 8 : 40;
+    tset = { r: r, o: [-nx * r / 2, -ny * r + (kind === 'flat' ? 0 : 64), -nx * r / 2], n: [nx, ny, nx] }; tv = new Uint8Array(nx * ny * nx);
+    function hgt(x, z) { if (kind === 'flat') return ny; var a = Math.sin(x * .07) * Math.cos(z * .06) * 5 + Math.sin(x * .021 + 1.3) * Math.sin(z * .025 + .4) * 9 + Math.sin((x + z) * .11) * 1.5; return Math.max(2, Math.min(ny, Math.round(ny - 16 + a))); }
+    var water = kind === 'hills' ? ny - 19 : -1;
+    for (var z = 0; z < nx; z++) for (var x = 0; x < nx; x++) {
+      var h = hgt(x, z);
+      for (var y = 0; y < ny; y++) {
+        var i = (y * nx + z) * nx + x;
+        if (y < h) tv[i] = y === h - 1 ? (h - 1 <= water ? 3 : mat) : y > h - 4 ? 2 : 4;
+        else if (y <= water) tv[i] = 5;
+      }
+    }
+    tDirty = true; markUnsaved(); meshTerrain();
+  }
+  function renderTerrainPanel() {
+    var mats = TR.MATS.map(function (m, i) { return m ? '<option value="' + i + '"' + (i === tMat ? ' selected' : '') + '>' + m[0] + '</option>' : ''; }).join('');
+    $('props').innerHTML = '<p class="empty" style="text-align:left">Click and drag on the ground. Terrain is made of 4-stud blocks.</p>' +
+      '<div class="tmodes">' + ['add', 'remove', 'paint'].map(function (m) { return '<button data-tm="' + m + '" class="' + (m === tMode ? 'on' : '') + '">' + { add: '＋ Add', remove: '− Remove', paint: '🖌 Paint' }[m] + '</button>'; }).join('') + '</div>' +
+      '<label>Material<select id="tMat">' + mats + '</select></label>' +
+      '<label>Brush size <input id="tSize" type="range" min="1" max="8" value="' + tSize + '"></label>' +
+      '<div class="ph" style="margin-top:8px">Generate</div><label>Kind<select id="tKind"><option value="hills">Hills, lake and beach</option><option value="flat">Flat ground</option></select></label>' +
+      '<label>Size (studs)<input id="tGen" type="number" min="64" max="2048" step="64" value="512"></label>' +
+      '<div class="row"><button class="btn" id="tGo">Generate</button><button class="btn" id="tClear">Clear terrain</button></div>' +
+      '<p class="empty" style="text-align:left">' + (tset ? 'Terrain: ' + tset.n.join(' × ') + ' blocks.' : 'No terrain yet.') + ' To bring terrain from Roblox Studio, see <a href="/docs.html#terrain" target="_blank">Docs → Terrain</a>.</p>';
+    $('tMat').onchange = function () { tMat = +this.value; };
+    $('tSize').oninput = function () { tSize = +this.value; };
+    Array.prototype.forEach.call($('props').querySelectorAll('[data-tm]'), function (b) { b.onclick = function () { tMode = b.dataset.tm; renderTerrainPanel(); }; });
+    $('tGo').onclick = function () { if (tset && !confirm('Replace the terrain you have?')) return; pushUndo(); generate($('tKind').value, +$('tGen').value || 512, tMat); renderTerrainPanel(); };
+    $('tClear').onclick = function () { if (!tset || !confirm('Remove all terrain?')) return; pushUndo(); tset = null; tv = null; tDirty = true; markUnsaved(); meshTerrain(); renderTerrainPanel(); };
+  }
   var cache = [];
   function rayAt(px, py) { var r = cv.getBoundingClientRect(); return eng.ray((px - r.left) / r.width * 2 - 1, -((py - r.top) / r.height * 2 - 1)); }
   function pick(px, py) { var r = rayAt(px, py); return SE.rayBoxes(r.o, r.d, cache, 2000); }
@@ -151,12 +210,14 @@ window.EggUserNests.ready().then(function () {
   cv.addEventListener('pointerdown', function (e) {
     cv.focus(); try { cv.setPointerCapture(e.pointerId); } catch (_) {}
     drag = { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, b: e.button, moved: false, part: null };
+    if (e.button === 0 && tool === 'terrain') { var th = pick(e.clientX, e.clientY); if (th) { pushUndo(); brush(terrainAt(th), tMode); drag.terrain = performance.now(); } }
     if (e.button === 0 && tool === 'move') { var h = pick(e.clientX, e.clientY); if (h && h.box.i === sel) { pushUndo(); drag.part = { y: parts[sel].y + parts[sel].h, off: null }; } }
   });
   cv.addEventListener('pointermove', function (e) {
     if (!drag) { if (tool === 'add') hover = pick(e.clientX, e.clientY); return; }
     var dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY;
     if (Math.hypot(drag.x - drag.sx, drag.y - drag.sy) > 4) drag.moved = true;
+    if (drag.terrain) { if (performance.now() - drag.terrain > 70) { var th = pick(e.clientX, e.clientY); if (th) brush(terrainAt(th), tMode); drag.terrain = performance.now(); } return; }
     if (drag.part && sel != null) { // drag on a horizontal plane at the part's top
       var r = rayAt(e.clientX, e.clientY), p = parts[sel]; if (Math.abs(r.d[1]) < 1e-4) return;
       var t = (drag.part.y - r.o[1]) / r.d[1]; if (t < 0) return;
@@ -172,8 +233,9 @@ window.EggUserNests.ready().then(function () {
     var d = drag; drag = null; if (!d || d.moved || d.b !== 0) return;
     var h = pick(e.clientX, e.clientY);
     if (tool === 'add') { if (h) addPart(h); return; }
-    if (tool === 'paint') { if (h) { pushUndo(); parts[h.box.i].c = color; dirtyStatic = true; select(h.box.i); } return; }
-    select(h ? h.box.i : null);
+    if (d.terrain || tool === 'terrain') return;
+    if (tool === 'paint') { if (h && h.box.i != null) { pushUndo(); parts[h.box.i].c = color; dirtyStatic = true; select(h.box.i); } return; }
+    select(h && h.box.i != null ? h.box.i : null);
   });
   cv.addEventListener('wheel', function (e) { e.preventDefault(); cam.dist = Math.max(4, Math.min(600, cam.dist * (1 + Math.max(-.3, Math.min(.3, e.deltaY * .001))))); }, { passive: false });
   addEventListener('keydown', function (e) {
@@ -184,7 +246,7 @@ window.EggUserNests.ready().then(function () {
     if ((e.ctrlKey || e.metaKey) && (e.code === 'KeyY' || (e.shiftKey && e.code === 'KeyZ'))) { e.preventDefault(); redo(); return; }
     if ((e.ctrlKey || e.metaKey) && e.code === 'KeyD') { e.preventDefault(); dup(); return; }
     if (e.code === 'Delete' || e.code === 'Backspace') { del(); return; }
-    if (/^Digit[1-4]$/.test(e.code)) { setTool(['select', 'move', 'add', 'paint'][+e.code.slice(5) - 1]); return; }
+    if (/^Digit[1-5]$/.test(e.code)) { setTool(['select', 'move', 'add', 'paint', 'terrain'][+e.code.slice(5) - 1]); return; }
     if (e.code === 'KeyF' && sel != null) { var p = parts[sel]; cam.target = [p.x + p.w / 2, p.y + p.h / 2, p.z + p.d / 2]; cam.dist = Math.max(12, Math.max(p.w, p.h, p.d) * 2.5); return; }
     if (sel != null && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown'].indexOf(e.code) >= 0) {
       e.preventDefault(); pushUndo(); var q = parts[sel], st = e.shiftKey ? 1 : (e.altKey ? .2 : 1), fw = Math.abs(Math.sin(cam.yaw)) > Math.abs(Math.cos(cam.yaw));
@@ -214,7 +276,7 @@ window.EggUserNests.ready().then(function () {
   function undo() { if (!undoS.length) return; redoS.push(snapshot()); restore(undoS.pop()); markUnsaved(); }
   function redo() { if (!redoS.length) return; undoS.push(snapshot()); restore(redoS.pop()); markUnsaved(); }
   function select(i) { sel = i == null ? null : i; renderExplorer(); renderProps(); }
-  function setTool(t) { tool = t; hover = null; Array.prototype.forEach.call($('tools').children, function (b) { b.classList.toggle('on', b.dataset.tool === t); }); cv.style.cursor = t === 'add' ? 'copy' : t === 'move' ? 'move' : t === 'paint' ? 'crosshair' : 'default'; }
+  function setTool(t) { tool = t; hover = null; Array.prototype.forEach.call($('tools').children, function (b) { b.classList.toggle('on', b.dataset.tool === t); }); cv.style.cursor = t === 'add' ? 'copy' : t === 'move' ? 'move' : t === 'paint' || t === 'terrain' ? 'crosshair' : 'default'; if (t === 'terrain') renderTerrainPanel(); else renderProps(); }
   $('tools').onclick = function (e) { var b = e.target.closest('[data-tool]'); if (b) setTool(b.dataset.tool); };
   $('bDup').onclick = dup; $('bDel').onclick = del; $('bUndo').onclick = undo; $('bRedo').onclick = redo; $('bSave').onclick = function () { save(); };
 
@@ -234,6 +296,7 @@ window.EggUserNests.ready().then(function () {
   $('explorer').ondblclick = function () { if (sel != null) { var p = parts[sel]; cam.target = [p.x + p.w / 2, p.y + p.h / 2, p.z + p.d / 2]; } };
   function num(n, v) { return '<label>' + n + '<input type="number" step="any" data-k="' + n.toLowerCase() + '" value="' + v + '"></label>'; }
   function renderProps() {
+    if (tool === 'terrain') { renderTerrainPanel(); return; }
     if (sel == null || !parts[sel]) { $('props').innerHTML = '<p class="empty">Select a part to edit it.<br><br>Tip: press <b>F</b> to look at the selected part.</p>'; return; }
     var p = parts[sel];
     $('props').innerHTML = '<label>Name<input data-k="name" maxlength="40" value="' + esc(p.name || 'Part') + '"></label>' +
@@ -317,7 +380,7 @@ window.EggUserNests.ready().then(function () {
   };
   document.addEventListener('click', function (e) { if (e.target.closest('[data-close]')) e.target.closest('.modal').hidden = true; });
   $('bExport').onclick = function () {
-    commitScript(); proj.data.parts = parts;
+    commitScript(); if (tDirty) terrainCommit(); proj.data.parts = parts;
     var blob = new Blob([JSON.stringify({ format: 'eggverse-nest', version: 1, title: proj.title, desc: proj.desc, tag: proj.tag, color: proj.color, data: proj.data })], { type: 'application/json' });
     var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = (proj.title || 'nest').replace(/[^\w-]+/g, '_') + '.nest'; a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
   };

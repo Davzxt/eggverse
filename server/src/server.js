@@ -24,7 +24,7 @@ const zlib = require('zlib');
 const { WebSocketServer } = require('ws');
 const DB = require('./db');
 
-const VERSION = '0.6.2';
+const VERSION = '0.7.0';
 const PORT = +process.env.PORT || 8080;
 const HOST = process.env.HOST || '0.0.0.0';
 const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, '..', 'data'));
@@ -37,6 +37,7 @@ const DAY = 86400e3;
 
 const db = DB.open(DATA_DIR);
 const F = require(path.join(SITE_DIR, 'js', 'filter.js'));
+const TERRAIN = require(path.join(SITE_DIR, 'js', 'terrain.js'));
 const catalog = JSON.parse(fs.readFileSync(path.join(SITE_DIR, 'data', 'catalog.json'), 'utf8'));
 const items = new Map(catalog.items.map((i) => [i.id, i]));
 const FREE = catalog.items.filter((i) => i.price === 0 && !i.earn && !i.event && !i.limited).map((i) => i.id);
@@ -486,6 +487,18 @@ function validateNest(d) {
         if (typeof src.tip === 'string' && F.check(src.tip).action !== 'blocked') a.tip = src.tip.slice(0, 60);
         if (src.rc === 'server' || src.rc === 'client') a.rc = src.rc;
         if (Array.isArray(src.grip) && src.grip.length === 12 && src.grip.every((v) => n(v, 1e4))) a.grip = src.grip;
+        if (src.gui && typeof src.gui === 'object') { // screen GUI properties (see site/js/rbx-import.js)
+          const g = {};
+          for (const k of Object.keys(src.gui).slice(0, 40)) {
+            if (!/^[A-Za-z0-9]{1,30}$/.test(k)) continue;
+            const v = src.gui[k];
+            if (typeof v === 'boolean') g[k] = v;
+            else if (typeof v === 'number' && isFinite(v) && Math.abs(v) <= 1e5) g[k] = v;
+            else if (Array.isArray(v) && (v.length === 2 || v.length === 4) && v.every((x) => n(x, 1e5))) g[k] = v;
+            else if (typeof v === 'string') { const sv = v.slice(0, 2000); if (/Text$/.test(k) && sv && F.check(sv, { max: 2000 }).action === 'blocked') return 'A GUI text breaks the Community Rules: ' + sv.slice(0, 40); g[k] = sv; }
+          }
+          if (Object.keys(g).length) a.gui = g;
+        }
         if (Object.keys(a).length) q.a = a;
       }
       tree.push(q);
@@ -521,6 +534,7 @@ function validateNest(d) {
     }
   }
   if (Number.isInteger(set.gear) && set.gear > 0) settings.gear = Math.min(set.gear, 200);
+  if (set.terrain !== undefined && set.terrain !== null) { const t = TERRAIN.validate(set.terrain); if (typeof t === 'string') return t; settings.terrain = t; }
   const out = { parts, scripts, settings };
   if (tree.length) out.tree = tree;
   if (anims.length) out.anims = anims;

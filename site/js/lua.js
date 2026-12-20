@@ -60,6 +60,7 @@
     handleTouch: function (handleId, a) { post({ t: 'htouch', id: handleId, player: lid(a) }); },
     click: function (pid) { post({ t: 'click', pid: pid }); },
     prompt: function (id) { post({ t: 'prompt', id: id }); },
+    gui: function (m) { m.t = 'gui'; post(m); },
     myStats: function () { return stats.me || null; },
     statsOf: function (id) { return stats[String(id)] || null; }
   };
@@ -95,6 +96,10 @@
       var k = m.index + m[0].length, d2 = 0, stop = src.length;
       for (var q = k; q < src.length; q++) {
         var ch = src[q];
+        if (ch === '"' || ch === "'") { var qe = q + 1; while (qe < src.length && src[qe] !== ch && src[qe] !== '\n') { if (src[qe] === '\\') qe++; qe++; } q = qe; continue; }
+        // a new statement on the same line: "n += 1 label.Text = ..." (a value followed by a name, with no operator between)
+        if (!d2 && /\s/.test(ch)) { var r0 = q; while (r0 < src.length && /[ \t]/.test(src[r0])) r0++; var pc = src.slice(k, q).replace(/\s+$/, '').slice(-1);
+          if (pc && /[\w)\]"'\u0002]/.test(pc) && /[A-Za-z_]/.test(src[r0] || '') && !/^(and|or|not)\b/.test(src.slice(r0, r0 + 4)) && !/(^|[^\w.:])(and|or|not|return)$/.test(src.slice(k, q).replace(/\s+$/, '')) && src.slice(k, q).trim()) { stop = q; break; } }
         if (ch === '(' || ch === '[' || ch === '{') d2++;
         else if (ch === ')' || ch === ']' || ch === '}') { if (!d2) { stop = q; break; } d2--; }
         else if (!d2 && (ch === '\n' || ch === ';')) { stop = q; break; }
@@ -148,7 +153,8 @@
         case 'set': { var b = A.partById(o.id); if (!b) break; if (o.k === 'c') { b.hexc = o.v; b.c = G.ShellEngine.hex(o.v); dyn(b); } else if (o.k === 'noCollide') { b.ghost = !!o.v; if (A.solidChanged) A.solidChanged(b); } else if (o.k === 'invisible') { b.invis = !!o.v; b.hidden = b.invis || !!b.dynamic; if (!b.dynamic) dirty = true; } else if (o.k === 'kill') b.kill = !!o.v; else if (o.k === 'name') b.name = o.v; else if (o.k === 'alpha') { b.alpha = o.v; dyn(b); } else if (o.k === 'climb') b.climb = !!o.v; break; }
         case 'move': case 'resize': { var m = A.partById(o.id); if (!m) break; m.x = o.x; m.y = o.y; m.z = o.z; if (o.op === 'resize') { m.w = o.w; m.h = o.h; m.d = o.d; } delete m._o; dyn(m); break; }
         case 'place': { var pl = A.partById(o.id); if (!pl) break; pl.x = o.x; pl.y = o.y; pl.z = o.z; pl.w = o.w; pl.h = o.h; pl.d = o.d; if (o.r) pl.r = o.r; else delete pl.r; pl.s = o.s; delete pl._o; if (A.reshape) A.reshape(pl); dyn(pl); break; }
-        case 'gear': if (A.gear) A.gear(o.tools || []); break;
+        case 'gear': if (A.gear) A.gear(Array.isArray(o.tools) ? o.tools : (o.tools ? Object.values(o.tools) : [])); break;
+        case 'gui': if (A.gui) A.gui(o.nodes || []); break;
         case 'held': if (A.held) A.held(o); break;
         case 'anim': if (A.anim) A.anim(o); break;
         case 'toolanim': if (A.toolAnim) A.toolAnim(String(o.v || 'Slash')); break;
