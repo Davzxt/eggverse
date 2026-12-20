@@ -11,6 +11,7 @@
         case 'chat': h.chat && h.chat(m); break;
         case 'sys': h.sys && h.sys(m.text); break;
         case 'emote': h.emote && h.emote(m); break;
+        case 'anim': h.anim && h.anim(m); break;
         case 'crack': h.crack && h.crack(m); break;
         case 'toss': h.toss && h.toss(m); break;
         case 'hit': h.hit && h.hit(m); break;

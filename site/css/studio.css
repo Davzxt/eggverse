@@ -67,3 +67,4 @@ button{font:inherit;cursor:pointer}
 .rbx p{margin:6px 0;font-size:12px;color:#444}
 .rbx .ck{display:block;margin:6px 0;font-size:13px}
 #rbxMsg{font-size:12px;color:#b3261b}
+.form .hint{font-size:12px;color:#555;margin:2px 0 6px}#sndList{max-height:200px;overflow:auto}.form label.snd{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13px;margin:3px 0}.form label.snd small{color:#777}.form label.snd select{max-width:55%}

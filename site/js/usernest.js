@@ -21,6 +21,8 @@
       if (p.alpha != null && p.alpha < .97 && !p.invisible) { b.alpha = Math.max(.12, p.alpha); b.glassy = 1; }
       if (p.yaw != null) b.yaw = p.yaw;
       if (p.team) b.team = p.team;
+      if (p.climb) b.climb = 1;
+      if (p.k != null) b.k = p.k;
       return b;
     });
   }
@@ -38,6 +40,7 @@
       tools: (set.tools || []).filter(function (t) { return ['build', 'paint', 'delete', 'sword', 'blaster'].indexOf(t) >= 0; }), sky: S[set.sky] || S.day, scripts: data.scripts || [],
       shot: { eye: [bb.c[0] + bb.r * 1.1, bb.hi[1] + bb.r * .6, bb.c[2] + bb.r * 1.3], target: bb.c },
       teams: (set.teams || []).slice(0, 8),
+      tree: data.tree || null, anims: data.anims || [], sounds: data.sounds || {}, gear: set.gear || 0,
       build: function () {
         var boxes = boxesOf(data), spawns = boxes.filter(function (b) { return b.spawn; });
         function at(b) { return { p: [b.x + b.w / 2, b.y + b.h + .05, b.z + b.d / 2], yaw: b.yaw != null ? b.yaw : null }; }

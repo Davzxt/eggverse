@@ -32,7 +32,8 @@ body.touch .only-desk{display:none!important}
 #btnPlayers{position:fixed;top:calc(8px + env(safe-area-inset-top));right:calc(8px + env(safe-area-inset-right))}
 
 #chat{position:fixed;left:calc(8px + env(safe-area-inset-left));bottom:calc(8px + env(safe-area-inset-bottom));width:min(380px,40vw);padding:6px;font-weight:400}
-#log{max-height:140px;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;gap:1px;margin-bottom:5px;font-size:13px}
+#log{max-height:140px;overflow-y:auto;overscroll-behavior:contain;margin-bottom:5px;font-size:13px;pointer-events:auto;scrollbar-width:thin}
+#log p{margin:0 0 1px}
 #log p{margin:0;text-shadow:0 1px 1px #000,0 0 2px #000;word-break:break-word}
 #log b{color:#ffd65a}
 #log .sys b{color:#7cf27c}
@@ -183,3 +184,12 @@ body.touch .help .only-touch{display:block!important}
 #fps{position:fixed;right:8px;bottom:8px;z-index:6;padding:2px 6px;background:rgba(0,0,0,.55);color:#9f9;font:700 12px Consolas,monospace;border-radius:3px;pointer-events:none}
 body.nonames #tags .nm{display:none}
 body.nochat #chat{display:none}
+
+/* script output (Menu > Output) */
+#outlog{height:min(46vh,320px);overflow-y:auto;background:#101014;border:2px solid #000;padding:6px;font:12px/1.35 ui-monospace,Menlo,Consolas,monospace;color:#d8d8d8;white-space:pre-wrap;word-break:break-word;text-align:left}
+#outlog .x{color:#ff6b5e}
+/* proximity prompts ("E  Open door") */
+#prompt{position:fixed;transform:translate(-50%,-100%);background:rgba(20,20,26,.85);border:2px solid #000;color:#fff;padding:5px 10px;font-size:13px;white-space:nowrap;pointer-events:auto;cursor:pointer;z-index:5}
+#prompt kbd{display:inline-block;background:#fff;color:#000;font-weight:700;padding:0 6px;margin-right:6px;border:2px solid #000}
+#prompt small{display:block;color:#bbb;font-size:11px}
+#hotbar .slot.gear .gi{filter:saturate(1.3)}
