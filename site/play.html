@@ -88,7 +88,7 @@
 <div id="menu" class="modal" hidden>
   <div class="win">
     <div class="wtitle">Game Menu</div>
-    <div class="mtabs" role="tablist"><button data-mt="game" class="on">Game</button><button data-mt="settings">Settings</button><button data-mt="people">Players</button><button data-mt="help">Help</button></div>
+    <div class="mtabs" role="tablist"><button data-mt="game" class="on">Game</button><button data-mt="settings">Settings</button><button data-mt="people">Players</button><button data-mt="output">Output</button><button data-mt="help">Help</button></div>
     <div class="wbody" data-mp="game">
       <button class="mbtn" data-act="resume">Resume Game</button>
       <button class="mbtn" data-act="reset">Reset Eggo</button>
@@ -114,14 +114,19 @@
       <p class="mnote">Pick a player to report, mute or add as a friend.</p>
       <div id="mpeople" class="mpeople"></div>
     </div>
+    <div class="wbody" data-mp="output" hidden>
+      <p class="mnote">Messages and errors from this game's scripts (F9). <button class="mbtn" id="outClear" type="button">Clear</button></p>
+      <div id="outlog" role="log"></div>
+    </div>
     <div class="wbody" data-mp="help" hidden>
-      <p class="mnote only-desk"><b>WASD</b> move · <b>Space</b> jump · <b>Right-drag</b> turn camera · <b>Wheel</b> zoom · <b>Shift</b> shift lock · <b>Q / E</b> turn camera · <b>1-9</b> tools · <b>/</b> chat · <b>Esc</b> this menu</p>
+      <p class="mnote only-desk"><b>WASD</b> move · <b>Space</b> jump · <b>Right-drag</b> turn camera · <b>Wheel</b> zoom · <b>Shift</b> shift lock · <b>Q / E</b> turn camera · <b>1-9</b> tools · <b>E</b> interact · <b>F9</b> output · <b>/</b> chat · <b>Esc</b> this menu</p>
       <p class="mnote only-touch">Left thumb moves · right thumb turns the camera · pinch zooms · tap a tool, then tap the world.</p>
       <p class="mnote">Chat stays friendly: the filter hides personal info and bad words. Use Report Abuse if someone breaks the rules.</p>
     </div>
   </div>
 </div>
 <div id="cross" hidden></div>
+<div id="prompt" hidden></div>
 <div id="fps" hidden></div>
 
 <div id="loading" class="modal">

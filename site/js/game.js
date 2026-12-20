@@ -104,6 +104,7 @@
   function solid(b) { return !b.kill && !b.noPick && !b.ghost && !b.obb; }
   /* parts with a real shape or a tilt: the Eggo (three balls stacked) is pushed out of the part's true shape */
   var obbs = boxes.filter(function (b) { return b.obb && !b.ghost && !b.kill; });
+  var climbs = boxes.filter(function (b) { return b.climb; });
   function obbInfo(b) {
     if (b._o) return b._o;
     var r = b.r || [1, 0, 0, 0, 1, 0, 0, 0, 1], s = b.s || [b.w, b.h, b.d];
@@ -144,25 +145,33 @@
         else { var dv = [l[0] - c.q[0], l[1] - c.q[1], l[2] - c.q[2]], dist = Math.hypot(dv[0], dv[1], dv[2]); if (dist >= R || dist < 1e-6) return; nL = [dv[0] / dist, dv[1] / dist, dv[2] / dist]; depth = R - dist; }
         var n = [r[0] * nL[0] + r[1] * nL[1] + r[2] * nL[2], r[3] * nL[0] + r[4] * nL[1] + r[5] * nL[2], r[6] * nL[0] + r[7] * nL[1] + r[8] * nL[2]];
         if (n[1] > .55) { a.p[1] += Math.min(depth / n[1], 2); if (a.v[1] < 0) a.v[1] = 0; a.ground = true; a.groundBox = b; } // stand on slopes without sliding
+        else if (n[1] > -.2 && a.wasGround && !o.ball && !o.wedge && b.y + b.h - a.p[1] > 0 && b.y + b.h - a.p[1] <= STEP && !stepBlocked(a, b)) { a.p[1] = b.y + b.h; a.ground = true; a.groundBox = b; } // a rotated step
         else { a.p[0] += n[0] * depth; a.p[2] += n[2] * depth; if (n[1] < -.55) { a.p[1] += n[1] * depth; if (a.v[1] > 0) a.v[1] = 0; } }
       });
     }
   }
+  var STEP = nest.user ? 2.1 : 1.05; // how high a ledge the Eggo walks up without jumping
   function moveAxis(a, i, dv) {
     a.p[i] += dv; var bb = abox(a);
     for (var k = 0; k < boxes.length; k++) {
       var b = boxes[k]; if (!solid(b) || !overlap(bb, b)) continue;
       if (i === 1) { if (dv < 0) { a.p[1] = b.y + b.h; a.ground = true; a.groundBox = b; } else a.p[1] = b.y - HH; a.v[1] = 0; }
       else if (i === 0) {
-        // step up small ledges (<= 1.05) like classic games
-        if (b.y + b.h - a.p[1] <= 1.05 && b.y + b.h - a.p[1] > 0 && a.ground && !stepBlocked(a, b)) { a.p[1] = b.y + b.h; }
+        // step up small ledges like classic games
+        if (b.y + b.h - a.p[1] <= STEP && b.y + b.h - a.p[1] > 0 && a.wasGround && !stepBlocked(a, b)) { a.p[1] = b.y + b.h; a.ground = true; }
         else a.p[0] = dv > 0 ? b.x - HX - 1e-4 : b.x + b.w + HX + 1e-4;
       } else {
-        if (b.y + b.h - a.p[1] <= 1.05 && b.y + b.h - a.p[1] > 0 && a.ground && !stepBlocked(a, b)) { a.p[1] = b.y + b.h; }
+        if (b.y + b.h - a.p[1] <= STEP && b.y + b.h - a.p[1] > 0 && a.wasGround && !stepBlocked(a, b)) { a.p[1] = b.y + b.h; a.ground = true; }
         else a.p[2] = dv > 0 ? b.z - HX - 1e-4 : b.z + b.d + HX + 1e-4;
       }
       bb = abox(a);
     }
+  }
+  function climbAt(a) {
+    if (!climbs.length) return null;
+    var t = { x: a.p[0] - HX - .45, y: a.p[1] + .2, z: a.p[2] - HX - .45, w: HX * 2 + .9, h: HH - .4, d: HX * 2 + .9 };
+    for (var k = 0; k < climbs.length; k++) if (!climbs[k].ghost && overlap(t, climbs[k])) return climbs[k];
+    return null;
   }
   function stepBlocked(a, b) { var t = { x: a.p[0] - HX, y: b.y + b.h + .01, z: a.p[2] - HX, w: HX * 2, h: HH, d: HX * 2 }; for (var k = 0; k < boxes.length; k++) if (boxes[k] !== b && solid(boxes[k]) && overlap(t, boxes[k])) return true; return false; }
   function groundBelow(x, y, z) { var top = -1e9; for (var k = 0; k < boxes.length; k++) { var b = boxes[k]; if (!solid(b) && !b.water) continue; if (x > b.x - .5 && x < b.x + b.w + .5 && z > b.z - .5 && z < b.z + b.d + .5 && b.y + b.h <= y + .2 && b.y + b.h > top) top = b.y + b.h; } return top; }
@@ -185,9 +194,12 @@
     if (a.isMe && shiftLock) a.yaw = camYaw + Math.PI;
     if (jump && a.ground && a.jumpPower !== 0) { a.v[1] = a.jumpPower != null ? a.jumpPower : 36; a.ground = false; if (a.isMe) sfx('jump'); }
     a.v[1] -= 115 * dt; if (a.v[1] < -150) a.v[1] = -150;
+    // ladders and trusses: walk into them to climb, stand still to hang on, jump to let go
+    var cb = climbAt(a);
+    if (cb && !jump) { if (sp > .5) a.v[1] = Math.max(a.v[1], speed * .7); else if (!a.ground) a.v[1] = Math.max(a.v[1], 0); a.climbing = true; } else a.climbing = false;
     // ride movers
     if (a.ground && a.groundBox && a.groundBox.mover) { a.p[0] += a.groundBox.mdx || 0; }
-    a.ground = false; a.groundBox = null;
+    a.wasGround = a.ground; a.ground = false; a.groundBox = null;
     moveAxis(a, 0, a.v[0] * dt); moveAxis(a, 2, a.v[2] * dt);
     if (obbs.length) { // small vertical steps so a fast fall can't pass through a slope or a ball
       var dy = a.v[1] * dt, n = Math.max(1, Math.min(20, Math.ceil(Math.abs(dy) / .5)));
@@ -211,7 +223,57 @@
     if (a.isMe) { sfx('crack'); updateHealth(); toast('Crack!', msg || 'Respawning…'); if (net) net.send({ t: 'crack' }); }
   }
   function damage(a, n, msg) { if (a.dead) return; a.hp = Math.max(0, a.hp - n); if (a.isMe) { sfx('hurt'); updateHealth(); } if (a.hp <= 0) crack(a, msg); }
-  function actorState(a, t) { return { p: a.p, yaw: a.yaw, walk: a.walk, phase: a.phase, air: a.air && !a.dead, emote: a.emote, t: t || now }; }
+  function actorState(a, t) {
+    var held = a.isMe ? heldGear : (a.eq != null ? gearModels[a.eq] : null);
+    var st = { p: a.p, yaw: a.yaw, walk: a.walk, phase: a.phase, air: a.air && !a.dead && !a.climbing, emote: a.emote, t: t || now, climb: !!a.climbing && !a.ground, hold: !!(held && held.model && held.model.length) };
+    if (a.swingT != null) { st.swing = (now - a.swingT) / .35; st.hold = true; if (st.swing > 1) a.swingT = null; }
+    if (a.anim) st.pose = animPose(a);
+    return st;
+  }
+  /* animations saved in an imported game, played on the Eggo (joint turns between keyframes) */
+  var animsByName = {}; (nest.anims || []).forEach(function (an) { animsByName[an.name] = an; });
+  function startAnim(a, name, speed, loop, stop) {
+    var an = animsByName[name]; if (!an) return;
+    if (stop) { if (a.anim && a.anim.data === an) a.anim = null; return; }
+    a.anim = { data: an, t0: now, speed: speed || 1, loop: loop != null ? loop : an.loop };
+  }
+  function slerp(q, r, k) {
+    var d = q[0] * r[0] + q[1] * r[1] + q[2] * r[2] + q[3] * r[3], s = d < 0 ? -1 : 1;
+    var o = [q[0] + (r[0] * s - q[0]) * k, q[1] + (r[1] * s - q[1]) * k, q[2] + (r[2] * s - q[2]) * k, q[3] + (r[3] * s - q[3]) * k], L = Math.hypot(o[0], o[1], o[2], o[3]) || 1;
+    return [o[0] / L, o[1] / L, o[2] / L, o[3] / L];
+  }
+  function animPose(a) {
+    var A = a.anim, an = A.data, len = Math.max(.001, an.len), t = (now - A.t0) * A.speed;
+    if (t > len) { if (A.loop) t = t % len; else { a.anim = null; return null; } }
+    var pose = {};
+    Object.keys(an.tracks).forEach(function (j) {
+      var tr = an.tracks[j]; if (!tr.length) return;
+      var i = 0; while (i < tr.length - 1 && tr[i + 1][0] <= t) i++;
+      var k0 = tr[i], k1 = tr[Math.min(tr.length - 1, i + 1)], span = k1[0] - k0[0], k = span > 0 ? Math.max(0, Math.min(1, (t - k0[0]) / span)) : 0;
+      pose[j] = slerp(k0.slice(1), k1.slice(1), k);
+    });
+    return pose;
+  }
+  // a tool in the hand: Roblox puts the handle at the bottom of the right arm, turned by the tool's grip
+  function c4(m) { return [m[3], m[6], m[9], 0, m[4], m[7], m[10], 0, m[5], m[8], m[11], 0, m[0], m[1], m[2], 1]; }
+  var HAND = null;
+  function heldDraw(handM, held, list) {
+    var Gi = M.inv(c4(held.grip || [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1])) || M.id();
+    HAND = HAND || M.chain(M.RY(Math.PI), M.T(0, -1, 0), M.RX(-Math.PI / 2));
+    var H = M.chain(handM, HAND, Gi);
+    held.model.forEach(function (q) {
+      var W = M.mul(H, c4(q.m)), s3 = q.s, mesh = 'cube', m;
+      if (q.shape === 'ball') { var k = Math.min(s3[0], s3[1], s3[2]); m = M.chain(W, M.S(k, k, k)); mesh = 'sphere'; }
+      else if (q.shape === 'cyl') { var dd = Math.min(s3[1], s3[2]); m = M.chain(W, M.RZ(Math.PI / 2), M.S(dd, s3[0], dd)); mesh = 'cyl'; }
+      else if (q.shape === 'wedge') { m = M.chain(W, M.S(s3[0], s3[1], s3[2]), M.RY(Math.PI)); mesh = 'wedge'; }
+      else if (q.shape === 'cwedge') { m = M.chain(W, M.S(s3[0], s3[1], s3[2])); mesh = 'cwedge'; }
+      else m = M.chain(W, M.S(s3[0], s3[1], s3[2]));
+      if (q.alpha != null && q.alpha < .02) return;
+      var it = { mesh: mesh, m: m, c: hex(q.c || '#a3a2a5') }; if (q.alpha != null && q.alpha < .97) it.alpha = q.alpha;
+      list.push(it);
+    });
+    return H;
+  }
 
   /* ---------------- camera & input ---------------- */
   var camYaw = 0, camPitch = .32, camDist = 24, shiftLock = false, keys = {}, stick = [0, 0], jumpHeld = false;
@@ -220,14 +282,25 @@
   var PAL = [['White', '#f2f0e6'], ['Yolk', '#f5a623'], ['Red', '#c4281c'], ['Yellow', '#f5cd30'], ['Green', '#4b974b'], ['Blue', '#0d69ac'], ['Lavender', '#8b6fc9'], ['Brown', '#a0703c'], ['Stone', '#a3a2a5'], ['Charcoal', '#2b2b2e'], ['Pink', '#ff7fb0'], ['Teal', '#1fa39a']];
   var BRICKS = [[2, 1, 2, '2×2'], [4, 1, 2, '4×2'], [4, 1, 4, '4×4'], [8, 1, 2, '8×2'], [2, 3, 2, 'Tall']];
   var TOOLDEF = { walk: ['Walk', '🚶'], build: ['Build', '🧱'], paint: ['Paint', '🎨'], delete: ['Delete', '✖'], toss: ['Egg Toss', '🥚'], sword: ['Sword', '🗡️'], blaster: ['Blaster', '💥'] };
-  toolList = ['walk'].concat(nest.tools).concat(['toss']);
-  $('hotbar').innerHTML = toolList.map(function (k, i) { return '<button class="slot" data-t="' + i + '" aria-pressed="' + (i === 0) + '" title="' + TOOLDEF[k][0] + ' (' + (i + 1) + ')"><i>' + (i + 1) + '</i><span class="gi">' + TOOLDEF[k][1] + '</span>' + TOOLDEF[k][0] + '</button>'; }).join('');
+  // gear: tools from a Roblox-style game (its StarterPack), held in the hand; their scripts decide what they do
+  var gear = [], gearModels = {}, heldGear = null;
+  function baseTools() { return ['walk'].concat(nest.tools).concat(nest.gear ? [] : ['toss']); }
+  toolList = baseTools();
+  function tdef(k) { if (/^gear:/.test(k)) { var g = gearById(+k.slice(5)); return [g ? g.name : 'Tool', '🛠️', g && g.tip]; } return TOOLDEF[k]; }
+  function gearById(id) { for (var i = 0; i < gear.length; i++) if (gear[i].id === id) return gear[i]; return null; }
+  function renderHotbar() {
+    $('hotbar').innerHTML = toolList.map(function (k, i) { var d = tdef(k); return '<button class="slot' + (/^gear:/.test(k) ? ' gear' : '') + '" data-t="' + i + '" aria-pressed="' + (i === tool) + '" title="' + esc(d[2] || d[0]) + ' (' + (i + 1) + ')"><i>' + (i + 1) + '</i><span class="gi">' + d[1] + '</span>' + esc(d[0]) + '</button>'; }).join('');
+  }
+  renderHotbar();
   $('palette').innerHTML = PAL.map(function (p, k) { return '<button data-c="' + k + '" title="' + p[0] + '" aria-label="' + p[0] + '" aria-pressed="' + (k === color) + '" style="background:' + p[1] + '"></button>'; }).join('') +
     BRICKS.map(function (b, k) { return '<button class="sz" data-b="' + k + '" aria-pressed="' + (k === brick) + '">' + b[3] + '</button>'; }).join('');
   function toolName() { return toolList[tool]; }
-  function setTool(i) {
+  function setTool(i, quiet) {
     if (i < 0 || i >= toolList.length) return;
-    tool = (tool === i && i !== 0) ? 0 : i; sfx('click');
+    var before = toolName();
+    tool = (tool === i && i !== 0) ? 0 : i; if (!quiet) sfx('click');
+    var after = toolName();
+    if (!quiet && luaOn && before !== after && (/^gear:/.test(before) || /^gear:/.test(after))) window.EggLua.equip(/^gear:/.test(after) ? +after.slice(5) : 0);
     Array.prototype.forEach.call($('hotbar').children, function (b) { b.setAttribute('aria-pressed', +b.dataset.t === tool); });
     $('palette').hidden = !(toolName() === 'build' || toolName() === 'paint');
     hover = null;
@@ -250,7 +323,8 @@
       return;
     }
     var af = document.activeElement; if (af && /^(TEXTAREA|INPUT|SELECT)$/.test(af.tagName)) return; // typing in the Admin Executor or another field
-    if (luaOn && !e.repeat && started) window.EggLua.key(luaKey(e), true);
+    if (luaOn && !e.repeat && started) { window.EggLua.key(luaKey(e), true); if (promptNear && luaKey(e) === promptNear.key && $('menu').hidden) usePrompt(); }
+    if (e.key === 'F9' && started) { e.preventDefault(); openMenu(); var ob = $('menu').querySelector('[data-mt="output"]'); if (ob) ob.click(); return; }
     if (e.key === 'Escape') { if (!$('menu').hidden) closeMenu(); else openMenu(); return; }
     if (!$('menu').hidden) return;
     if (e.key === '/' || e.key === 'Enter') { e.preventDefault(); $('msg').focus(); return; }
@@ -285,7 +359,7 @@
     if (!started) return; cv.focus(); try { cv.setPointerCapture(e.pointerId); } catch (_) {}
     ptrs[e.pointerId] = { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: false, b: e.button, type: e.pointerType };
     var ids = Object.keys(ptrs); if (ids.length === 2) { var a = ptrs[ids[0]], b = ptrs[ids[1]]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), dist: camDist }; }
-    if (shiftLock && e.button === 0) { useTool(innerWidth / 2, innerHeight / 2); }
+    if (shiftLock && e.button === 0) { useTool(innerWidth / 2, innerHeight / 2); if (heldGear) gearAct(false, innerWidth / 2, innerHeight / 2); }
   });
   cv.addEventListener('pointermove', function (e) {
     var q = ptrs[e.pointerId];
@@ -295,13 +369,21 @@
     var ids = Object.keys(ptrs);
     if (ids.length === 2 && pinch) { var a = ptrs[ids[0]], b = ptrs[ids[1]]; camDist = clampDist(pinch.dist * pinch.d / Math.max(20, Math.hypot(a.x - b.x, a.y - b.y))); return; }
     if (shiftLock) return;
-    var look = q.type !== 'mouse' || q.b === 2 || toolName() === 'walk' || toolName() === 'toss';
+    var look = q.type !== 'mouse' || q.b === 2 || toolName() === 'walk' || toolName() === 'toss' || !!heldGear;
     if (q.moved && look) { var k = q.type === 'mouse' ? .006 : .008; camYaw -= dx * k * settings.cam; camPitch = clampPitch(camPitch + dy * k * .85 * settings.cam * (settings.invert ? -1 : 1)); }
   });
   function ptrUp(e) {
     var q = ptrs[e.pointerId]; if (!q) return; delete ptrs[e.pointerId];
     if (Object.keys(ptrs).length < 2) pinch = null;
-    if (!q.moved && q.b === 0 && !shiftLock) useTool(e.clientX, e.clientY);
+    if (!q.moved && q.b === 0 && !shiftLock) { useTool(e.clientX, e.clientY); if (heldGear) gearAct(false, e.clientX, e.clientY); }
+  }
+  // what the mouse points at (for tool scripts: mouse.Hit, mouse.Target)
+  function aimAt(px, py) { var r = rayFrom(px, py), h = SE.rayBoxes(r.o, r.d, boxes.filter(function (b) { return !b.ghost || b.pid; }), 1000); return { hit: h ? h.p : [r.o[0] + r.d[0] * 500, r.o[1] + r.d[1] * 500, r.o[2] + r.d[2] * 500], origin: r.o, target: h && h.box.pid ? h.box.pid : null }; }
+  function gearAct(onlyUp, px, py) {
+    if (!luaOn || !heldGear || !me || me.dead) return;
+    var aim = aimAt(px, py);
+    if (!onlyUp) window.EggLua.act(heldGear.id, true, aim);
+    setTimeout(function () { if (heldGear) window.EggLua.act(heldGear.id, false, aim); }, 60);
   }
   cv.addEventListener('pointerup', ptrUp); cv.addEventListener('pointercancel', function (e) { delete ptrs[e.pointerId]; pinch = null; });
   cv.addEventListener('wheel', function (e) { e.preventDefault(); camDist = clampDist(camDist * (1 + Math.max(-.3, Math.min(.3, e.deltaY * .001)))); }, { passive: false });
@@ -325,7 +407,8 @@
   function pick(px, py) { var r = rayFrom(px, py); return SE.rayBoxes(r.o, r.d, boxes, 600); }
   function useTool(px, py) {
     var k = toolName();
-    if (k === 'walk' || !me || me.dead) return;
+    if (k === 'walk' && luaOn && me && !me.dead) { var ch = pick(px, py); if (ch && ch.box.pid && ch.t < 60) window.EggLua.click(ch.box.pid); } // ClickDetectors
+    if (k === 'walk' || /^gear:/.test(k) || !me || me.dead) return;
     if (k === 'sword') { swing(); return; }
     if (k === 'blaster') { if (now - lastBlast < .25) return; lastBlast = now; var rb = rayFrom(px, py), hb = SE.rayBoxes(rb.o, rb.d, boxes, 600), aimB = hb ? hb.p : [rb.o[0] + rb.d[0] * 300, rb.o[1] + rb.d[1] * 300, rb.o[2] + rb.d[2] * 300]; toss(me, aimB, 'blast'); if (net) net.send({ t: 'toss', aim: aimB, k: 'blast' }); return; }
     if (k === 'toss') { var r = rayFrom(px, py), h = SE.rayBoxes(r.o, r.d, boxes, 600), aim = h ? h.p : [r.o[0] + r.d[0] * 80, r.o[1] + r.d[1] * 80, r.o[2] + r.d[2] * 80]; toss(me, aim); if (net) net.send({ t: 'toss', aim: aim }); return; }
@@ -392,7 +475,22 @@
 
   /* ---------------- chat ---------------- */
   var Filter = window.EggFilter, safeOnly = false;
-  function log(who, text, sys) { var p = document.createElement('p'); if (sys) p.className = 'sys'; var b = document.createElement('b'); b.textContent = who + ': '; p.appendChild(b); p.appendChild(document.createTextNode(text)); $('log').appendChild(p); while ($('log').children.length > 12) $('log').firstChild.remove(); }
+  // the chat keeps its history: scroll up to read older messages (200 kept)
+  function log(who, text, sys) {
+    var L = $('log'), atEnd = L.scrollHeight - L.scrollTop - L.clientHeight < 30;
+    var p = document.createElement('p'); if (sys) p.className = 'sys'; var b = document.createElement('b'); b.textContent = who + ': '; p.appendChild(b); p.appendChild(document.createTextNode(text)); L.appendChild(p);
+    while (L.children.length > 200) L.firstChild.remove();
+    if (atEnd) L.scrollTop = L.scrollHeight;
+  }
+  /* Output: script messages and errors (Game menu > Output, or F9), like a developer console */
+  var outLines = 0, outErrs = 0, seenErr = {};
+  function output(text, err) {
+    var o = $('outlog'); if (!o) return;
+    var d = document.createElement('div'); d.className = err ? 'x' : ''; d.textContent = new Date().toLocaleTimeString() + '  ' + text; o.appendChild(d);
+    while (o.children.length > 300) o.firstChild.remove();
+    o.scrollTop = o.scrollHeight; outLines++;
+    if (err) { outErrs++; var t = $('menu').querySelector('[data-mt="output"]'); if (t) t.textContent = 'Output (' + outErrs + ')'; }
+  }
   function bubble(a, text) { a.bub.textContent = text; a.bub.hidden = false; a.bubT = 6; }
   var lastSay = 0;
   function say(text) {
@@ -641,7 +739,7 @@
       },
       join: function (p) { addRemote(p); log('Eggverse', p.name + ' joined', true); },
       leave: function (id) { var a = byId(id); if (a) { log('Eggverse', a.name + ' left', true); if (window.EggLua) window.EggLua.playerRemoved(a); removeActor(a); } },
-      state: function (list) { list.forEach(function (s) { var a = byId(s.id); if (!a) return; a.tp = s.p; a.tyaw = s.yaw; a.walk = s.walk; a.air = s.air; if (s.emote !== undefined) a.emote = s.emote; var tm = s.tm != null && teams[s.tm] ? teams[s.tm] : null; if (tm !== (a.team || null)) setTeam(a, tm); }); },
+      state: function (list) { list.forEach(function (s) { var a = byId(s.id); if (!a) return; a.tp = s.p; a.tyaw = s.yaw; a.walk = s.walk; a.air = s.air; if (s.emote !== undefined) a.emote = s.emote; a.eq = s.eq != null ? s.eq : null; a.climbing = !!s.cl; var tm = s.tm != null && teams[s.tm] ? teams[s.tm] : null; if (tm !== (a.team || null)) setTeam(a, tm); }); },
       chat: function (m) { var a = byId(m.id); if (a && a.muted) return; var n = a ? a.name : m.name; log(n, m.text); if (a) bubble(a, m.text); if (a && window.EggLua) window.EggLua.chat(a, m.text); },
       kicked: function (text) { kickedMsg = text; },
       ls: function (m) { var a = byId(m.id); if (a) { a.stats = m.stats; renderPlayers(); } },
@@ -650,9 +748,10 @@
       announce: function (m) { log('📢 ' + m.by, m.text, true); luaAnnounce('📢 ' + m.text, 5); },
       execaccess: function (m) { setExec(!!m.on); log('Eggverse', m.on ? 'You now have Admin Executor access.' : 'Your Admin Executor access was removed.', true); },
       emote: function (m) { var a = byId(m.id); if (a) a.emote = m.e; },
+      anim: function (m) { var a = byId(m.id); if (!a) return; if (m.a === 'slash') a.swingT = now; else startAnim(a, m.a, m.s, null, m.stop); },
       crack: function (m) { var a = byId(m.id); if (a) crack(a); },
       toss: function (m) { var a = byId(m.id); if (a) toss(a, m.aim, m.k); },
-      hit: function (m) { if (me && !me.dead) damage(me, Math.max(0, Math.min(35, +m.n || 0)), (m.k === 'sword' ? 'Slashed by ' : 'Blasted by ') + (m.name || 'someone')); },
+      hit: function (m) { if (me && !me.dead) damage(me, Math.max(0, Math.min(m.k === 'gear' ? 100 : 35, +m.n || 0)), (m.k === 'sword' ? 'Slashed by ' : m.k === 'gear' ? 'Hit by ' : 'Blasted by ') + (m.name || 'someone')); },
       edit: function (m) { applyEdit(m.e); },
       avatar: function (m) { var a = byId(m.id); if (a) a.avatar = m.avatar; },
       close: function () {
@@ -671,6 +770,40 @@
   function byId(id) { for (var i = 0; i < actors.length; i++) if (actors[i].id === id && !actors[i].isMe) return actors[i]; return null; }
   function addRemote(p) { if (byId(p.id)) return; var a = makeActor({ id: p.id, name: p.name, avatar: p.avatar, remote: true, p: p.p || spawn, crumbs: p.crumbs, role: p.role, guest: p.guest }); a.tp = a.p.slice(); if (window.EggLua) window.EggLua.playerAdded(a); }
   var sendT = 0;
+  /* the held tool's handle touching other Eggos (sword scripts use Handle.Touched) */
+  var handleAt = null, handleTouching = {}, aimT = 0;
+  function gearStep(dt) {
+    if (!heldGear || !handleAt || me.dead) { handleAt = null; return; }
+    var hs = heldGear.model[0] ? heldGear.model[0].s : [1, 1, 1], r = Math.max(hs[0], hs[1], hs[2]) / 2 + .4;
+    actors.forEach(function (a) {
+      if (a === me || a.dead) return;
+      var cx = Math.max(a.p[0] - HX, Math.min(a.p[0] + HX, handleAt[0])), cy = Math.max(a.p[1], Math.min(a.p[1] + HH, handleAt[1])), cz = Math.max(a.p[2] - HX, Math.min(a.p[2] + HX, handleAt[2]));
+      var hit = Math.hypot(cx - handleAt[0], cy - handleAt[1], cz - handleAt[2]) < r;
+      if (hit && !handleTouching[a.id] && heldGear.handle) window.EggLua.handleTouch(heldGear.handle, a);
+      handleTouching[a.id] = hit;
+    });
+    handleAt = null;
+    // tell scripts where the mouse points now and then (mouse.Hit)
+    aimT -= dt; if (aimT <= 0 && !touch) { aimT = .25; window.EggLua.aim(aimAt(shiftLock ? innerWidth / 2 : mouseXY[0], shiftLock ? innerHeight / 2 : mouseXY[1])); }
+  }
+  var mouseXY = [innerWidth / 2, innerHeight / 2];
+  addEventListener('mousemove', function (e) { mouseXY = [e.clientX, e.clientY]; });
+  /* proximity prompts ("E: Open") from the game's scripts */
+  var prompts = {}, promptNear = null;
+  function promptStep() {
+    var best = null, bd = 1e9;
+    Object.keys(prompts).forEach(function (id) {
+      var pr = prompts[id], b = luaBox(pr.pid); if (!b) return;
+      var d = Math.hypot(b.x + b.w / 2 - me.p[0], b.y + b.h / 2 - (me.p[1] + 2.5), b.z + b.d / 2 - me.p[2]);
+      if (d <= pr.dist + 1 && d < bd) { bd = d; best = pr; }
+    });
+    if (best !== promptNear) {
+      promptNear = best; var el = $('prompt');
+      if (best) { el.innerHTML = '<kbd>' + esc(touch ? 'Tap' : best.key) + '</kbd><span><b>' + esc(best.text) + '</b>' + (best.obj ? '<small>' + esc(best.obj) + '</small>' : '') + '</span>'; el.hidden = false; }
+      else el.hidden = true;
+    }
+  }
+  function usePrompt() { if (promptNear && luaOn) { window.EggLua.prompt(promptNear.id); sfx('click'); } }
 
   /* ---------------- frame loop ---------------- */
   var started = false, now = 0, last = performance.now();
@@ -698,7 +831,7 @@
         if (!a.dead && a.hp < 100 && !a.remote) { a.hp = Math.min(100, a.hp + dt * 2); if (a.isMe) updateHealth(); }
       });
       modeStep(dt); hazardsStep(dt);
-      if (luaOn) window.EggLua.tick(dt, now, actors);
+      if (luaOn) { window.EggLua.tick(dt, now, actors); gearStep(dt); promptStep(); }
       shots.forEach(function (s) { if (!s.blast) s.v[1] -= 40 * dt; for (var i = 0; i < 3; i++) s.p[i] += s.v[i] * dt; s.t -= dt;
         var hit = null; for (var k = 0; k < boxes.length && !hit; k++) { var b = boxes[k]; if (solid(b) && s.p[0] > b.x && s.p[0] < b.x + b.w && s.p[1] > b.y && s.p[1] < b.y + b.h && s.p[2] > b.z && s.p[2] < b.z + b.d) hit = b; }
         actors.forEach(function (a) { if (a !== s.by && !a.dead && Math.abs(a.p[0] - s.p[0]) < 1.4 && Math.abs(a.p[2] - s.p[2]) < 1.4 && s.p[1] > a.p[1] && s.p[1] < a.p[1] + HH + .5) { hit = true; if (s.blast && s.by === me) hurtOther(a, 15, 'blast'); if (a.bot && Math.random() < .6) { var r = ['hey!', 'lol', 'egg fight!', 'rude :P'][Math.random() * 4 | 0]; bubble(a, r); log(a.name, r); } } });
@@ -706,7 +839,7 @@
       shots = shots.filter(function (s) { return s.t > 0; });
       bits.forEach(function (b) { b.v[1] -= 40 * dt; for (var i = 0; i < 3; i++) b.p[i] += b.v[i] * dt; b.t -= dt; var gy = groundBelow(b.p[0], b.p[1] + .5, b.p[2]); if (b.p[1] < gy + .15) { b.p[1] = gy + .15; b.v = [b.v[0] * .5, 0, b.v[2] * .5]; } });
       bits = bits.filter(function (b) { return b.t > 0; });
-      if (net) { sendT -= dt; if (sendT <= 0) { sendT = .1; net.send({ t: 's', p: me.p.map(function (v) { return Math.round(v * 100) / 100; }), yaw: Math.round(me.yaw * 100) / 100, walk: Math.round(me.walk * 10) / 10, air: me.air, emote: me.emote, tm: me.team ? teams.indexOf(me.team) : null }); } }
+      if (net) { sendT -= dt; if (sendT <= 0) { sendT = .1; net.send({ t: 's', p: me.p.map(function (v) { return Math.round(v * 100) / 100; }), yaw: Math.round(me.yaw * 100) / 100, walk: Math.round(me.walk * 10) / 10, air: me.air, emote: me.emote, tm: me.team ? teams.indexOf(me.team) : null, eq: heldGear && heldGear.node != null ? heldGear.node : null, cl: !!me.climbing }); } }
     } else { camYaw += dt * .12; }
 
     if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('toast').classList.remove('on'); }
@@ -728,11 +861,14 @@
     actors.forEach(function (a) {
       if (a.dead && a.pieces) { list.push.apply(list, Eggo.piecesDraw(a.pieces)); return; }
       if (!catalog) return;
-      list.push.apply(list, Eggo.build(a.avatar, catalog, actorState(a, now)));
+      var ast = actorState(a, now);
+      list.push.apply(list, Eggo.build(a.avatar, catalog, ast));
+      var held = a.isMe ? heldGear : (a.eq != null ? gearModels[a.eq] : null);
+      if (held && held.model && held.model.length && ast.handM) { var H = heldDraw(ast.handM, held, list); if (a.isMe) handleAt = [H[12], H[13], H[14]]; }
       var sh = shadowItem(a); if (sh) list.push(sh);
     });
     glassy.forEach(function (b) { var pm = SE.partMatrix(b); list.push({ mesh: pm.mesh, m: pm.m, c: b.c, alpha: b.alpha }); });
-    dynParts.forEach(function (b) { if (!b.invis) list.push({ mesh: 'cube', m: M.chain(M.T(b.x + b.w / 2, b.y + b.h / 2, b.z + b.d / 2), M.S(b.w, b.h, b.d)), c: b.c, stud: !b.smooth }); });
+    dynParts.forEach(function (b) { if (b.invis) return; var it; if (SE.shaped(b)) { var pm = SE.partMatrix(b); it = { mesh: pm.mesh, m: pm.m, c: b.c }; } else it = { mesh: 'cube', m: M.chain(M.T(b.x + b.w / 2, b.y + b.h / 2, b.z + b.d / 2), M.S(b.w, b.h, b.d)), c: b.c, stud: !b.smooth }; if (b.alpha != null && b.alpha < .97) it.alpha = Math.max(.08, b.alpha); list.push(it); });
     movers.forEach(function (b) { list.push({ mesh: 'cube', m: M.chain(M.T(b.x + b.w / 2, b.y + b.h / 2, b.z + b.d / 2), M.S(b.w, b.h, b.d)), c: b.c, stud: true }); });
     if (mode.eggs) mode.eggs.forEach(function (e) { if (e.got) return; var bob = Math.sin(now * 2 + e.p[0]) * .25; list.push({ mesh: 'egg', egg: true, face: -1, pat: e.pat, patC: e.patC, m: M.chain(M.T(e.p[0], e.p[1] + bob, e.p[2]), M.RY(now * 1.5 + e.p[2]), M.S(1.2, 1.4, 1.2)), c: e.c, glow: .15 + .1 * Math.sin(now * 4) }); });
     mode.hazards.forEach(function (h) { list.push(h.k === 'egg' ? { mesh: 'egg', egg: true, face: 4, m: M.chain(M.T(h.p[0], h.p[1], h.p[2]), M.RX(now * 3), M.S(h.s[0], h.s[1] * 1.2, h.s[2])), c: h.c, glow: .2 } : { mesh: 'cube', stud: true, m: M.chain(M.T(h.p[0], h.p[1], h.p[2]), M.S(h.s[0], h.s[1], h.s[2])), c: h.c }); });
@@ -767,7 +903,10 @@
       if (a.bubT > 0) { a.bubT -= 1 / 60; if (a.bubT <= 0) a.bub.hidden = true; }
     });
     signEls.forEach(function (o) { o.el.style.left = '0'; o.el.style.top = '0'; put(o.el, o.s.p, 300); });
+    if (promptNear) { var pb = luaBox(promptNear.pid), pe = $('prompt'); if (pb) { pe.style.left = '0'; pe.style.top = '0'; put(pe, [pb.x + pb.w / 2, pb.y + pb.h + 1, pb.z + pb.d / 2], 200); } }
   }
+  $('prompt').addEventListener('click', function () { usePrompt(); cv.focus(); });
+  $('outClear').addEventListener('click', function () { $('outlog').innerHTML = ''; outErrs = 0; var t = $('menu').querySelector('[data-mt="output"]'); if (t) t.textContent = 'Output'; });
 
   /* ---------------- boot ---------------- */
   var bar = $('loadBar');
@@ -808,23 +947,53 @@
   var luaOn = false, dynParts = [], saveKey = 'eggverse_nestdata_' + nest.id, saved = {};
   try { saved = JSON.parse(localStorage.getItem(saveKey) || '{}'); } catch (e) {}
   function luaAnnounce(t, secs) { var el = $('luaui'); if (!t) return; el.innerHTML = '<div class="big">' + esc(t) + '</div>'; el.hidden = false; clearTimeout(el._t); el._t = setTimeout(function () { el.hidden = true; }, Math.max(.5, Math.min(30, secs || 3)) * 1000); }
+  var luaByPid = {};
+  function luaBox(pid) { return luaByPid[pid] || null; }
+  var loopSounds = {};
+  function shapeUp(b) { if (SE.shaped(b)) { b.obb = 1; if (obbs.indexOf(b) < 0 && !b.ghost && !b.kill) obbs.push(b); } else { b.obb = 0; var i = obbs.indexOf(b); if (i >= 0) obbs.splice(i, 1); } }
   function startLua(force) {
     if (!window.EggLua || window.EggLua.running()) return;
-    if (!force && (!nest.scripts || !nest.scripts.length)) return;
+    if (!force && (!nest.scripts || !nest.scripts.length) && !nest.gear) return;
     me.luaId = 'me';
-    var byPid = {}; boxes.forEach(function (b) { if (b.pid) byPid[b.pid] = b; });
+    var byPid = luaByPid; boxes.forEach(function (b) { if (b.pid) byPid[b.pid] = b; });
     var dev = /^local:/.test(nest.id);
     luaOn = window.EggLua.start(nest.scripts || [], boxes.filter(function (b) { return b.pid; }), actors, {
       saved: saved,
+      tree: nest.tree || null, anims: nest.anims || [], sounds: nest.sounds || {},
       partById: function (id) { return byPid[id] || null; },
-      addPart: function (d) { var b = { dynamic: 1, x: d.x, y: d.y, z: d.z, w: d.w, h: d.h, d: d.d, c: hex(d.c), hexc: d.c, pid: d.id, name: d.name }; if (d.kill) b.kill = 1; if (d.noCollide) b.ghost = 1; b.hidden = 1; if (d.invisible) b.invis = 1; byPid[d.id] = b; boxes.push(b); dynParts.push(b); },
-      removePart: function (b) { var i = boxes.indexOf(b); if (i >= 0) boxes.splice(i, 1); i = dynParts.indexOf(b); if (i >= 0) dynParts.splice(i, 1); delete byPid[b.pid]; },
+      addPart: function (d) { var b = { dynamic: 1, x: d.x, y: d.y, z: d.z, w: d.w, h: d.h, d: d.d, c: hex(d.c), hexc: d.c, pid: d.id, name: d.name }; if (d.kill) b.kill = 1; if (d.noCollide) b.ghost = 1; b.hidden = 1; if (d.invisible) b.invis = 1; ['shape', 'r', 's', 'alpha', 'climb', 'smooth'].forEach(function (k) { if (d[k] != null) b[k] = d[k]; }); shapeUp(b); if (b.climb) climbs.push(b); byPid[d.id] = b; boxes.push(b); dynParts.push(b); },
+      reshape: shapeUp,
+      solidChanged: function (b) { if (b.obb) shapeUp(b); var i = obbs.indexOf(b); if (b.ghost && i >= 0) obbs.splice(i, 1); if (b.climb && climbs.indexOf(b) < 0) climbs.push(b); if (!b.climb) { var j = climbs.indexOf(b); if (j >= 0) climbs.splice(j, 1); } },
+      removePart: function (b) { [boxes, dynParts, obbs, climbs].forEach(function (L) { var i = L.indexOf(b); if (i >= 0) L.splice(i, 1); }); delete byPid[b.pid]; },
       dirty: function () { staticDirty = true; },
       addDynamic: function (b) { dynParts.push(b); },
       toast: function (t, sub) { if (t) toast(t, sub); },
       status: function (t) { status(t ? esc(t) : ''); },
       announce: luaAnnounce,
-      playAsset: function (id, v) { playAsset(id, v); },
+      playAsset: function (id, v, loop, key) { playAsset(id, v, loop, key); },
+      stopSound: function (key) { var a = loopSounds[key]; if (a) { try { a.pause(); } catch (e) {} delete loopSounds[key]; } },
+      gear: function (list) {
+        var cur = toolName();
+        gear = list.map(function (g) { return { id: g.id, name: g.name, tip: g.tip, node: g.node }; });
+        list.forEach(function (g) { if (g.node != null) gearModels[g.node] = { model: g.model || [], grip: g.grip }; });
+        var b = baseTools(), at = b.indexOf('toss'); if (at < 0) at = b.length;
+        toolList = b.slice(0, at).concat(gear.map(function (g) { return 'gear:' + g.id; })).concat(b.slice(at));
+        var held = list.filter(function (g) { return g.held; })[0];
+        tool = Math.max(0, toolList.indexOf(held ? 'gear:' + held.id : cur));
+        renderHotbar();
+      },
+      held: function (o) {
+        heldGear = o.id ? { id: o.id, model: o.model || (gearModels[o.node] && gearModels[o.node].model) || [], grip: o.grip, handle: o.handle, node: o.node } : null;
+        if (heldGear && heldGear.node != null) gearModels[heldGear.node] = { model: heldGear.model, grip: heldGear.grip };
+        var i = heldGear ? toolList.indexOf('gear:' + o.id) : (/^gear:/.test(toolName()) ? 0 : tool);
+        if (i >= 0 && i !== tool) { tool = i; Array.prototype.forEach.call($('hotbar').children, function (b) { b.setAttribute('aria-pressed', +b.dataset.t === tool); }); }
+      },
+      anim: function (o) { startAnim(me, o.name, o.speed, o.loop, o.stop); if (net) net.send({ t: 'anim', a: String(o.name || '').slice(0, 40), s: +o.speed || 1, stop: !!o.stop }); },
+      toolAnim: function () { me.swingT = now; if (net) net.send({ t: 'anim', a: 'slash' }); },
+      promptAdd: function (o) { prompts[o.id] = o; },
+      promptDel: function (id) { delete prompts[id]; if (promptNear && promptNear.id === id) promptNear = null; },
+      boom: function (o) { splat([o.x, o.y, o.z], [1, .55, .1]); splat([o.x, o.y + 1, o.z], [1, .85, .2]); sfx('crack'); },
+      hitRemote: function (a, n) { if (net) net.send({ t: 'hit', id: a.id, k: 'gear', n: Math.max(0, Math.min(100, +n || 0)) }); },
       showImage: function (id, secs) { showImage(id, secs); },
       fetchModule: function (id) { return Store.api('/asset?id=' + encodeURIComponent(id)).then(function (j) { if (j.kind !== 'lua') throw new Error('not a Lua module'); return j.source; }); },
       adminOp: function (o) { if (!execOn || !net) return; net.send({ t: 'adminop', op: o.cmd, text: o.text, name: o.name, reason: o.reason, minutes: o.minutes }); },
@@ -838,7 +1007,13 @@
       setSky: function (k) { var S = window.EggNests.SKIES; if (S[k]) eng.setSky(S[k]); },
       save: function (k, v) { if (v === null || v === undefined) delete saved[k]; else saved[k] = v; try { localStorage.setItem(saveKey, JSON.stringify(saved)); } catch (e) {} },
       stats: function (id, st) { if (id === 'me') { renderPlayers(); if (net) net.send({ t: 'ls', stats: st }); } },
-      log: function (text, err) { if (execOn && !$('exec').hidden) execOut(text, err); if (err || dev) log(err ? 'Script error' : 'Script', text, true); if (window.console) console[err ? 'warn' : 'log']('[Lua] ' + text); }
+      log: function (text, err) {
+        if (execOn && !$('exec').hidden) execOut(text, err);
+        output(text, err);
+        // the chat only tells the game's maker and the staff, once per error; everything is in Menu > Output (F9)
+        if (err && (dev || me.role === 'owner' || me.role === 'admin') && !seenErr[text]) { seenErr[text] = 1; log('Script error', text.slice(0, 160) + ' (F9 for Output)', true); }
+        if (window.console) console[err ? 'warn' : 'log']('[Lua] ' + text);
+      }
     });
   }
   /* ---------------- Eggverse Executor (admins, the owner, and people the owner allows) ---------------- */
@@ -964,7 +1139,15 @@
   // assets used by scripts: sounds and images from this server's asset library
   var audioCache = {};
   function assetUrl(id) { return (Store.viaRelay() ? '/gs' : CFG.server.replace(/\/$/, '')) + '/api/asset/raw?id=' + encodeURIComponent(id); }
-  function playAsset(id, vol) { if (!CFG.server || !/^ast_[a-f0-9]{10}$/.test(id)) return; try { var a = audioCache[id] || (audioCache[id] = new Audio(assetUrl(id))); var c = a.cloneNode(); c.volume = settings.sound === 'off' ? 0 : Math.max(0, Math.min(1, (+vol || 1) * settings.vol)); c.play().catch(function () {}); } catch (e) {} }
+  function playAsset(id, vol, loop, key) {
+    if (!CFG.server || !/^ast_[a-f0-9]{10}$/.test(id)) return;
+    try {
+      var a = audioCache[id] || (audioCache[id] = new Audio(assetUrl(id))); var c = a.cloneNode();
+      c.volume = settings.sound === 'off' ? 0 : Math.max(0, Math.min(1, (vol == null ? 1 : +vol) * settings.vol));
+      if (key) { if (loopSounds[key]) try { loopSounds[key].pause(); } catch (e) {} loopSounds[key] = c; c.addEventListener('ended', function () { if (loopSounds[key] === c) delete loopSounds[key]; }); }
+      c.loop = !!loop; c.play().catch(function () {});
+    } catch (e) {}
+  }
   function showImage(id, secs) { if (!CFG.server) return; var im = $('luaimg'); if (!im) { im = document.createElement('img'); im.id = 'luaimg'; im.alt = ''; document.body.appendChild(im); } im.src = assetUrl(id); im.hidden = false; clearTimeout(im._t); im._t = setTimeout(function () { im.hidden = true; }, Math.max(.5, Math.min(30, secs || 4)) * 1000); }
   if (Store.get().exec) setExec(true); // confirmed again by the server when you join
 

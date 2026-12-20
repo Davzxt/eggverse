@@ -36,16 +36,18 @@
 <ul><li><b>Parts keep their shape and rotation</b>: blocks, wedges, corner wedges, balls and cylinders. You can walk on slopes and tilted parts. Meshes, unions and trusses become boxes of the same size.</li>
 <li><b>SpawnLocations</b> keep their place and the way they face. Team spawns go with their team.</li>
 <li><b>Teams</b> become Eggverse teams. Players join one on arrival and appear in their team color.</li>
-<li><b>Tools</b> with sword-like names turn on the Eggverse <b>Sword</b>, and gun-like ones turn on the <b>Blaster</b>. You can also switch these on in Settings.</li>
+<li><b>Tools</b> from the StarterPack go in the hotbar. You hold them in the hand, their grip is kept, and clicking fires <code>Activated</code>. Their own scripts decide what they do. Damage to other players is checked by the server.</li>
+<li><b>Trusses and ladders</b> can be climbed: walk into them. Eggos step up low blocks and stairs on their own.</li>
 <li>Glass is see-through, and studs only appear on parts with studded tops.</li>
-<li>Scripts come in as comments. Most Roblox-style code runs after small changes: see below.</li>
-<li>Sounds, images and meshes are not copied. Upload your own in the Executor's Assets tab.</li></ul></div></div>
+<li><b>Scripts run as they are.</b> The whole object tree comes along, so <code>script.Parent</code>, <code>WaitForChild</code>, <code>ModuleScript</code>s and <code>require(module)</code> work. A <code>Script</code> runs in Workspace and ServerScriptService. A <code>LocalScript</code> runs in the Backpack, PlayerGui, PlayerScripts, the character and ReplicatedFirst. Errors show in <b>Menu &gt; Output</b> (F9).</li>
+<li><b>Animations</b> saved in the file (KeyframeSequences) play on the Eggo with <code>Humanoid:LoadAnimation</code>.</li>
+<li>Sounds, images and meshes are not copied or downloaded from Roblox. Upload your own audio in the Executor's Assets tab, then link it to each Sound in Studio <b>Settings &gt; Sounds of the imported game</b>.</li></ul></div></div>
 <h2 class="ph" id="services">Roblox-style services</h2><div class="box"><div class="in">
 <p>Eggverse scripts understand these names:</p>
 <p><code>Players</code>, <code>Workspace</code> (with <code>workspace:Raycast</code>), <code>ReplicatedStorage</code>, <code>ServerStorage</code>, <code>ServerScriptService</code>, <code>StarterPack</code>, <code>StarterGui</code>, <code>RunService</code>, <code>Debris</code>,
 <code>TweenService</code> (<code>TweenInfo.new</code>), <code>UserInputService</code>, <code>ContextActionService</code>, <code>HttpService</code> (JSON and GUIDs, with no internet access), <code>DataStoreService</code> (saved for each player on their own device), <code>Teams</code>, <code>Lighting</code> (<code>ClockTime</code> changes the sky), <code>SoundService</code>,
 <code>MarketplaceService</code> (everything is free, so every pass counts as owned), <code>BadgeService</code>, <code>CollectionService</code> and <code>TextService</code>.</p>
-<p><code>Instance.new</code> makes <code>Part</code>, <code>Folder</code>, <code>Model</code>, value objects, <code>RemoteEvent</code>, <code>RemoteFunction</code>, <code>BindableEvent</code>, <code>BindableFunction</code>, <code>Sound</code>, <code>Message</code> and <code>Hint</code>.
+<p><code>Instance.new</code> makes <code>Part</code>, <code>Tool</code>, <code>Animation</code>, <code>ClickDetector</code>, <code>ProximityPrompt</code>, <code>Explosion</code>, <code>Folder</code>, <code>Model</code>, value objects, <code>RemoteEvent</code>, <code>RemoteFunction</code>, <code>BindableEvent</code>, <code>BindableFunction</code>, <code>Sound</code>, <code>Message</code> and <code>Hint</code>.
 Every player runs the Nest's scripts, so <code>FireServer</code> reaches <code>OnServerEvent</code> on the same device with your own player.</p>
 <p>The Eggverse API also has <code>input.keyDown</code>, <code>input.keyUp</code>, <code>input.isDown("E")</code>, <code>teams.list()</code>, <code>teams.set(player, "Red")</code>, <code>player.team</code> and <code>sky("night")</code>.</p></div></div>
 <h2 class="ph">Example: a door that opens</h2>

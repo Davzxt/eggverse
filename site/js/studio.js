@@ -59,7 +59,7 @@
       try {
         var o = JSON.parse(r.result); if (!o || !o.data || !Array.isArray(o.data.parts)) throw new Error('not a .nest file');
         o.data.parts = o.data.parts.filter(function (p) { return p && isFinite(p.x) && isFinite(p.y) && isFinite(p.z) && p.w > 0 && p.h > 0 && p.d > 0 && /^#[0-9a-f]{6}$/i.test(p.c); }).slice(0, 6000);
-        o.data.scripts = (o.data.scripts || []).filter(function (s) { return s && typeof s.source === 'string'; }).slice(0, 30).map(function (s) { return { name: String(s.name || 'Script').slice(0, 40), source: s.source.slice(0, 40000) }; });
+        o.data.scripts = (o.data.scripts || []).filter(function (s) { return s && typeof s.source === 'string'; }).slice(0, 200).map(function (s) { var q = { name: String(s.name || 'Script').slice(0, 40), source: s.source.slice(0, 60000) }; if (s.cls) q.cls = s.cls; if (s.node != null) q.node = s.node; return q; });
         var p = { id: uid(), title: String(o.title || 'Imported Nest').slice(0, 40), desc: String(o.desc || '').slice(0, 300), tag: o.tag || 'Other', color: /^#[0-9a-f]{6}$/i.test(o.color) ? o.color : '#1fa39a', data: o.data, created: Date.now(), updated: Date.now() };
         store = UN.projects(); store.projects[p.id] = p; UN.saveProjects(store); openProject(p);
       } catch (e) { toast('Could not import: ' + e.message); }
@@ -67,6 +67,22 @@
     r.readAsText(f);
   };
 
+  // join the object tree of an added model file to the open project's tree (its Workspace and StarterPack go into ours)
+  function mergeTree(md, added) {
+    if (!md.tree || !md.tree.length) return;
+    var T = proj.data.tree || (proj.data.tree = []), map = {};
+    function service(c) { for (var i = 0; i < T.length; i++) if (T[i].p === -1 && T[i].c === c) return i; T.push({ c: c, n: c, p: -1 }); return T.length - 1; }
+    if (T.length + md.tree.length > 15000) { out('The model\'s objects did not fit in the object tree (15,000 max): its scripts may not find them.', true); return; }
+    md.tree.forEach(function (n, i) {
+      if (n.p === -1) { map[i] = service(n.c); return; }
+      var q = JSON.parse(JSON.stringify(n)); q.p = map[n.p]; map[i] = T.length; T.push(q);
+    });
+    added.forEach(function (p) { if (p.k != null) p.k = map[p.k]; });
+    md.tree.forEach(function (n, i) { if (n.k != null) T[map[i]].k = map[i]; });
+    md.scripts.forEach(function (s) { if (s.node != null) s.node = map[s.node]; });
+    if (md.anims && md.anims.length) proj.data.anims = (proj.data.anims || []).concat(md.anims).slice(0, 40);
+    var st = proj.data.settings || (proj.data.settings = {}); if (md.settings.gear) st.gear = (st.gear || 0) + md.settings.gear;
+  }
   /* ---------------- import from Roblox Studio files (read on this device) ---------------- */
   $('rbxBtn').addEventListener('click', function (e) { if (!$('rbxOk').checked) { e.preventDefault(); $('rbxMsg').textContent = 'Tick the box first: only import things you made or may use.'; } });
   $('rbxImp').onchange = function () {
@@ -83,7 +99,9 @@
           pushUndo();
           var room = 6000 - parts.length, add = res.data.parts.slice(0, Math.max(0, room)), t = cam.target;
           add.forEach(function (p) { p.x += Math.round(t[0]); p.z += Math.round(t[2]); delete p.spawn; parts.push(p); });
-          res.data.scripts.forEach(function (s) { if (proj.data.scripts.length < 30) proj.data.scripts.push(s); });
+          // a model added to an open project: its objects join the tree (Workspace and StarterPack)
+          mergeTree(res.data, add);
+          res.data.scripts.forEach(function (s) { if (proj.data.scripts.length < 200) proj.data.scripts.push(s); });
           dirtyStatic = true; renderExplorer(); renderScripts(); markUnsaved(); $('home').hidden = true;
           out('Added model "' + base + '": ' + add.length + ' parts' + (add.length < res.data.parts.length ? ' (the Nest is full at 6000)' : '') + '.');
         } else {
@@ -190,7 +208,7 @@
     var g = ghostAt(h); pushUndo();
     parts.push({ name: 'Part', x: g.x, y: g.y, z: g.z, w: g.w, h: g.h, d: g.d, c: color }); dirtyStatic = true; select(parts.length - 1);
   }
-  function dup() { if (sel == null) return; pushUndo(); var c = JSON.parse(JSON.stringify(parts[sel])); c.x += 1; c.y += c.h; delete c.spawn; parts.push(c); dirtyStatic = true; select(parts.length - 1); }
+  function dup() { if (sel == null) return; pushUndo(); var c = JSON.parse(JSON.stringify(parts[sel])); c.x += 1; c.y += c.h; delete c.spawn; delete c.k; parts.push(c); dirtyStatic = true; select(parts.length - 1); }
   function del() { if (sel == null) return; pushUndo(); parts.splice(sel, 1); sel = null; dirtyStatic = true; refreshAll(); }
   function undo() { if (!undoS.length) return; redoS.push(snapshot()); restore(undoS.pop()); markUnsaved(); }
   function redo() { if (!redoS.length) return; undoS.push(snapshot()); restore(redoS.pop()); markUnsaved(); }
@@ -247,7 +265,7 @@
     $('scripts').innerHTML = s.map(function (x, i) { return '<div class="xi' + (curScript === i ? ' on' : '') + '" data-s="' + i + '">📜 ' + esc(x.name) + '</div>'; }).join('') || '<p class="empty">No scripts.</p>';
   }
   $('scripts').onclick = function (e) { var x = e.target.closest('[data-s]'); if (x) openScript(+x.dataset.s); };
-  $('bNewScript').onclick = function () { if (!proj) return; var s = proj.data.scripts; if (s.length >= 30) { toast('30 scripts is the most'); return; } pushUndo(); s.push({ name: 'Script' + (s.length + 1), source: '-- New script\nprint("Hello from " .. script.name)\n' }); renderScripts(); openScript(s.length - 1); };
+  $('bNewScript').onclick = function () { if (!proj) return; var s = proj.data.scripts; if (s.length >= 200) { toast('200 scripts is the most'); return; } pushUndo(); s.push({ name: 'Script' + (s.length + 1), source: '-- New script\nprint("Hello from " .. script.name)\n' }); renderScripts(); openScript(s.length - 1); };
   function openScript(i) { commitScript(); curScript = i; var s = proj.data.scripts[i]; $('edName').textContent = s.name; $('code').value = s.source; $('editor').hidden = false; lines(); renderScripts(); $('code').focus(); }
   function commitScript() { if (curScript == null || !proj || !proj.data.scripts[curScript]) return; var s = proj.data.scripts[curScript]; if (s.source !== $('code').value) { s.source = $('code').value.slice(0, 40000); markUnsaved(); } }
   function lines() { var n = $('code').value.split('\n').length, t = ''; for (var i = 1; i <= n; i++) t += i + '\n'; $('edLines').textContent = t; $('edLines').scrollTop = $('code').scrollTop; }
@@ -266,8 +284,28 @@
     if (!proj) return; var f = $('setForm'), s = proj.data.settings || (proj.data.settings = {});
     f.title.value = proj.title || ''; f.desc.value = proj.desc || ''; f.tag.value = proj.tag || 'Other'; f.color.value = proj.color || '#1fa39a'; f.sky.value = s.sky || 'day'; f.maxPlayers.value = s.maxPlayers || 12;
     ['build', 'paint', 'delete', 'sword', 'blaster'].forEach(function (t) { f['t_' + t].checked = (s.tools || []).indexOf(t) >= 0; });
+    soundPanel();
     $('settings').hidden = false;
   };
+  // the Sound objects in an imported game, each linked to one of your own uploaded sounds (by name or SoundId)
+  function soundKeys() {
+    var seen = {}, out = [];
+    (proj.data.tree || []).forEach(function (n) { if (n.c !== 'Sound') return; var key = n.n + (n.a && n.a.sid ? '|' + n.a.sid : ''); if (seen[key] || out.length >= 80) return; seen[key] = 1; out.push({ name: n.n, sid: n.a && n.a.sid || '' }); });
+    return out;
+  }
+  function soundPanel() {
+    var keys = soundKeys(); $('sndSet').hidden = !keys.length; if (!keys.length) return;
+    var map = proj.data.sounds || {};
+    function draw(list) {
+      var opts = '<option value="">(silent)</option>' + list.map(function (a) { return '<option value="' + esc(a.id) + '">' + esc(a.name) + ' · ' + esc(a.id) + '</option>'; }).join('');
+      $('sndList').innerHTML = keys.map(function (k, i) { var cur = map[k.sid] || map[k.name] || ''; return '<label class="snd">' + esc(k.name) + (k.sid ? ' <small>' + esc(k.sid.slice(0, 40)) + '</small>' : '') + ' <select data-i="' + i + '">' + opts.replace('value="' + cur + '"', 'value="' + cur + '" selected') + '</select></label>'; }).join('');
+      Array.prototype.forEach.call($('sndList').querySelectorAll('select'), function (sel) {
+        sel.onchange = function () { var k = keys[+sel.dataset.i], m = proj.data.sounds || (proj.data.sounds = {}); var key = k.sid || k.name; if (sel.value) m[key] = sel.value; else delete m[key]; save(true); };
+      });
+    }
+    draw([]);
+    if (CFG.server) Store.api('/assets').then(function (j) { draw((j.assets || []).filter(function (a) { return a.kind === 'sound'; })); }).catch(function () {});
+  }
   $('setForm').onsubmit = function (e) {
     e.preventDefault(); var f = this, s = proj.data.settings;
     if (F.check(f.title.value).action !== 'ok') { toast('That title is not allowed'); return; }
@@ -295,7 +333,7 @@
     if (!Store.loggedIn()) { toast('Log in on the Eggverse home page to publish'); return; }
     var w = check().filter(function (m) { return /rules/.test(m); }); if (w.length) { w.forEach(function (m) { out(m, true); }); toast('Fix the problems in Output first'); return; }
     if (!confirm('Publish "' + proj.title + '" so everyone can play it? You can update it later by publishing again.')) return;
-    Store.api('/nests/publish', { id: proj.publishedId || undefined, title: proj.title, desc: proj.desc, tag: proj.tag, color: proj.color, data: { parts: parts, scripts: proj.data.scripts, settings: proj.data.settings } })
+    Store.api('/nests/publish', { id: proj.publishedId || undefined, title: proj.title, desc: proj.desc, tag: proj.tag, color: proj.color, data: { parts: parts, scripts: proj.data.scripts, settings: proj.data.settings, tree: proj.data.tree, anims: proj.data.anims, sounds: proj.data.sounds } })
       .then(function (j) { proj.publishedId = j.nest.id; save(true); out('Published! Link: ' + location.origin + '/play.html?nest=u-' + j.nest.id); toast('Published!', 'Find it in Games → Community'); if (j.badges && j.badges.length) toast('New badge: Builder!', 'You got the Builder\'s Hard Hat'); })
       .catch(function (e) { out('Publish failed: ' + e.message, true); toast('Publish failed: ' + e.message); });
   };

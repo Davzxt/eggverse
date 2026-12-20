@@ -131,6 +131,23 @@ server.on('listening', async () => {
   const before = k2.msgs.filter((m) => m.t === 'hit').length; k1.ws.send(JSON.stringify({ t: 'hit', id: k2.me.id, k: 'sword' })); await wait(150);
   ok(k2.msgs.filter((m) => m.t === 'hit').length === before, 'sword hit from too far refused');
   e1.ws.send(JSON.stringify({ t: 'hit', id: e2.me.id, k: 'sword' })); await wait(100); ok(!e2.msgs.some((m) => m.t === 'hit'), 'no hits in Nests without combat tools');
+  // imported games: object tree, Tools (gear), animations, sounds and Script/LocalScript kinds survive publishing
+  const gearNest = { parts: [{ name: 'Floor', x: -20, y: -1, z: -20, w: 40, h: 1, d: 40, c: '#a3a2a5', k: 3 }, { name: 'Truss', x: 5, y: 0, z: 5, w: 2, h: 20, d: 2, c: '#888888', climb: 1, k: 4 }],
+    scripts: [{ name: 'Sword', cls: 'LocalScript', node: 2, source: 'script.Parent.Activated:Connect(function() end)' }, { name: 'Main', cls: 'Script', node: 5, source: 'print(1)' }],
+    tree: [{ c: 'StarterPack', n: 'StarterPack', p: -1 }, { c: 'Tool', n: 'Sword', p: 0, a: { grip: [0, 0, -1, 1, 0, 0, 0, 1, 0, 0, 0, 1], tip: 'Slash!' } }, { c: 'LocalScript', n: 'Sword', p: 1 }, { c: 'Part', n: 'Floor', p: -1, k: 3 }, { c: 'TrussPart', n: 'Truss', p: -1, k: 4 }, { c: 'Script', n: 'Main', p: -1 }, { c: 'Part', n: 'Handle', p: 1, g: { x: 0, y: 0, z: 0, w: 1, h: 4, d: 1, c: '#cccccc' } }, { c: 'Sound', n: 'Slash', p: 1, a: { sid: 'rbxassetid://12345', vol: 0.5 } }],
+    anims: [{ name: 'Swing', len: 0.5, loop: false, tracks: { rarm: [[0, 0, 0, 0, 1], [0.5, 0.7, 0, 0, 0.7]] } }], sounds: { 'rbxassetid://12345': aid, bad: 'http://x' }, settings: { gear: 1 } };
+  r = await post('/nests/publish', { title: 'Gear Test', data: gearNest }, ptok); ok(r.status === 200, 'publish an imported game with Tools' + (r.status !== 200 ? ' ' + JSON.stringify(r.body) : ''));
+  const gid = r.body.nest ? r.body.nest.id : r.body.id;
+  r = await fetch(base + '/api/nest?id=' + gid).then((x) => x.json()); const gd = r.nest.data;
+  ok(gd.tree.length === 8 && gd.tree[1].c === 'Tool' && gd.tree[6].g.h === 4 && gd.scripts[0].cls === 'LocalScript' && gd.scripts[0].node === 2 && gd.parts[1].climb === 1 && gd.parts[0].k === 3, 'object tree, script kinds and climbable parts kept');
+  ok(gd.anims[0].tracks.rarm.length === 2 && gd.sounds['rbxassetid://12345'] === aid && !gd.sounds.bad && gd.settings.gear === 1, 'animations, linked sounds and gear kept');
+  const g1 = await client('u-' + gid, { token: ptok }), g2 = await client('u-' + gid, { name: 'guest_765433' });
+  g1.ws.send(JSON.stringify({ t: 's', p: [0, 2, 0], yaw: 0, walk: 0, air: false, eq: 1, cl: true })); g2.ws.send(JSON.stringify({ t: 's', p: [3, 2, 0], yaw: 0, walk: 0, air: false })); await wait(250);
+  ok(g2.msgs.some((m) => m.t === 'S' && m.l.some((q) => q.eq === 1 && q.cl)), 'held tool and climbing relayed');
+  g1.ws.send(JSON.stringify({ t: 'anim', a: 'Swing', s: 1 })); await wait(150); ok(g2.msgs.some((m) => m.t === 'anim' && m.a === 'Swing' && m.id === g1.me.id), 'animation relayed');
+  g1.ws.send(JSON.stringify({ t: 'hit', id: g2.me.id, k: 'gear', n: 40 })); await wait(150); ok(g2.msgs.some((m) => m.t === 'hit' && m.k === 'gear' && m.n === 40), 'tool hit reaches the target');
+  g1.ws.send(JSON.stringify({ t: 'hit', id: g2.me.id, k: 'gear', n: 5000 })); await wait(150); ok(!g2.msgs.some((m) => m.t === 'hit' && m.n > 100), 'tool damage capped');
+  k1.ws.send(JSON.stringify({ t: 'hit', id: k2.me.id, k: 'gear', n: 40 })); await wait(100); ok(!k2.msgs.some((m) => m.t === 'hit' && m.k === 'gear'), 'no tool hits in Nests without Tools');
   // real-time over plain HTTP (for networks that block WebSockets)
   const rt = (p2, b2) => fetch(base + '/api/rt' + p2, b2 === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b2) }).then((x) => x.json());
   let o = await rt('/open?nest=u-' + cid, {}); ok(/^[a-f0-9]{32}$/.test(o.sid), 'HTTP real-time opens');
