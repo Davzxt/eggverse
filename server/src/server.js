@@ -23,7 +23,7 @@ const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 const DB = require('./db');
 
-const VERSION = '0.3.0';
+const VERSION = '0.4.0';
 const PORT = +process.env.PORT || 8080;
 const HOST = process.env.HOST || '0.0.0.0';
 const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, '..', 'data'));
@@ -61,6 +61,7 @@ const today = (t) => new Date(t || now()).toISOString().slice(0, 10);
 const role = (u) => (u && u.x && u.x.role) || 'user';
 const rank = (u) => ROLE_RANK[role(u)] || 0;
 const isStaff = (u) => rank(u) >= 1;
+const canExec = (u) => !!u && !banState(u) && (rank(u) >= 2 || x(u).exec === true); // Executor: admins and the owner always, others only when the owner grants it
 
 function hashPassword(pw) {
   const salt = crypto.randomBytes(16);
@@ -95,7 +96,7 @@ function stockSold(id) { return db.kvGet('stock', id) || 0; }
 function publicProfile(u) {
   const e = x(u);
   return { name: u.name, guest: false, crumbs: u.crumbs, owned: u.owned, avatar: u.avatar, role: e.role, badges: e.badges, stats: e.stats, serials: e.serials,
-    streak: e.streak || null, safeChat: !!e.safeChat, mutedUntil: e.mutedUntil > now() ? e.mutedUntil : 0, notices: e.notices.filter((n) => !n.seen).slice(-10), joined: u.created, friendRequests: e.freq.length };
+    streak: e.streak || null, safeChat: !!e.safeChat, mutedUntil: e.mutedUntil > now() ? e.mutedUntil : 0, notices: e.notices.filter((n) => !n.seen).slice(-10), joined: u.created, friendRequests: e.freq.length, exec: canExec(u) };
 }
 function userCard(u, viewer) {
   const e = x(u), online = presence(u.id), friend = viewer && x(viewer).friends.includes(u.id);
@@ -223,7 +224,19 @@ async function api(req, res, route, origin, query) {
     if (u && banState(u)) { const b = banState(u); return send(res, 403, { error: 'banned', ban: b }, origin); }
     return u && s.expires > now() ? send(res, 200, { profile: publicProfile(u) }, origin) : send(res, 401, { error: 'Unauthorized' }, origin);
   }
+  if (G && route === '/asset') { // a Lua module's code (JSON) or info about a sound/image
+    const a = db.kvGet('assets', String(query.get('id') || '')); if (!a || a.hidden) return send(res, 404, { error: 'No such asset' }, origin);
+    if (a.kind === 'lua') { let src = ''; try { src = fs.readFileSync(path.join(ASSET_DIR, a.id + '.lua'), 'utf8'); } catch (e) { return send(res, 404, { error: 'No such asset' }, origin); } return send(res, 200, { id: a.id, kind: a.kind, name: a.name, owner: a.ownerName, source: src }, origin); }
+    return send(res, 200, { id: a.id, kind: a.kind, name: a.name, owner: a.ownerName, mime: a.mime, size: a.size }, origin);
+  }
+  if (G && route === '/asset/raw') { // the sound or image itself
+    const a = db.kvGet('assets', String(query.get('id') || '')); if (!a || a.hidden || a.kind === 'lua') return send(res, 404, { error: 'No such asset' }, origin);
+    let buf; try { buf = fs.readFileSync(path.join(ASSET_DIR, a.id + '.' + a.ext)); } catch (e) { return send(res, 404, { error: 'No such asset' }, origin); }
+    res.writeHead(200, Object.assign({ 'Content-Type': a.mime, 'Content-Length': buf.length, 'Cache-Control': 'public, max-age=86400' }, SEC_HEADERS, corsHeaders(origin) , { 'Access-Control-Allow-Origin': '*' }));
+    return res.end(buf);
+  }
   const u0 = userFromAuth(req);
+  if (G && route === '/assets') { if (!u0) return send(res, 401, { error: 'Unauthorized' }, origin); return send(res, 200, { canUpload: canUpload(u0), assets: db.kvAll('assets').map((r) => r.val).filter((a) => a.owner === u0.id).sort((a, b) => b.at - a.at).map(assetCard) }, origin); }
   if (G && route === '/friends') {
     if (!u0) return send(res, 401, { error: 'Unauthorized' }, origin);
     const e = x(u0), card = (id) => { const f = db.userById(id); if (!f) return null; const on = presence(id); return { name: f.name, avatar: f.avatar, role: role(f), online: !!on, playing: on }; };
@@ -231,7 +244,7 @@ async function api(req, res, route, origin, query) {
   }
   if (G && route.startsWith('/mod/')) return modGet(req, res, route, origin, query, u0);
   if (req.method !== 'POST') return send(res, 404, { error: 'Not found' }, origin);
-  let body; try { body = await readBody(req, route === '/nests/publish' ? 400000 : 16384); } catch (e) { return send(res, 400, { error: e.message }, origin); }
+  let body; try { body = await readBody(req, route === '/nests/publish' ? 400000 : route === '/assets/upload' ? 4400000 : 16384); } catch (e) { return send(res, 400, { error: e.message }, origin); }
 
   if (route === '/register') {
     if (limited('regtry:' + ip, 30, 3600e3)) return send(res, 429, { error: 'Too many tries. Try later.' }, origin);
@@ -343,6 +356,14 @@ async function api(req, res, route, origin, query) {
     db.kvDel('nests', n.id); if (n.owner !== u.id) modlog(u, 'delete-nest', { name: n.ownerName }, n.title);
     return send(res, 200, { ok: true }, origin);
   }
+  if (route === '/assets/upload') return uploadAsset(res, origin, u, body);
+  if (route === '/assets/delete') {
+    const a = db.kvGet('assets', String(body.id || '')); if (!a) return send(res, 404, { error: 'No such asset' }, origin);
+    if (a.owner !== u.id && rank(u) < 2) return send(res, 403, { error: 'Not your asset' }, origin);
+    try { fs.unlinkSync(path.join(ASSET_DIR, a.id + '.' + a.ext)); } catch (e) { /* already gone */ }
+    db.kvDel('assets', a.id); if (a.owner !== u.id) modlog(u, 'asset-delete', { name: a.ownerName }, a.kind + ' ' + a.name + ' (' + a.id + ')');
+    return send(res, 200, { ok: true }, origin);
+  }
   if (route.startsWith('/mod/')) return modPost(req, res, route, origin, u, body);
   return send(res, 404, { error: 'Not found' }, origin);
 }
@@ -438,6 +459,53 @@ function publishNest(res, origin, u, body) {
   return send(res, 200, { nest: nestSummary(n), badges, profile: publicProfile(u) }, origin);
 }
 
+/* ---------------- asset library: your own Lua modules, sounds and images ----------------
+ * Stored on this server (data/assets). Scripts use them by id: require("ast_..."), sound.play("ast_..."), ui.image("ast_...").
+ * Uploading is for admins and people with Admin Executor access; files are checked by type and size. */
+const ASSET_DIR = path.join(DATA_DIR, 'assets');
+fs.mkdirSync(ASSET_DIR, { recursive: true });
+const MEDIA = { 'audio/mpeg': ['sound', 'mp3'], 'audio/ogg': ['sound', 'ogg'], 'audio/wav': ['sound', 'wav'], 'audio/x-wav': ['sound', 'wav'], 'image/png': ['image', 'png'], 'image/jpeg': ['image', 'jpg'], 'image/gif': ['image', 'gif'], 'image/webp': ['image', 'webp'] };
+const canUpload = (u) => !!u && !banState(u) && (rank(u) >= 2 || canExec(u));
+function assetCard(a) { return { id: a.id, kind: a.kind, name: a.name, size: a.size, at: a.at, mime: a.mime || 'text/plain' }; }
+function magicOk(ext, b) {
+  const s4 = b.subarray(0, 4).toString('latin1'), s12 = b.subarray(8, 12).toString('latin1');
+  if (ext === 'png') return b[0] === 0x89 && s4.slice(1) === 'PNG';
+  if (ext === 'jpg') return b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
+  if (ext === 'gif') return s4 === 'GIF8';
+  if (ext === 'webp') return s4 === 'RIFF' && s12 === 'WEBP';
+  if (ext === 'wav') return s4 === 'RIFF' && s12 === 'WAVE';
+  if (ext === 'ogg') return s4 === 'OggS';
+  if (ext === 'mp3') return s4.slice(0, 3) === 'ID3' || (b[0] === 0xff && (b[1] & 0xe0) === 0xe0);
+  return false;
+}
+function uploadAsset(res, origin, u, body) {
+  if (!canUpload(u)) return send(res, 403, { error: 'Uploading assets is for admins and people with Admin Executor access' }, origin);
+  if (limited('upload:' + u.id, 30, 3600e3)) return send(res, 429, { error: 'Too many uploads. Try again later.' }, origin);
+  const mine = db.kvAll('assets').filter((r) => r.val.owner === u.id);
+  if (mine.length >= 300) return send(res, 400, { error: 'You have 300 assets. Delete some first.' }, origin);
+  const name = String(body.name || '').trim().slice(0, 40) || 'Asset';
+  if (F.check(name).action !== 'ok') return send(res, 400, { error: 'That name breaks the Community Rules' }, origin);
+  const id = 'ast_' + crypto.randomBytes(5).toString('hex');
+  let a;
+  if (body.kind === 'lua') {
+    const src = String(body.source || '');
+    if (!src.trim() || src.length > 60000) return send(res, 400, { error: 'A Lua module must have code (60,000 characters max)' }, origin);
+    for (const str of src.match(LUA_STR) || []) { const r = F.check(str.slice(1, -1).slice(0, 300)); if (r.action === 'blocked') return send(res, 400, { error: 'Text in the module breaks the Community Rules: ' + str.slice(0, 40) }, origin); }
+    fs.writeFileSync(path.join(ASSET_DIR, id + '.lua'), src);
+    a = { id, kind: 'lua', ext: 'lua', name, owner: u.id, ownerName: u.name, size: Buffer.byteLength(src), at: now() };
+  } else {
+    const t = MEDIA[String(body.mime || '')]; if (!t) return send(res, 400, { error: 'Use mp3, ogg or wav for sounds and png, jpg, gif or webp for images' }, origin);
+    let buf; try { buf = Buffer.from(String(body.data || ''), 'base64'); } catch (e) { buf = Buffer.alloc(0); }
+    const max = t[0] === 'sound' ? 3e6 : 1.5e6;
+    if (!buf.length || buf.length > max) return send(res, 400, { error: (t[0] === 'sound' ? 'Sounds' : 'Images') + ' can be up to ' + (max / 1e6) + ' MB' }, origin);
+    if (!magicOk(t[1], buf)) return send(res, 400, { error: 'That file is not really a ' + t[1] + ' file' }, origin);
+    fs.writeFileSync(path.join(ASSET_DIR, id + '.' + t[1]), buf);
+    a = { id, kind: t[0], ext: t[1], mime: body.mime === 'audio/x-wav' ? 'audio/wav' : body.mime, name, owner: u.id, ownerName: u.name, size: buf.length, at: now() };
+  }
+  db.kvSet('assets', id, a); modlog(u, 'asset-upload', null, a.kind + ' ' + a.name + ' (' + id + ', ' + a.size + ' bytes)');
+  return send(res, 200, { asset: assetCard(a) }, origin);
+}
+
 /* ---------------- moderation API (mods, admins, owner) ---------------- */
 function modGet(req, res, route, origin, query, u) {
   if (!u || !isStaff(u)) return send(res, 403, { error: 'Staff only' }, origin);
@@ -453,6 +521,26 @@ function modGet(req, res, route, origin, query, u) {
       reports: db.kvAll('reports').map((r) => r.val).filter((r) => r.target.id === t.id).sort((a, b) => b.at - a.at).slice(0, 30) } }, origin);
   }
   if (route === '/mod/log') return send(res, 200, { log: db.kvAll('modlog').map((r) => r.val).sort((a, b) => b.at - a.at).slice(0, 300) }, origin);
+  if (route === '/mod/stats' && rank(u) >= 2) {
+    const nests = db.kvAll('nests').map((r) => r.val), reps = db.kvAll('reports').map((r) => r.val);
+    let players = 0, clutchN = 0; for (const c of clutches.values()) if (c.players.size) { clutchN++; players += c.players.size; }
+    return send(res, 200, { version: VERSION, db: db.kind, users: db.userCount(), online: players, clutches: clutchN, onlineByNest: onlineCounts(), nests: nests.length, hiddenNests: nests.filter((n) => n.hidden).length, openReports: reps.filter((r) => r.status === 'open').length, uptime: Math.round(process.uptime()), memoryMB: Math.round(process.memoryUsage().rss / 1048576) }, origin);
+  }
+  if (route === '/mod/users' && rank(u) >= 2) {
+    const q2 = String(query.get('q') || '').trim(), page = Math.max(0, Math.floor(+query.get('page') || 0));
+    const l = q2 ? db.searchUsers(q2) : db.listUsers(50, page * 50);
+    return send(res, 200, { users: l.map((t) => ({ name: t.name, role: role(t), created: t.created, crumbs: t.crumbs, ban: banState(t), muted: (x(t).mutedUntil || 0) > now(), online: presence(t.id), exec: canExec(t), safeChat: !!x(t).safeChat })), page }, origin);
+  }
+  if (route === '/mod/nests' && rank(u) >= 2) {
+    const l = db.kvAll('nests').map((r) => r.val).sort((a, b) => b.updated - a.updated).slice(0, 300);
+    return send(res, 200, { nests: l.map((n) => Object.assign(nestSummary(n, null), { hidden: !!n.hidden, hiddenReason: n.hiddenReason || '', parts: n.data && n.data.parts ? n.data.parts.length : 0, scripts: n.data && n.data.scripts ? n.data.scripts.length : 0 })) }, origin);
+  }
+  if (route === '/mod/assets' && rank(u) >= 2) return send(res, 200, { assets: db.kvAll('assets').map((r) => r.val).sort((a, b) => b.at - a.at).slice(0, 300).map((a) => Object.assign(assetCard(a), { owner: a.ownerName })) }, origin);
+  if (route === '/mod/exec' && rank(u) >= 2) {
+    const l = []; for (const r of db.kvAll('execaccess')) { const t = db.userById(+r.key); if (t && canExec(t)) l.push({ name: t.name, role: role(t), since: r.val.at, by: r.val.by }); }
+    const runs = db.kvAll('execlog').map((r) => r.val).sort((a, b) => b.at - a.at).slice(0, 100);
+    return send(res, 200, { access: l, runs }, origin);
+  }
   if (route === '/mod/staff') { const l = []; for (const r of db.kvAll('staff')) { const s = db.userById(+r.key); if (s && isStaff(s)) l.push({ name: s.name, role: role(s) }); } return send(res, 200, { staff: l }, origin); }
   return send(res, 404, { error: 'Not found' }, origin);
 }
@@ -470,6 +558,27 @@ function modPost(req, res, route, origin, u, body) {
     if (rank(u) < 2 || ROLE_RANK[to] >= rank(u) || rank(t) >= rank(u)) return send(res, 403, { error: 'You can\'t give that role' }, origin);
     x(t).role = to; db.saveUser(t); if (to === 'user') db.kvDel('staff', t.id); else db.kvSet('staff', t.id, to);
     modlog(u, 'role', t, to); return send(res, 200, { ok: true }, origin);
+  }
+  if (route === '/mod/exec') { // only the owner gives or takes Admin Executor access
+    if (role(u) !== 'owner') return send(res, 403, { error: 'Only the owner can give Admin Executor access' }, origin);
+    const t = db.userByName(String(body.name || '')); if (!t) return send(res, 404, { error: 'No such user' }, origin);
+    if (rank(t) >= 2) return send(res, 400, { error: 'Admins and the owner always have it' }, origin);
+    const on = !!body.on; x(t).exec = on;
+    if (on) db.kvSet('execaccess', t.id, { at: now(), by: u.name }); else db.kvDel('execaccess', t.id);
+    eachPlayer((p) => { if (p.userId === t.id) { p.exec = on; sendTo(p, { t: 'execaccess', on }); } });
+    notice(t, on ? 'badge' : 'warn', on ? 'The owner gave you Admin Executor access. Every run is logged.' : 'Your Admin Executor access was removed.'); db.saveUser(t);
+    modlog(u, on ? 'exec-grant' : 'exec-revoke', t, ''); return send(res, 200, { ok: true }, origin);
+  }
+  if (route === '/mod/nest') { // admins: hide, show or delete any Nest
+    if (rank(u) < 2) return send(res, 403, { error: 'Admins only' }, origin);
+    const n = db.kvGet('nests', String(body.id || '')); if (!n) return send(res, 404, { error: 'No such Nest' }, origin);
+    const a = String(body.action || ''), reason = String(body.reason || '').slice(0, 200);
+    if (a === 'hide') { n.hidden = true; n.hiddenReason = reason; db.kvSet('nests', n.id, n); for (const c of clutches.values()) if (c.nest === 'u-' + n.id) for (const p of c.players.values()) { sendTo(p, { t: 'kicked', text: 'This Nest was taken down by the moderators.' }); setTimeout(() => p.ws.close(4001, 'nest hidden'), 200); } }
+    else if (a === 'show') { n.hidden = false; n.hiddenReason = ''; db.kvSet('nests', n.id, n); }
+    else if (a === 'delete') db.kvDel('nests', n.id);
+    else return send(res, 400, { error: 'Unknown action' }, origin);
+    const owner = db.userById(n.owner); if (owner && a !== 'show') notice(owner, 'warn', 'Your Nest "' + n.title + '" was ' + (a === 'hide' ? 'taken down' : 'deleted') + ' by the moderators' + (reason ? ': ' + reason : '.')); if (owner && a !== 'show') db.saveUser(owner);
+    modlog(u, 'nest-' + a, owner ? { name: owner.name } : null, n.title + ' (' + n.id + ')' + (reason ? ' · ' + reason : '')); return send(res, 200, { ok: true }, origin);
   }
   if (route !== '/mod/action') return send(res, 404, { error: 'Not found' }, origin);
   const t = db.userByName(String(body.name || '')); if (!t) return send(res, 404, { error: 'No such user' }, origin);
@@ -578,7 +687,7 @@ function refreshBlocks(u) { eachPlayer((p) => { if (p.userId === u.id) p.blocks 
 function info(p) { return { id: p.id, name: p.name, avatar: p.avatar, p: p.s.p, crumbs: p.crumbs, role: p.role === 'owner' || p.role === 'admin' || p.role === 'mod' ? p.role : undefined, guest: p.guest || undefined }; }
 const num = (v, lim) => (typeof v === 'number' && isFinite(v) && Math.abs(v) <= lim) ? v : 0;
 
-const wss = new WebSocketServer({ noServer: true, maxPayload: 8192 });
+const wss = new WebSocketServer({ noServer: true, maxPayload: 40000 });
 server.on('upgrade', (req, socket, head) => {
   const url = new URL(req.url, 'http://x');
   if (url.pathname !== '/ws' || !originOk(req.headers.origin)) { socket.write('HTTP/1.1 403 Forbidden\r\n\r\n'); return socket.destroy(); }
@@ -586,6 +695,47 @@ server.on('upgrade', (req, socket, head) => {
   if (limited('ws:' + ip, 20, 60e3)) { socket.write('HTTP/1.1 429 Too Many Requests\r\n\r\n'); return socket.destroy(); }
   wss.handleUpgrade(req, socket, head, (ws) => onConnect(ws, url.searchParams.get('nest'), ip));
 });
+
+/* ---------------- Admin Executor ----------------
+ * People the owner trusts can run Lua in a game for everyone in their Clutch (or only for themselves).
+ * The code still runs in every player's Lua sandbox (no access to accounts, files or the network),
+ * and every run is written to the action log with its full source. */
+function execUser(p) { const u = p.userId ? db.userById(p.userId) : null; p.exec = canExec(u); return p.exec ? u : null; }
+function onExec(p, c, m) {
+  const u = execUser(p);
+  if (!u) return sendTo(p, { t: 'sys', text: 'You don\'t have Admin Executor access.' });
+  const src = String(m.source || '');
+  if (!src.trim() || src.length > 20000) return sendTo(p, { t: 'sys', text: 'Script is empty or too long (20,000 characters max).' });
+  if (limited('exec:' + u.id, 20, 60e3)) return sendTo(p, { t: 'sys', text: 'Slow down: 20 runs per minute max.' });
+  const scope = m.scope === 'me' ? 'me' : 'all', runId = nextId('execrun');
+  const entry = { id: runId, at: now(), by: u.name, nest: c.nest, clutch: c.idx, scope, players: c.players.size, source: src.slice(0, 20000) };
+  db.kvSet('execlog', runId, entry);
+  modlog(u, 'exec', null, c.nest + '#' + c.idx + ' · ' + scope + ' · run ' + runId + ' · ' + src.replace(/\s+/g, ' ').slice(0, 120));
+  const msg = { t: 'exec', run: runId, by: u.name, byId: p.id, scope, source: src };
+  if (scope === 'me') sendTo(p, msg); else broadcast(c, msg);
+}
+function onAdminOp(p, c, m) {
+  const u = execUser(p); if (!u) return;
+  if (limited('adminop:' + u.id, 30, 60e3)) return;
+  const op = String(m.op || '');
+  if (op === 'announce') {
+    const r = F.check(String(m.text || '').slice(0, 200), { max: 200 }); if (r.action === 'blocked' || !r.text.trim()) return sendTo(p, { t: 'sys', text: 'Announcement blocked by the filter.' });
+    modlog(u, 'exec-announce', null, c.nest + ' · ' + r.text);
+    return broadcast(c, { t: 'announce', text: r.text, by: u.name });
+  }
+  const t = [...c.players.values()].find((q) => q.name.toLowerCase() === String(m.name || '').toLowerCase());
+  if (!t || t === p) return sendTo(p, { t: 'sys', text: 'No player called ' + String(m.name || '').slice(0, 20) + ' here.' });
+  const tu = t.userId ? db.userById(t.userId) : null;
+  if (tu && rank(tu) >= Math.max(rank(u), 1)) return sendTo(p, { t: 'sys', text: 'You can\'t use the executor on staff.' });
+  const reason = String(m.reason || 'Removed by an admin').slice(0, 200);
+  if (op === 'kick') {
+    if (tu) { x(tu).history.push({ at: now(), action: 'kick', reason: reason + ' (executor)', by: u.name }); db.saveUser(tu); }
+    modlog(u, 'exec-kick', { name: t.name }, reason);
+    sendTo(t, { t: 'kicked', text: 'You were removed from the game: ' + reason }); setTimeout(() => t.ws.close(4001, 'kicked'), 200);
+  } else if (op === 'mute' && tu) {
+    mute(tu, Math.max(1, Math.min(rank(u) >= 2 ? 1440 : 60, Math.floor(+m.minutes || 10))), reason + ' (executor)', u);
+  }
+}
 
 function nestAllowed(nest) {
   if (OFFICIAL_NESTS.includes(nest)) return { max: CLUTCH_SIZE };
@@ -620,9 +770,9 @@ function onConnect(ws, nest, ip) {
       else { name = /^guest_\d{5,7}$/.test(m.name) ? m.name : 'guest_' + (10000 + Math.floor(Math.random() * 9989999)); owned = FREE; avatar = cleanAvatar(m.avatar, owned); crumbs = null; }
       for (const q of c.players.values()) if (q.name === name) name = name + '_' + id; // no duplicates in a room
       p = { id, ws, c, ip, userId: u ? u.id : null, name, avatar, crumbs, guest: !u, role: e ? e.role : 'user', safeOnly: !u || !!(e && e.safeChat), blocks: new Set(e ? e.blocks : []),
-        s: { p: [0, 2, 0], yaw: 0, walk: 0, air: false, emote: null }, lastChat: 0, dirty: false, stats: null };
+        s: { p: [0, 2, 0], yaw: 0, walk: 0, air: false, emote: null }, lastChat: 0, dirty: false, stats: null, exec: u ? canExec(u) : false };
       c.players.set(id, p);
-      ws.send(JSON.stringify({ t: 'welcome', you: { id, name, safeOnly: p.safeOnly, role: p.role }, clutch: c.idx, players: [...c.players.values()].filter((q) => q !== p && !blocked(p, q)).map(info), edits: c.edits, mutedUntil: e && e.mutedUntil > now() ? e.mutedUntil : 0 }));
+      ws.send(JSON.stringify({ t: 'welcome', you: { id, name, safeOnly: p.safeOnly, role: p.role, exec: p.exec }, clutch: c.idx, players: [...c.players.values()].filter((q) => q !== p && !blocked(p, q)).map(info), edits: c.edits, mutedUntil: e && e.mutedUntil > now() ? e.mutedUntil : 0 }));
       broadcast(c, { t: 'join', p: info(p) }, p, p);
       log('join', nest, c.idx, name, u ? '' : '(guest)');
       return;
@@ -642,6 +792,8 @@ function onConnect(ws, nest, ip) {
         fileReport(p, t, REPORT_CATS.includes(m.category) ? m.category : 'other', m.note, { nest: c.nest, clutch: c.idx, chat: c.chat.slice(-40) });
         return sendTo(p, { t: 'sys', text: 'Thanks! Your report about ' + t.name + ' was sent to the moderators.' });
       }
+      case 'exec': return onExec(p, c, m);
+      case 'adminop': return onAdminOp(p, c, m);
       case 'emote': if (['wave', 'dance', 'cheer'].includes(m.e)) broadcast(c, { t: 'emote', id: p.id, e: m.e }, p, p); break;
       case 'crack': broadcast(c, { t: 'crack', id: p.id }, p, p); break;
       case 'toss': if (Array.isArray(m.aim) && m.aim.length === 3 && !limited('toss:' + p.id, 4, 1000)) broadcast(c, { t: 'toss', id: p.id, aim: m.aim.map((v) => num(v, 5000)) }, p, p); break;

@@ -44,7 +44,7 @@
   function serverUp(v) { if (upState === v) return; upState = v; upListeners.forEach(function (f) { try { f(v); } catch (e) {} }); }
   function adopt(p) { // server profile -> local
     if (!p) return;
-    ['name', 'crumbs', 'owned', 'role', 'badges', 'stats', 'serials', 'streak', 'notices', 'safeChat', 'mutedUntil', 'friendRequests'].forEach(function (k) { if (p[k] !== undefined) profile[k] = p[k]; });
+    ['name', 'crumbs', 'owned', 'role', 'badges', 'stats', 'serials', 'streak', 'notices', 'safeChat', 'mutedUntil', 'friendRequests', 'exec'].forEach(function (k) { if (p[k] !== undefined) profile[k] = p[k]; });
     profile.guest = !!p.guest;
     if (p.avatar) { profile.avatar = p.avatar; profile.avatar.colors = Object.assign({}, DEFAULT_COLORS, p.avatar.colors); }
     save();

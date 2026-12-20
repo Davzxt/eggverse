@@ -8,17 +8,23 @@
   var Lua = {
     // adapter: { boxes(), partById(id), addPart(d), removePart(box), dirty(), toast(t, sub), status(t), announce(t, secs), sfx(n), actorById(id), log(text, err), setSpawn(p), stats(id, s), save(key, v), saved }
     start: function (scripts, parts, actors, adapter) {
-      if (!scripts || !scripts.length || !window.Worker) return false;
+      if (!scripts || !window.Worker) return false;
+      if (worker) return true;
       A = adapter;
       try { worker = new Worker('/js/lua-worker.js'); } catch (e) { A.log('Scripts could not start: ' + e.message, true); return false; }
       worker.onmessage = function (e) { if (e.data && e.data.t === 'out') apply(e.data.ops); };
       worker.onerror = function (e) { A.log('Script engine error: ' + (e.message || 'unknown'), true); };
-      worker.postMessage({ t: 'init', scripts: scripts, saved: A.saved || {}, players: actors.map(pinfo),
-        parts: parts.map(function (b) { return { id: b.pid, name: b.name || 'Part', x: b.x, y: b.y, z: b.z, w: b.w, h: b.h, d: b.d, c: b.hexc || '#a3a2a5', kill: !!b.kill, noCollide: !!b.ghost, invisible: !!b.hidden }; }) });
-      ready = true; queue.forEach(function (m) { worker.postMessage(m); }); queue = [];
+      var init = { t: 'init', scripts: scripts, saved: A.saved || {}, players: actors.map(pinfo),
+        parts: parts.map(function (b) { return { id: b.pid, name: b.name || 'Part', x: b.x, y: b.y, z: b.z, w: b.w, h: b.h, d: b.d, c: b.hexc || '#a3a2a5', kill: !!b.kill, noCollide: !!b.ghost, invisible: !!b.hidden }; }) };
+      modulesFor(scripts.map(function (s) { return s.source; }).join('\n')).then(function (mods) {
+        init.modules = mods; worker.postMessage(init);
+        ready = true; queue.forEach(function (m) { worker.postMessage(m); }); queue = [];
+      });
       return true;
     },
     running: function () { return !!worker; },
+    // Admin Executor: run code in the same sandbox (mine = this player ran it, so the admin commands work)
+    run: function (source, name, by, mine) { source = luau(source); modulesFor(source).then(function (mods) { post({ t: 'run', source: source, name: name || 'Executor', by: by || '', mine: !!mine, modules: mods }); }); },
     tick: function (dt, time, actors) {
       if (!worker) return;
       tickT -= dt;
@@ -42,6 +48,46 @@
     myStats: function () { return stats.me || null; },
     statsOf: function (id) { return stats[String(id)] || null; }
   };
+  // require("ast_...") modules come from the Eggverse asset library; load them (and the modules they require) before running
+  var modCache = {}, MOD_RE = /require\s*\(?\s*["'](ast_[a-f0-9]{10})["']/g;
+  function modulesFor(src) {
+    var want = {}, out = {};
+    function scan(text, depth) {
+      var ids = [], m; MOD_RE.lastIndex = 0;
+      while ((m = MOD_RE.exec(text))) if (!want[m[1]]) { want[m[1]] = 1; ids.push(m[1]); }
+      if (!ids.length || depth > 6 || !A.fetchModule) return Promise.resolve();
+      return Promise.all(ids.map(function (id) {
+        var p = modCache[id] || (modCache[id] = A.fetchModule(id).catch(function (e) { delete modCache[id]; A.log('Could not load module ' + id + ': ' + e.message, true); return null; }));
+        return p.then(function (code) { if (code == null) return; code = luau(code); out[id] = code; return scan(code, depth + 1); });
+      }));
+    }
+    return scan(src, 0).then(function () { return out; });
+  }
+  // Roblox Luau syntax -> Lua 5.3: compound assignments (x += 1), type annotations, `type` lines, `continue`, backtick strings
+  function luau(src) {
+    src = String(src);
+    var strs = [], k = 0;
+    // keep long strings and comments untouched
+    src = src.replace(/--\[(=*)\[[\s\S]*?\]\1\]|\[(=*)\[[\s\S]*?\]\2\]|--[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g, function (m) { strs.push(m); return '\u0001' + (k++) + '\u0002'; });
+    src = src.replace(/`([^`\n]*)`/g, function (m, body) { return '(' + ('"' + body.replace(/"/g, '\\"').replace(/\{([^{}]+)\}/g, '" .. tostring($1) .. "') + '"') + ')'; });
+    src = src.replace(/^([ \t]*)([A-Za-z_][\w.:\[\]\u0001\u0002]*)[ \t]*(\+|-|\*|\/\/|\/|%|\^|\.\.)=[ \t]*([^\n;]+?)[ \t]*(;?)[ \t]*$/gm, function (m, ind, lhs, op, rhs, semi) { return ind + lhs + ' = ' + lhs + ' ' + op + ' (' + rhs + ')' + semi; });
+    src = src.replace(/^[ \t]*(export[ \t]+)?type[ \t]+[A-Za-z_]\w*(<[^>]*>)?[ \t]*=.*$/gm, function (m) { return '-- ' + m.trim(); });
+    src = src.replace(/\blocal[ \t]+([A-Za-z_]\w*)[ \t]*:[ \t]*[A-Za-z_][\w.]*(<[^>\n]*>)?\??/g, 'local $1');
+    src = src.replace(/(function[ \t]*[\w.:]*[ \t]*\()([^)]*)\)([ \t]*:[ \t]*[A-Za-z_][\w.]*(<[^>\n]*>)?\??)?/g, function (m, head, params) { return head + params.replace(/([A-Za-z_]\w*|\.\.\.)[ \t]*:[ \t]*[^,]+/g, '$1') + ')'; });
+    // continue -> goto continue label before the loop's end (simple loops: the label goes before the last `end` of the block on the same indentation)
+    if (/\bcontinue\b/.test(src)) {
+      var lines = src.split('\n'), stack = [];
+      for (var i = 0; i < lines.length; i++) {
+        var ln = lines[i], ind = ln.match(/^[ \t]*/)[0];
+        if (/^\s*(for|while)\b.*\bdo\s*$/.test(ln)) stack.push({ ind: ind, used: false });
+        if (/\bcontinue\b/.test(ln) && stack.length) { stack[stack.length - 1].used = true; lines[i] = ln.replace(/\bcontinue\b/g, 'goto continue'); }
+        if (stack.length && /^\s*end\b/.test(ln) && ind === stack[stack.length - 1].ind) { var top = stack.pop(); if (top.used) lines[i] = ind + '  ::continue::\n' + ln; }
+      }
+      src = lines.join('\n');
+    }
+    return src.replace(/\u0001(\d+)\u0002/g, function (m, n) { return strs[+n]; });
+  }
+  Lua.luau = luau;
   var F = G.EggFilter;
   function clean(t) { if (!F) return String(t); var r = F.check(String(t), { max: 160 }); return r.action === 'blocked' ? '' : r.text; }
   function apply(ops) {
@@ -58,8 +104,9 @@
         case 'move': case 'resize': { var m = A.partById(o.id); if (!m) break; m.x = o.x; m.y = o.y; m.z = o.z; if (o.op === 'resize') { m.w = o.w; m.h = o.h; m.d = o.d; } dyn(m); break; }
         case 'new': A.addPart(o.part); dirty = true; break;
         case 'del': { var dl = A.partById(o.id); if (dl) { A.removePart(dl); dirty = true; } delete watched[o.id]; break; }
-        case 'ui': if (o.kind === 'toast') A.toast(clean(o.text), o.sub ? clean(o.sub) : ''); else if (o.kind === 'status') A.status(clean(o.text)); else A.announce(clean(o.text), o.secs); break;
-        case 'sound': A.sfx(o.name); break;
+        case 'ui': if (o.kind === 'toast') A.toast(clean(o.text), o.sub ? clean(o.sub) : ''); else if (o.kind === 'image') { if (A.showImage && /^ast_[a-f0-9]{10}$/.test(o.id)) A.showImage(o.id, o.secs); } else if (o.kind === 'status') A.status(clean(o.text)); else A.announce(clean(o.text), o.secs); break;
+        case 'sound': if (/^ast_[a-f0-9]{10}$/.test(o.name)) { if (A.playAsset) A.playAsset(o.name, o.volume); } else A.sfx(o.name); break;
+        case 'admin': if (A.adminOp) A.adminOp(o); break;
         case 'spawn': A.setSpawn([o.x, o.y, o.z]); break;
         case 'save': A.save(o.key, o.v); break;
         case 'stats': stats[String(o.id)] = o.stats; A.stats(String(o.id), o.stats); break;

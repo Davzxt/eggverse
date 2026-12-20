@@ -26,6 +26,9 @@
         case 'avatar': h.avatar && h.avatar(m); break;
         case 'kicked': h.kicked && h.kicked(m.text); break;
         case 'ls': h.ls && h.ls(m); break;
+        case 'exec': h.exec && h.exec(m); break;
+        case 'announce': h.announce && h.announce(m); break;
+        case 'execaccess': h.execaccess && h.execaccess(m); break;
       }
     };
     ws.onclose = function () { if (!closed) { closed = true; h.close && h.close(); } };

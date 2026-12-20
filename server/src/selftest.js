@@ -87,6 +87,35 @@ server.on('listening', async () => {
   r = await post('/nests/fav', { id: nid, on: true }, ptok); ok(r.body.nest.fav === true, 'favorite a Nest');
   r = await fetch(base + '/api/nests?sort=favorites', { headers: { Authorization: 'Bearer ' + ptok } }).then((x) => x.json()); ok(r.nests.length === 1, 'favorites list');
   c3.ws.close();
+  // admin panel
+  r = await fetch(base + '/api/mod/stats', { headers: { Authorization: 'Bearer ' + otok } }).then((x) => x.json()); ok(r.users >= 3 && r.version, 'admin dashboard');
+  r = await fetch(base + '/api/mod/stats', { headers: { Authorization: 'Bearer ' + ptok } }); ok(r.status === 403, 'dashboard is staff only');
+  r = await fetch(base + '/api/mod/users', { headers: { Authorization: 'Bearer ' + otok } }).then((x) => x.json()); ok(r.users.some((u) => u.name === 'PalEgg'), 'admin user list');
+  r = await fetch(base + '/api/mod/nests', { headers: { Authorization: 'Bearer ' + otok } }).then((x) => x.json()); ok(r.nests[0].id === nid, 'admin Nest list');
+  // Executor: only admins/owner, or people the owner allows
+  r = await post('/mod/exec', { name: 'PalEgg', on: true }, tok); ok(r.status === 403, 'only the owner gives Executor access');
+  r = await post('/mod/exec', { name: 'PalEgg', on: true }, otok); ok(r.status === 200, 'owner gives Executor access');
+  r = await fetch(base + '/api/me', { headers: { Authorization: 'Bearer ' + ptok } }).then((x) => x.json()); ok(r.profile.exec === true, 'profile shows Executor access');
+  const e1 = await client('egg-town', { token: ptok }), e2 = await client('egg-town', { token: tok });
+  ok(e1.me.exec === true && !e2.me.exec, 'welcome tells who has the Executor');
+  e2.ws.send(JSON.stringify({ t: 'exec', source: 'print(1)' })); await wait(150); ok(e2.msgs.some((m) => m.t === 'sys' && /don't have/.test(m.text)) && !e2.msgs.some((m) => m.t === 'exec'), 'Executor refused without access');
+  e1.ws.send(JSON.stringify({ t: 'exec', source: 'admin.announce("hi")', scope: 'all' })); await wait(150); ok(e2.msgs.some((m) => m.t === 'exec' && m.by === 'PalEgg'), 'Executor run reaches everyone in the server');
+  r = await fetch(base + '/api/mod/exec', { headers: { Authorization: 'Bearer ' + otok } }).then((x) => x.json()); ok(r.runs[0].source === 'admin.announce("hi")' && r.access[0].name === 'PalEgg', 'Executor runs are logged with code');
+  e1.ws.send(JSON.stringify({ t: 'adminop', op: 'announce', text: 'Server event!' })); await wait(150); ok(e2.msgs.some((m) => m.t === 'announce' && m.text === 'Server event!'), 'Executor announce');
+  e1.ws.send(JSON.stringify({ t: 'adminop', op: 'kick', name: 'TestEgg', reason: 'test' })); await wait(400); ok(e2.msgs.some((m) => m.t === 'kicked'), 'Executor kick');
+  // asset library
+  r = await post('/assets/upload', { kind: 'lua', name: 'Utils', source: 'return { hi = function() return "hi" end }' }, ptok); ok(r.status === 200 && /^ast_[a-f0-9]{10}$/.test(r.body.asset.id), 'upload a Lua module');
+  const aid = r.body.asset.id;
+  r = await fetch(base + '/api/asset?id=' + aid).then((x) => x.json()); ok(/hi/.test(r.source), 'read a Lua module');
+  r = await post('/assets/upload', { kind: 'media', name: 'Fake', mime: 'image/png', data: Buffer.from('not a png').toString('base64') }, ptok); ok(r.status === 400, 'fake image refused');
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  r = await post('/assets/upload', { kind: 'media', name: 'Dot', mime: 'image/png', data: png.toString('base64') }, ptok); ok(r.status === 200 && r.body.asset.kind === 'image', 'upload an image');
+  r = await fetch(base + '/api/asset/raw?id=' + r.body.asset.id); ok(r.headers.get('content-type') === 'image/png' && (await r.arrayBuffer()).byteLength === png.length, 'serve an image');
+  r = await post('/assets/upload', { kind: 'lua', name: 'x', source: 'return 1' }, tok); ok(r.status === 403, 'normal users cannot upload assets');
+  r = await post('/mod/exec', { name: 'PalEgg', on: false }, otok); r = await post('/assets/upload', { kind: 'lua', name: 'x', source: 'return 1' }, ptok); ok(r.status === 403, 'access removed');
+  r = await post('/mod/nest', { id: nid, action: 'hide', reason: 'test' }, otok); ok(r.status === 200, 'admin takes a Nest down');
+  r = await fetch(base + '/api/nests').then((x) => x.json()); ok(r.nests.length === 0, 'taken-down Nest is hidden');
+  e1.ws.close(); e2.ws.close();
   ok(b.msgs.some((m) => m.t === 'S' && m.l[0].p[0] === 1), 'positions relayed');
   a.ws.close(); await wait(200); ok(b.msgs.some((m) => m.t === 'leave'), 'leave relayed');
   b.ws.close();

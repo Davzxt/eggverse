@@ -92,6 +92,22 @@ Pronto: quando o túnel mudar, o vigia troca o `server:` em `site/js/config.js` 
 
 Para um endereço que **nunca** muda, é preciso um domínio (uns R$ 15 a 60 por ano) com um túnel nomeado da Cloudflare. Se quiser isso um dia, é só pedir.
 
+## 3c. Endereço fixo do instabox (sem túnel)
+
+O instabox dá um endereço https fixo para a porta 8787 (o do site é `https://8787-agrjgku7yv6a247ixi56qj3tg4.instabox.tech`). Com ele o túnel não é mais preciso. Na VPS:
+
+```bash
+cd ~/eggverse/server && sed -i '/^TUNNEL=/d' .env && pkill -f "cloudflared tunnel"; bash watchdog.sh --status
+```
+
+O vigia continua reiniciando o servidor se ele cair. Teste abrindo `https://8787-agrjgku7yv6a247ixi56qj3tg4.instabox.tech/health` no navegador: tem que aparecer `ok`.
+
+## 3d. Executor e assets
+
+- O **Eggverse Executor** (botão ⚡ dentro de qualquer jogo) aparece para admins, para o dono e para quem o dono liberar em **Admin Panel → Executor**. Cada execução fica registrada com o código.
+- Ele roda Lua para o servidor inteiro (o servidor confere a permissão, registra e manda para todos os jogadores rodarem juntos) e entende o jeito Roblox de escrever (`game`, `workspace`, `Instance.new`, `Vector3`, `Humanoid`, `leaderstats`, `task.wait`, `+=`...).
+- Na aba **Assets** você envia seus módulos `.lua`, sons (mp3, ogg, wav), imagens (png, jpg, gif, webp) e os scripts de um `.rbxm` seu. Cada um ganha um id `ast_...` para usar com `require("ast_...")`, `sound.play("ast_...")` e `ui.image("ast_...")`. Os arquivos ficam em `server/data/assets` (entra no backup da pasta `data`).
+
 ## 4. App no celular (PWA)
 
 Não precisa de loja. No Android, o Chrome oferece **Instalar app** (o site também mostra um botão). No iPhone, Safari → Compartilhar → **Adicionar à Tela de Início**. O app abre em tela cheia, tem barra de abas embaixo e funciona offline nos mundos single-player.

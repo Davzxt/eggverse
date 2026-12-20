@@ -93,6 +93,8 @@ if [ "${TUNNEL:-}" = "quick" ]; then
     curl -fsSL "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-$c" -o "$HOME_DIR/bin/cloudflared" && chmod +x "$HOME_DIR/bin/cloudflared"
   fi
   rm -f "$HERE/data/public-url.txt"
+else
+  pkill -f "cloudflared tunnel" 2>/dev/null || true   # no tunnel wanted (for example the host gives its own https address)
 fi
 
 # 7) watchdog: every minute it restarts the server or the tunnel if one is down,

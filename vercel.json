@@ -48,7 +48,7 @@
         },
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://*.trycloudflare.com wss://*.trycloudflare.com; worker-src 'self' blob:; media-src 'self' data: blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'; upgrade-insecure-requests"
+          "value": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.instabox.tech https://*.trycloudflare.com; font-src 'self' data:; connect-src 'self' https://*.instabox.tech wss://*.instabox.tech https://*.trycloudflare.com wss://*.trycloudflare.com; worker-src 'self' blob:; media-src 'self' data: blob: https://*.instabox.tech https://*.trycloudflare.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'; upgrade-insecure-requests"
         },
         {
           "key": "Strict-Transport-Security",
