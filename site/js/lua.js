@@ -13,7 +13,7 @@
       A = adapter;
       try { worker = new Worker('/js/lua-worker.js'); } catch (e) { A.log('Scripts could not start: ' + e.message, true); return false; }
       worker.onmessage = function (e) { if (e.data && e.data.t === 'out') apply(e.data.ops); };
-      worker.onerror = function (e) { A.log('Script engine error: ' + (e.message || 'unknown'), true); };
+      worker.onerror = function (e) { A.log('Script engine error: ' + (e.message || 'the script engine did not load') + (e.filename ? ' (' + String(e.filename).split('/').pop() + ':' + e.lineno + ')' : '') + '. Reload the page; if it stays, clear this site\'s data.', true); };
       // Roblox-style code (Luau) becomes plain Lua here, on this device
       scripts = scripts.map(function (s) { var q = { name: s.name, source: luau(s.source) }; if (s.cls) q.cls = s.cls; if (s.node != null) q.node = s.node; return q; });
       var init = { t: 'init', scripts: scripts, saved: A.saved || {}, players: actors.map(pinfo), teams: A.teams || [], tree: A.tree || null, anims: A.anims || [], sounds: A.sounds || {},

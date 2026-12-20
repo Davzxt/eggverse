@@ -23,7 +23,7 @@ const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 const DB = require('./db');
 
-const VERSION = '0.6.0';
+const VERSION = '0.6.1';
 const PORT = +process.env.PORT || 8080;
 const HOST = process.env.HOST || '0.0.0.0';
 const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, '..', 'data'));
@@ -407,6 +407,8 @@ function listNests(q, viewer) {
   return l.slice(0, 60).map((n) => nestSummary(n, viewer));
 }
 // String literals in Lua source (to run them through the chat filter)
+// content ids in imported scripts (rbxassetid://123, roblox.com/asset/?id=123) are engine references, not links shown in chat
+const CONTENT_ID = /^\s*(?:rbxassetid:\/\/\d+|rbxasset:\/\/[\w./-]+|https?:\/\/(?:www\.)?roblox\.com\/(?:asset\/?\?id=\d+|Thumbs\/[\w.]+\.ashx\?[\w=&%.-]*))\s*$/i;
 const LUA_STR = /"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\[(=*)\[[\s\S]*?\]\1\]/g;
 const GAME_TOOLS = ['build', 'paint', 'delete', 'sword', 'blaster'], BUILD_TOOLS = ['build', 'paint', 'delete'], COMBAT_TOOLS = ['sword', 'blaster'];
 function validateNest(d) {
@@ -441,7 +443,7 @@ function validateNest(d) {
     const src = String(s && s.source || ''); total += src.length;
     if (src.length > 60000 || total > 800000) return 'Scripts are too long (60,000 characters each, 800,000 total)';
     const strs = src.match(LUA_STR) || [];
-    for (const lit of strs) { const r = F.check(lit.replace(/^\[=*\[|\]=*\]$|^["']|["']$/g, ''), { max: 2000 }); if (r.action === 'blocked') return 'A text in script "' + String(s.name || '').slice(0, 30) + '" breaks the Community Rules'; }
+    for (const lit of strs) { const body = lit.replace(/^\[=*\[|\]=*\]$|^["']|["']$/g, ''); if (CONTENT_ID.test(body)) continue; const r = F.check(body, { max: 2000 }); if (r.action === 'blocked') return 'A text in script "' + String(s.name || '').slice(0, 30) + '" breaks the Community Rules'; }
     const sc = { name: String(s.name || 'Script').slice(0, 40), source: src };
     if (['Script', 'LocalScript', 'ModuleScript'].includes(s.cls)) sc.cls = s.cls;
     if (Number.isInteger(s.node) && s.node >= 0 && s.node < 15000) sc.node = s.node;
