@@ -4,6 +4,16 @@
   var deferred = null;
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     addEventListener('load', function () { navigator.serviceWorker.register('/sw.js').catch(function () {}); });
+    // a new version was published: offer a reload so the page doesn't keep running old code
+    var hadCtl = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', function () {
+      if (!hadCtl || document.getElementById('upd')) return;
+      var d = document.createElement('div'); d.id = 'upd'; d.setAttribute('role', 'status');
+      d.style.cssText = 'position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:9999;background:#1d1d22;color:#fff;border:2px solid #000;padding:8px 12px;font:600 14px sans-serif;display:flex;gap:10px;align-items:center';
+      d.innerHTML = '<span>Eggverse was updated.</span><button style="font:inherit;padding:3px 10px;cursor:pointer">Reload</button>';
+      d.querySelector('button').onclick = function () { location.reload(); };
+      document.body.appendChild(d);
+    });
   }
   var standalone = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true || /[?&]app=1\b/.test(location.search);
   var inGame = /play\.html/.test(location.pathname);

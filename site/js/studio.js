@@ -320,10 +320,11 @@
     var blob = new Blob([JSON.stringify({ format: 'eggverse-nest', version: 1, title: proj.title, desc: proj.desc, tag: proj.tag, color: proj.color, data: proj.data })], { type: 'application/json' });
     var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = (proj.title || 'nest').replace(/[^\w-]+/g, '_') + '.nest'; a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
   };
+  var CONTENT_ID = /^\s*(?:rbxassetid:\/\/\d+|rbxasset:\/\/[\w./-]+|https?:\/\/(?:www\.)?roblox\.com\/(?:asset\/?\?id=\d+|Thumbs\/[\w.]+\.ashx\?[\w=&%.-]*))\s*$/i; // engine content ids in imported scripts
   function check() { // problems that stop a Nest from working
     var w = [];
     if (!parts.some(function (p) { return p.spawn; })) w.push('No spawn point: players will start at (0, 2, 0). Tick "Spawn point" on a part.');
-    proj.data.scripts.forEach(function (s) { var lits = s.source.match(/"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g) || []; lits.forEach(function (l) { if (F.check(l.slice(1, -1)).action === 'blocked') w.push('Script "' + s.name + '" has text that breaks the rules: ' + l.slice(0, 40)); }); });
+    proj.data.scripts.forEach(function (s) { var lits = s.source.match(/"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g) || []; lits.forEach(function (l) { if (CONTENT_ID.test(l.slice(1, -1))) return; if (F.check(l.slice(1, -1)).action === 'blocked') w.push('Script "' + s.name + '" has text that breaks the rules: ' + l.slice(0, 40)); }); });
     return w;
   }
   $('bPlay').onclick = function () { commitScript(); if (!save(true)) return; check().forEach(function (m) { out(m, true); }); var win = window.open('/play.html?nest=local:' + proj.id, '_blank'); if (!win) location.href = '/play.html?nest=local:' + proj.id; };

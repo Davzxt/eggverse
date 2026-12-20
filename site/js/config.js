@@ -6,5 +6,5 @@ window.EGG_CONFIG = {
   server: 'https://8787-agrjgku7yv6a247ixi56qj3tg4.instabox.tech',
 
 
-  version: '0.6.0'
+  version: '0.6.1'
 };
