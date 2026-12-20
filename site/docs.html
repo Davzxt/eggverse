@@ -40,8 +40,22 @@
 <li><b>Trusses and ladders</b> can be climbed: walk into them. Eggos step up low blocks and stairs on their own.</li>
 <li>Glass is see-through, and studs only appear on parts with studded tops.</li>
 <li><b>Scripts run as they are.</b> The whole object tree comes along, so <code>script.Parent</code>, <code>WaitForChild</code>, <code>ModuleScript</code>s and <code>require(module)</code> work. A <code>Script</code> runs in Workspace and ServerScriptService. A <code>LocalScript</code> runs in the Backpack, PlayerGui, PlayerScripts, the character and ReplicatedFirst. Errors show in <b>Menu &gt; Output</b> (F9).</li>
+<li><b>Terrain</b> comes along when you run the exporter first (see <a href="#terrain">Terrain</a>).</li>
+<li><b>Screen GUIs</b> in StarterGui come along and show on each player's screen (see <a href="#gui">Screen GUIs</a>).</li>
 <li><b>Animations</b> saved in the file (KeyframeSequences) play on the Eggo with <code>Humanoid:LoadAnimation</code>.</li>
 <li>Sounds, images and meshes are not copied or downloaded from Roblox. Upload your own audio in the Executor's Assets tab, then link it to each Sound in Studio <b>Settings &gt; Sounds of the imported game</b>.</li></ul></div></div>
+<h2 class="ph" id="terrain">Terrain</h2><div class="box"><div class="in">
+<p>Eggverse terrain is made of blocks of 4 studs (or 1, 2 or 8), in 22 materials: grass, ground, sand, rock, water, snow, mud, ice, slate, concrete, brick, asphalt, basalt, lava, sandstone, salt, limestone, pavement, leafy grass, cobblestone, wood planks and glacier. Water can be swum in (Space goes up). Lava cracks Eggos.</p>
+<p><b>Make it in Studio:</b> pick the <b>⛰ Terrain</b> tool. Add, Remove or Paint with a brush, choose the material and size, or press <b>Generate</b> for hills or a flat ground.</p>
+<p><b>Bring it from Roblox Studio:</b> Roblox saves terrain in a format that isn't public, so the file can't be read directly. Instead:</p>
+<ol><li>Open your place in Roblox Studio and paste the <a href="/tools/eggverse-terrain-export.lua" download>Eggverse terrain exporter</a> in the Command Bar, then press Enter.</li>
+<li>It reads the terrain around the center (1024 × 384 × 1024 studs). For another area, add a Part named <code>EggverseTerrainBounds</code> that covers it before you run it.</li>
+<li>It makes a folder <code>EggverseTerrain</code> in Workspace. Save the place and import the file into Eggverse Studio as usual.</li></ol></div></div>
+<h2 class="ph" id="gui">Screen GUIs</h2><div class="box"><div class="in">
+<p>Put a <code>ScreenGui</code> in <code>StarterGui</code> and it shows on every player's screen, controlled by <code>LocalScript</code>s, like in Roblox. Supported: <code>ScreenGui</code>, <code>Frame</code>, <code>ScrollingFrame</code>, <code>TextLabel</code>, <code>TextButton</code>, <code>TextBox</code>, <code>ImageLabel</code>, <code>ImageButton</code>, <code>UICorner</code>, <code>UIStroke</code>, <code>UIListLayout</code> and <code>UIPadding</code>.</p>
+<p>Properties: <code>Size</code>, <code>Position</code> (<code>UDim2.new</code>), <code>AnchorPoint</code>, <code>Visible</code>, <code>ZIndex</code>, <code>BackgroundColor3</code>, <code>BackgroundTransparency</code>, <code>BorderSizePixel</code>, <code>Rotation</code>, <code>Text</code>, <code>TextColor3</code>, <code>TextSize</code>, <code>TextScaled</code>, <code>TextWrapped</code>, alignment, <code>PlaceholderText</code>, <code>Image</code>.</p>
+<p>Events: <code>MouseButton1Click</code>, <code>MouseButton2Click</code>, <code>Activated</code>, <code>MouseEnter</code>, <code>MouseLeave</code>, <code>Focused</code>, <code>FocusLost(enterPressed)</code> and <code>GetPropertyChangedSignal("Text")</code>. <code>TweenPosition</code> and <code>TweenSize</code> work too.</p>
+<p>Images only show Eggverse asset ids (<code>ast_...</code>) that you uploaded yourself.</p></div></div>
 <h2 class="ph" id="services">Roblox-style services</h2><div class="box"><div class="in">
 <p>Eggverse scripts understand these names:</p>
 <p><code>Players</code>, <code>Workspace</code> (with <code>workspace:Raycast</code>), <code>ReplicatedStorage</code>, <code>ServerStorage</code>, <code>ServerScriptService</code>, <code>StarterPack</code>, <code>StarterGui</code>, <code>RunService</code>, <code>Debris</code>,

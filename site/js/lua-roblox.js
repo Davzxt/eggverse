@@ -218,6 +218,7 @@ local function newInst(cls, name, props)
 end
 local function changed(t, k, v)
   local d = D(t)
+  if X.onChange then X.onChange(t, k) end
   if d.pc and d.pc[k] then d.pc[k]:fire() end
   if d.sig and d.sig.Changed then if isA(d.cls, "ValueBase") then if k == "Value" then d.sig.Changed:fire(v) end else d.sig.Changed:fire(k) end end
 end
@@ -1083,6 +1084,11 @@ rbxHooks.init = function(m)
       if a.dist then d.props.MaxActivationDistance = a.dist end
       if a.act then d.props.ActionText = a.act end if a.obj then d.props.ObjectText = a.obj end if a.hold then d.props.HoldDuration = a.hold end
       if a.rc then d.rc = a.rc end
+      if a.gui then for k, v in pairs(a.gui) do
+        if type(v) == "table" and #v == 4 then v = R.UDim2.new(v[1], v[2], v[3], v[4])
+        elseif type(v) == "table" and #v == 2 then v = (k == "AnchorPoint") and V2n(v[1], v[2]) or R.UDim.new(v[1], v[2])
+        elseif type(v) == "string" and v:match("^#%x%x%x%x%x%x$") and (k:match("Color3$") or k == "Color") then v = hexC(v) end
+        d.props[k] = v end end
       d.autoplay = a.play
       local s = srcByNode[i - 1] if s then srcOf[t] = s.source end
       local parent = nodes[n.p] or ws
@@ -1109,8 +1115,104 @@ rbxHooks.init = function(m)
   startReady(gameI)
   for _, x in ipairs(descendants(gameI)) do if D(x).cls == "Sound" and D(x).autoplay and (inPlay(x) or D(x).parent == svc.SoundService) then x:Play() end end
 end
+---------------------------------------------------------------- screen GUIs (ScreenGui, Frame, TextLabel, TextButton, TextBox, ImageLabel...), drawn by the page over the game
+local guiEvent
+do
+  local GC = { ScreenGui = "LayerCollector", Frame = "GuiObject", ScrollingFrame = "GuiObject", TextLabel = "GuiLabel", TextButton = "GuiButton", TextBox = "GuiObject",
+    ImageLabel = "GuiLabel", ImageButton = "GuiButton", GuiButton = "GuiObject", GuiLabel = "GuiObject", GuiObject = "GuiBase2d", LayerCollector = "GuiBase2d", GuiBase2d = "Instance",
+    UICorner = "UIComponent", UIStroke = "UIComponent", UIListLayout = "UIComponent", UIGridLayout = "UIComponent", UIPadding = "UIComponent", UIScale = "UIComponent", UIAspectRatioConstraint = "UIComponent", UIGradient = "UIComponent", UIComponent = "Instance" }
+  for k, v in pairs(GC) do BASE[k] = v end
+  local UD = function(a, b, c, d) return R.UDim2.new(a, b, c, d) end
+  local DEF = { Size = function(c) return c == "ScreenGui" and nil or UD(0, 100, 0, 100) end, Position = function() return UD(0, 0, 0, 0) end, AnchorPoint = function() return V2n(0, 0) end,
+    BackgroundColor3 = function() return C(163 / 255, 162 / 255, 165 / 255) end, BackgroundTransparency = function() return 0 end, Visible = function() return true end, Enabled = function() return true end,
+    ZIndex = function() return 1 end, TextColor3 = function() return C(27 / 255, 42 / 255, 53 / 255) end, TextSize = function() return 14 end, TextScaled = function() return false end, TextTransparency = function() return 0 end,
+    TextWrapped = function() return false end, BorderSizePixel = function() return 1 end, BorderColor3 = function() return C(27 / 255, 42 / 255, 53 / 255) end, Rotation = function() return 0 end,
+    Image = function() return "" end, ImageTransparency = function() return 0 end, ImageColor3 = function() return C(1, 1, 1) end, ClipsDescendants = function() return false end, AutoButtonColor = function() return true end,
+    Text = function(c) return c == "TextLabel" and "Label" or c == "TextButton" and "Button" or "" end, PlaceholderText = function() return "" end, ClearTextOnFocus = function() return true end,
+    TextXAlignment = function() return "Center" end, TextYAlignment = function() return "Center" end, Font = function() return "SourceSans" end, ResetOnSpawn = function() return true end, DisplayOrder = function() return 0 end,
+    CornerRadius = function() return R.UDim.new(0, 8) end, Padding = function() return R.UDim.new(0, 0) end, FillDirection = function() return "Vertical" end, Thickness = function() return 1 end, Color = function() return C(0, 0, 0) end,
+    PaddingLeft = function() return R.UDim.new(0, 0) end, PaddingRight = function() return R.UDim.new(0, 0) end, PaddingTop = function() return R.UDim.new(0, 0) end, PaddingBottom = function() return R.UDim.new(0, 0) end,
+    CanvasSize = function() return UD(0, 0, 2, 0) end, ScrollBarThickness = function() return 12 end, Modal = function() return false end, Active = function() return true end, Selectable = function() return true end }
+  local EV = { MouseButton1Click = 1, MouseButton1Down = 1, MouseButton1Up = 1, MouseButton2Click = 1, Activated = 1, MouseEnter = 1, MouseLeave = 1, FocusLost = 1, Focused = 1, InputBegan = 1, InputEnded = 1 }
+  local screen = V2n(1280, 720)
+  local function absOf(t) -- size and position in pixels (screen size from the page)
+    local d = D(t) if d.cls == "ScreenGui" or d.cls == "PlayerGui" or not isA(d.cls, "GuiObject") then return V2n(0, 0), screen end
+    local pp, ps = absOf(d.parent)
+    local s, p = t.Size, t.Position
+    local sz = V2n(s.X.Scale * ps.X + s.X.Offset, s.Y.Scale * ps.Y + s.Y.Offset)
+    local an = t.AnchorPoint
+    return V2n(pp.X + p.X.Scale * ps.X + p.X.Offset - an.X * sz.X, pp.Y + p.Y.Scale * ps.Y + p.Y.Offset - an.Y * sz.Y), sz
+  end
+  GET.GuiBase2d = function(t, d, k)
+    if EV[k] then return rsig(sig(t, k)), true end
+    if k == "AbsoluteSize" then local _, s = absOf(t) return s, true elseif k == "AbsolutePosition" then local p = absOf(t) return p, true end
+    if k == "TweenPosition" or k == "TweenSize" or k == "TweenSizeAndPosition" then
+      return function(self, a, b, ...) local args = { ... }
+        if k == "TweenSizeAndPosition" then self.Size = a self.Position = b else self[k == "TweenPosition" and "Position" or "Size"] = a end
+        local cb = args[#args] if type(cb) == "function" then spawnTask(cb, "Completed") end return true end, true end
+    if k == "CaptureFocus" or k == "ReleaseFocus" then return function() end, true elseif k == "IsFocused" then return function() return false end, true end
+    if d.props[k] == nil and DEF[k] then return DEF[k](d.cls), true end
+    return nil, false
+  end
+  GET.UIComponent = function(t, d, k) if d.props[k] == nil and DEF[k] then return DEF[k](d.cls), true end return nil, false end
+  local queued = false
+  local function pg() return me and M.FindFirstChild(plrInst(me), "PlayerGui") end
+  local function hx(c) if getmetatable(c) == C3 then return cHex(c) end return nil end
+  local function ud(u) if type(u) ~= "table" or not u.X then return nil end return { u.X.Scale or 0, u.X.Offset or 0, u.Y.Scale or 0, u.Y.Offset or 0 } end
+  local function u1(u) if type(u) ~= "table" then return nil end return { u.Scale or 0, u.Offset or 0 } end
+  local function img(s) s = tostring(s or "") return s:match("ast_%x%x%x%x%x%x%x%x%x%x") end
+  local function snap(t, pid)
+    local d, c = D(t), D(t).cls
+    local n = { id = d.uid, p = pid, c = c, n = d.name:sub(1, 40) }
+    if c == "ScreenGui" then n.vis = t.Enabled ~= false n.z = tonumber(t.DisplayOrder) or 0
+    elseif isA(c, "GuiObject") then
+      n.pos = ud(t.Position) n.size = ud(t.Size) local a = t.AnchorPoint n.an = { a.X, a.Y }
+      n.bg = hx(t.BackgroundColor3) n.bgt = tonumber(t.BackgroundTransparency) or 0 n.vis = t.Visible ~= false n.z = tonumber(t.ZIndex) or 1
+      n.bs = tonumber(t.BorderSizePixel) or 0 n.bc = hx(t.BorderColor3) n.rot = tonumber(t.Rotation) or 0 n.clip = t.ClipsDescendants == true
+      if c == "TextLabel" or c == "TextButton" or c == "TextBox" then
+        n.text = tostring(t.Text or ""):sub(1, 2000) n.tc = hx(t.TextColor3) n.ts = tonumber(t.TextSize) or 14 n.tsc = t.TextScaled == true n.tt = tonumber(t.TextTransparency) or 0
+        n.wrap = t.TextWrapped == true n.xa = tostring(t.TextXAlignment):match("[%a]+$") n.ya = tostring(t.TextYAlignment):match("[%a]+$")
+        if c == "TextBox" then n.ph = tostring(t.PlaceholderText or ""):sub(1, 200) n.clr = t.ClearTextOnFocus ~= false end
+      end
+      if c == "ImageLabel" or c == "ImageButton" then n.img = img(t.Image) n.it = tonumber(t.ImageTransparency) or 0 end
+      if c == "ScrollingFrame" then n.scroll = true end
+    else
+      if c == "UICorner" then n.r = u1(t.CornerRadius)
+      elseif c == "UIStroke" then n.th = tonumber(t.Thickness) or 1 n.sc = hx(t.Color)
+      elseif c == "UIListLayout" then n.dir = tostring(t.FillDirection):match("[%a]+$") n.pad = u1(t.Padding)
+      elseif c == "UIPadding" then n.pl = u1(t.PaddingLeft) n.pr = u1(t.PaddingRight) n.pt = u1(t.PaddingTop) n.pb = u1(t.PaddingBottom)
+      else return nil end
+    end
+    return n
+  end
+  local function send()
+    if queued then return end queued = true
+    spawnTask(function()
+      queued = false local root = pg() if not root then return end
+      local list = {}
+      local function walk(t, pid) for _, k in ipairs(D(t).kids) do local kc = D(k).cls if GC[kc] and #list < 1500 then local n = snap(k, pid) if n then list[#list + 1] = n if isA(kc, "GuiBase2d") then walk(k, n.id) end end end end end
+      walk(root, 0)
+      out({ op = "gui", nodes = list })
+    end)
+  end
+  local function touches(t) local p = pg() return p ~= nil and isInst(t) and (t == p or M.IsDescendantOf(t, p)) end
+  hooks.reparent[#hooks.reparent + 1] = function(t, old, new) if GC[D(t).cls] and (touches(old) or touches(new) or touches(t)) then send() end end
+  X.onChange = function(t, k) local c = D(t).cls if GC[c] and touches(t) then send() end end
+  guiEvent = function(m)
+    if m.ev == "screen" then screen = V2n(tonumber(m.w) or 1280, tonumber(m.h) or 720) return end
+    local t = byUid[tonumber(m.id) or -1] if not t or not touches(t) then return end
+    local ev = m.ev
+    if ev == "click" then fire(t, "MouseButton1Down") fire(t, "MouseButton1Up") fire(t, "MouseButton1Click") fire(t, "Activated")
+    elseif ev == "rclick" then fire(t, "MouseButton2Click")
+    elseif ev == "enter" then fire(t, "MouseEnter") elseif ev == "leave" then fire(t, "MouseLeave")
+    elseif ev == "focus" then fire(t, "Focused")
+    elseif ev == "text" then D(t).props.Text = tostring(m.text or ""):sub(1, 2000) changed(t, "Text", D(t).props.Text)
+    elseif ev == "blur" then D(t).props.Text = tostring(m.text or ""):sub(1, 2000) changed(t, "Text", D(t).props.Text) fire(t, "FocusLost", m.enter == true) end
+  end
+end
 rbxHooks.event = function(m)
   local t = m.t
+  if t == "gui" then guiEvent(m) return end
   if t == "equip" then
     if not me then return end
     local mc = charOf(me) local tool = byUid[m.id]
