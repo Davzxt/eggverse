@@ -20,10 +20,11 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const zlib = require('zlib');
 const { WebSocketServer } = require('ws');
 const DB = require('./db');
 
-const VERSION = '0.6.1';
+const VERSION = '0.6.2';
 const PORT = +process.env.PORT || 8080;
 const HOST = process.env.HOST || '0.0.0.0';
 const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, '..', 'data'));
@@ -141,18 +142,28 @@ function ipOf(req) { return (req.headers['cf-connecting-ip'] || (req.headers['x-
 const SEC_HEADERS = { 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'", 'Cross-Origin-Resource-Policy': 'cross-origin' };
 function send(res, code, obj, origin) {
   const body = JSON.stringify(obj);
-  res.writeHead(code, Object.assign({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }, SEC_HEADERS, corsHeaders(origin)));
+  const h = Object.assign({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }, SEC_HEADERS, corsHeaders(origin));
+  // big answers (a published game) go gzipped when the browser accepts it
+  if (body.length > 65536 && /\bgzip\b/.test((res.req && res.req.headers['accept-encoding']) || '')) { h['Content-Encoding'] = 'gzip'; h.Vary = h.Vary ? h.Vary + ', Accept-Encoding' : 'Accept-Encoding'; res.writeHead(code, h); return res.end(zlib.gzipSync(body)); }
+  res.writeHead(code, h);
   res.end(body);
 }
 function corsHeaders(origin) {
   if (!origin || !originOk(origin)) return {};
   return { 'Access-Control-Allow-Origin': ORIGINS.includes('*') ? '*' : origin, 'Access-Control-Allow-Headers': 'Content-Type, Authorization', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Max-Age': '600', Vary: 'Origin' };
 }
-function readBody(req, max) {
+function readBody(req, max, gz) {
   return new Promise((resolve, reject) => {
     let size = 0; const chunks = [];
     req.on('data', (c) => { size += c.length; if (size > (max || 16384)) { reject(new Error('Too large')); req.destroy(); } else chunks.push(c); });
-    req.on('end', () => { try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}); } catch (e) { reject(new Error('Bad JSON')); } });
+    req.on('end', () => {
+      try {
+        let buf = Buffer.concat(chunks);
+        // gzipped by the browser (?z=1): unpacked with the same size limit
+        if (gz && buf.length) { try { buf = zlib.gunzipSync(buf, { maxOutputLength: max }); } catch (e) { return reject(new Error(/maxOutputLength|buffer/i.test(e.message) ? 'Too large' : 'Bad data')); } }
+        resolve(buf.length ? JSON.parse(buf.toString('utf8')) : {});
+      } catch (e) { reject(new Error('Bad JSON')); }
+    });
     req.on('error', reject);
   });
 }
@@ -244,7 +255,7 @@ async function api(req, res, route, origin, query) {
   }
   if (G && route.startsWith('/mod/')) return modGet(req, res, route, origin, query, u0);
   if (req.method !== 'POST') return send(res, 404, { error: 'Not found' }, origin);
-  let body; try { body = await readBody(req, route === '/nests/publish' ? 3000000 : route === '/assets/upload' ? 4400000 : 16384); } catch (e) { return send(res, 400, { error: e.message }, origin); }
+  let body; try { body = await readBody(req, route === '/nests/publish' ? 60e6 : route === '/assets/upload' ? 4400000 : 16384, route === '/nests/publish' && query.get('z') === '1'); } catch (e) { return send(res, 400, { error: e.message }, origin); }
 
   if (route === '/register') {
     if (limited('regtry:' + ip, 30, 3600e3)) return send(res, 429, { error: 'Too many tries. Try later.' }, origin);
@@ -413,11 +424,11 @@ const LUA_STR = /"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\[(=*)\[[\s\S]*?\]\1\]/
 const GAME_TOOLS = ['build', 'paint', 'delete', 'sword', 'blaster'], BUILD_TOOLS = ['build', 'paint', 'delete'], COMBAT_TOOLS = ['sword', 'blaster'];
 function validateNest(d) {
   if (!d || typeof d !== 'object') return 'Missing Nest data';
-  if (!Array.isArray(d.parts) || d.parts.length > 6000) return 'A Nest can have up to 6000 parts';
+  if (!Array.isArray(d.parts) || d.parts.length > 50000) return 'A Nest can have up to 50,000 parts';
   const n = (v, lim) => typeof v === 'number' && isFinite(v) && Math.abs(v) <= lim;
   const parts = [];
   for (const p of d.parts) {
-    if (!p || !n(p.x, 4000) || !n(p.y, 4000) || !n(p.z, 4000) || !n(p.w, 1024) || !n(p.h, 1024) || !n(p.d, 1024) || p.w <= 0 || p.h <= 0 || p.d <= 0 || !HEX.test(p.c)) return 'A part has a bad size, position or color';
+    if (!p || !n(p.x, 20000) || !n(p.y, 20000) || !n(p.z, 20000) || !n(p.w, 1024) || !n(p.h, 1024) || !n(p.d, 1024) || p.w <= 0 || p.h <= 0 || p.d <= 0 || !HEX.test(p.c)) return 'A part has a bad size, position or color';
     const name = String(p.name || 'Part').slice(0, 40);
     if (F.check(name).action === 'blocked') return 'A part name breaks the Community Rules: ' + name;
     const q = { name, x: p.x, y: p.y, z: p.z, w: p.w, h: p.h, d: p.d, c: p.c };
@@ -446,13 +457,13 @@ function validateNest(d) {
     for (const lit of strs) { const body = lit.replace(/^\[=*\[|\]=*\]$|^["']|["']$/g, ''); if (CONTENT_ID.test(body)) continue; const r = F.check(body, { max: 2000 }); if (r.action === 'blocked') return 'A text in script "' + String(s.name || '').slice(0, 30) + '" breaks the Community Rules'; }
     const sc = { name: String(s.name || 'Script').slice(0, 40), source: src };
     if (['Script', 'LocalScript', 'ModuleScript'].includes(s.cls)) sc.cls = s.cls;
-    if (Number.isInteger(s.node) && s.node >= 0 && s.node < 15000) sc.node = s.node;
+    if (Number.isInteger(s.node) && s.node >= 0 && s.node < 100000) sc.node = s.node;
     scripts.push(sc);
   }
   // the object tree of an imported game (models, folders, values, tools, scripts...): see site/js/rbx-import.js
   const tree = [];
   if (d.tree !== undefined) {
-    if (!Array.isArray(d.tree) || d.tree.length > 15000) return 'A Nest can have up to 15,000 objects';
+    if (!Array.isArray(d.tree) || d.tree.length > 100000) return 'A Nest can have up to 100,000 objects';
     for (let i = 0; i < d.tree.length; i++) {
       const t = d.tree[i];
       if (!t || typeof t.c !== 'string' || !/^[A-Za-z]{1,40}$/.test(t.c) || !Number.isInteger(t.p) || t.p < -1 || t.p >= i) return 'The object tree is broken';
@@ -461,13 +472,13 @@ function validateNest(d) {
       const q = { c: t.c, n: nm, p: t.p };
       if (Number.isInteger(t.k) && t.k >= 0) q.k = t.k;
       if (Number.isInteger(t.s) && t.s >= 0 && t.s < 200) q.s = t.s;
-      if (t.g && typeof t.g === 'object') { const g = t.g; if (!n(g.x, 4000) || !n(g.y, 4000) || !n(g.z, 4000) || !n(g.w, 1024) || !n(g.h, 1024) || !n(g.d, 1024) || !HEX.test(g.c)) return 'An object has a bad size or color'; const gg = { x: g.x, y: g.y, z: g.z, w: g.w, h: g.h, d: g.d, c: g.c }; for (const k of ['invisible', 'noCollide', 'smooth', 'neon', 'climb', 'loose']) if (g[k]) gg[k] = 1; if (['wedge', 'cwedge', 'ball', 'cyl'].includes(g.shape)) gg.shape = g.shape; if (n(g.alpha, 1)) gg.alpha = g.alpha; if (Array.isArray(g.r) && g.r.length === 9 && g.r.every((v) => n(v, 1.001))) gg.r = g.r; if (Array.isArray(g.s) && g.s.length === 3 && g.s.every((v) => n(v, 2048))) gg.s = g.s; q.g = gg; }
+      if (t.g && typeof t.g === 'object') { const g = t.g; if (!n(g.x, 20000) || !n(g.y, 20000) || !n(g.z, 20000) || !n(g.w, 1024) || !n(g.h, 1024) || !n(g.d, 1024) || !HEX.test(g.c)) return 'An object has a bad size or color'; const gg = { x: g.x, y: g.y, z: g.z, w: g.w, h: g.h, d: g.d, c: g.c }; for (const k of ['invisible', 'noCollide', 'smooth', 'neon', 'climb', 'loose']) if (g[k]) gg[k] = 1; if (['wedge', 'cwedge', 'ball', 'cyl'].includes(g.shape)) gg.shape = g.shape; if (n(g.alpha, 1)) gg.alpha = g.alpha; if (Array.isArray(g.r) && g.r.length === 9 && g.r.every((v) => n(v, 1.001))) gg.r = g.r; if (Array.isArray(g.s) && g.s.length === 3 && g.s.every((v) => n(v, 2048))) gg.s = g.s; q.g = gg; }
       if (t.a && typeof t.a === 'object') {
         const a = {}, src = t.a;
         if (typeof src.v === 'string') { const r = F.check(src.v.slice(0, 2000), { max: 2000 }); if (r.action === 'blocked') return 'A text value breaks the Community Rules'; a.v = src.v.slice(0, 2000); }
         else if (typeof src.v === 'number' && isFinite(src.v)) a.v = src.v; else if (typeof src.v === 'boolean') a.v = src.v;
         else if (Array.isArray(src.v) && src.v.length === 3 && src.v.every((v) => n(v, 1e6))) a.v = src.v;
-        if (Number.isInteger(src.ref) && src.ref >= 0 && src.ref < 15000) a.ref = src.ref;
+        if (Number.isInteger(src.ref) && src.ref >= 0 && src.ref < 100000) a.ref = src.ref;
         for (const k of ['off', 'loop', 'play', 'noHandle']) if (src[k]) a[k] = 1;
         for (const k of ['vol', 'spd', 'mh', 'ws', 'dist', 'hold']) if (n(src[k], 1e6)) a[k] = src[k];
         for (const k of ['act', 'obj']) if (typeof src[k] === 'string' && F.check(src[k]).action !== 'blocked') a[k] = src[k].slice(0, 40);
@@ -971,11 +982,11 @@ function onConnect(ws, nest, ip) {
     switch (m.t) {
       case 's': {
         if (!Array.isArray(m.p) || m.p.length !== 3) return;
-        p.s.p = [num(m.p[0], 5000), num(m.p[1], 5000), num(m.p[2], 5000)];
+        p.s.p = [num(m.p[0], 25000), num(m.p[1], 25000), num(m.p[2], 25000)];
         p.s.yaw = num(m.yaw, 100); p.s.walk = Math.max(0, Math.min(1, num(m.walk, 1))); p.s.air = !!m.air;
         p.s.emote = ['wave', 'dance', 'cheer'].includes(m.emote) ? m.emote : null;
         p.s.tm = Number.isInteger(m.tm) && m.tm >= 0 && m.tm < 8 ? m.tm : null;
-        p.s.eq = allow.gear && Number.isInteger(m.eq) && m.eq >= 0 && m.eq < 15000 ? m.eq : null; // the tool in the hand (its place in the Nest's object tree)
+        p.s.eq = allow.gear && Number.isInteger(m.eq) && m.eq >= 0 && m.eq < 100000 ? m.eq : null; // the tool in the hand (its place in the Nest's object tree)
         p.s.cl = !!m.cl; p.dirty = true; break;
       }
       case 'chat': return onChat(p, c, m);
@@ -991,7 +1002,7 @@ function onConnect(ws, nest, ip) {
       case 'crack': broadcast(c, { t: 'crack', id: p.id }, p, p); break;
       case 'toss': {
         const blast = m.k === 'blast' && (allow.tools || []).includes('blaster');
-        if (Array.isArray(m.aim) && m.aim.length === 3 && !limited('toss:' + p.id, blast ? 6 : 4, 1000)) broadcast(c, { t: 'toss', id: p.id, aim: m.aim.map((v) => num(v, 5000)), k: blast ? 'blast' : undefined }, p, p);
+        if (Array.isArray(m.aim) && m.aim.length === 3 && !limited('toss:' + p.id, blast ? 6 : 4, 1000)) broadcast(c, { t: 'toss', id: p.id, aim: m.aim.map((v) => num(v, 25000)), k: blast ? 'blast' : undefined }, p, p);
         break;
       }
       case 'anim': { // an animation saved in the Nest (or a tool swing) played on your Eggo, shown to the others

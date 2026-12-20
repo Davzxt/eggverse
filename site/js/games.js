@@ -18,6 +18,7 @@
     var kind = cat.slice(2), title = COMM.filter(function (c) { return c[0] === cat; })[0][1];
     $('gtitle').textContent = 'Community · ' + title;
     if (kind === 'drafts') {
+      if (!window.EggUserNests.isReady) { window.EggUserNests.ready().then(function () { window.EggUserNests.isReady = true; community(); }); return; }
       var P = window.EggUserNests.projects().projects, l = Object.keys(P).map(function (k) { return P[k]; }).sort(function (a, b) { return b.updated - a.updated; });
       $('ngrid').innerHTML = l.map(function (p) { return '<div class="ncard"><a class="th" href="/play.html?nest=local:' + p.id + '" style="background:' + esc(p.color || '#1fa39a') + '"><span class="tagf">DRAFT</span></a><div class="bd"><b>' + esc(p.title || 'Untitled') + '</b><div class="meta">Only on this device</div><p>' + esc(p.desc || '') + '</p><a class="btn green" href="/play.html?nest=local:' + p.id + '">▶ Play</a> <a class="btn" href="/studio.html?project=' + p.id + '">Edit</a></div></div>'; }).join('') || '<p style="padding:10px">No drafts yet. <a href="/studio.html">Open Eggverse Studio</a> to make one.</p>';
       return;

@@ -13,7 +13,7 @@
  */
 (function (G) {
   'use strict';
-  var MAX_PARTS = 6000, MAX_SCRIPTS = 200, SCRIPT_MAX = 60000, SCRIPTS_TOTAL = 800000, MAX_NODES = 15000, MAX_ANIMS = 40, COORD = 4000, SIZE = 1024;
+  var MAX_PARTS = 50000, MAX_SCRIPTS = 200, SCRIPT_MAX = 60000, SCRIPTS_TOTAL = 800000, MAX_NODES = 100000, MAX_ANIMS = 40, COORD = 20000, SIZE = 1024;
 
   /* ---------- binary format ---------- */
   function lz4(src, outLen) {
@@ -346,11 +346,11 @@
     if (counts.sounds) report.push(counts.sounds + ' sounds kept. Their audio is not inside the file: link your own audio files to them in Settings → Sounds.');
     if (counts.clamped) report.push(counts.clamped + ' parts were bigger than 1024 studs and were cut down.');
     if (counts.out) report.push(counts.out + ' parts were too far away (more than 4000 studs) and were left out.');
-    if (counts.dropped) report.push(counts.dropped + ' smaller parts were left out: a Nest can have 6000 parts.');
+    if (counts.dropped) report.push(counts.dropped + ' smaller parts were left out: a Nest can have 50,000 parts.');
     if (counts.terrain) report.push('Terrain is not imported. Build the ground with parts.');
     if (counts.gui) report.push(counts.gui + ' screen GUIs were left out' + (counts.guiScripts ? ' with their ' + counts.guiScripts + ' scripts' : '') + ': Eggverse has no custom GUIs yet.');
     if (counts.scriptsSkipped) report.push(counts.scriptsSkipped + ' scripts did not fit (200 scripts, 60,000 characters each, 800,000 in all).');
-    if (counts.nodesCut) report.push(counts.nodesCut + ' objects did not fit (15,000 max).');
+    if (counts.nodesCut) report.push(counts.nodesCut + ' objects did not fit (100,000 max).');
     var al = Object.keys(assets).filter(function (k) { return k !== 'sounds' && k !== 'animations'; }).map(function (k) { return assets[k] + ' ' + k; });
     if (al.length) report.push('Kept as objects but not drawn yet: ' + al.join(', ') + '.');
     var st = { sky: 'day', maxPlayers: 12, tools: [] }; if (teams.length) st.teams = teams; if (gear) st.gear = gear;

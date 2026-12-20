@@ -147,6 +147,15 @@ server.on('listening', async () => {
   g1.ws.send(JSON.stringify({ t: 'anim', a: 'Swing', s: 1 })); await wait(150); ok(g2.msgs.some((m) => m.t === 'anim' && m.a === 'Swing' && m.id === g1.me.id), 'animation relayed');
   g1.ws.send(JSON.stringify({ t: 'hit', id: g2.me.id, k: 'gear', n: 40 })); await wait(150); ok(g2.msgs.some((m) => m.t === 'hit' && m.k === 'gear' && m.n === 40), 'tool hit reaches the target');
   g1.ws.send(JSON.stringify({ t: 'hit', id: g2.me.id, k: 'gear', n: 5000 })); await wait(150); ok(!g2.msgs.some((m) => m.t === 'hit' && m.n > 100), 'tool damage capped');
+  // big games: 20,000 parts sent gzipped, and the answer comes back gzipped
+  const big = { parts: [], scripts: [], settings: {} }; for (let i = 0; i < 20000; i++) big.parts.push({ name: 'P', x: (i % 200) * 4, y: 0, z: Math.floor(i / 200) * 4, w: 4, h: 1, d: 4, c: '#a3a2a5' });
+  const gzBody = require('zlib').gzipSync(JSON.stringify({ title: 'Big World', data: big }));
+  r = await fetch(base + '/api/nests/publish?z=1', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + ptok }, body: gzBody }).then(async (x) => ({ status: x.status, body: await x.json() }));
+  ok(r.status === 200, 'publish 20,000 parts gzipped (' + gzBody.length + ' bytes)' + (r.status !== 200 ? ' ' + JSON.stringify(r.body) : ''));
+  const bid = r.body.nest ? r.body.nest.id : r.body.id;
+  const gres = await fetch(base + '/api/nest?id=' + bid, { headers: { 'Accept-Encoding': 'gzip' } });
+  ok(gres.headers.get('content-encoding') === 'gzip' && (await gres.json()).nest.data.parts.length === 20000, 'big game answer is gzipped');
+  r = await fetch(base + '/api/nests/publish?z=1', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + ptok }, body: Buffer.from('not gzip') }).then((x) => x.status); ok(r === 400, 'bad gzip refused');
   k1.ws.send(JSON.stringify({ t: 'hit', id: k2.me.id, k: 'gear', n: 40 })); await wait(100); ok(!k2.msgs.some((m) => m.t === 'hit' && m.k === 'gear'), 'no tool hits in Nests without Tools');
   // real-time over plain HTTP (for networks that block WebSockets)
   const rt = (p2, b2) => fetch(base + '/api/rt' + p2, b2 === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b2) }).then((x) => x.json());
