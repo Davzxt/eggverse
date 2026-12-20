@@ -18,7 +18,10 @@ function client(nest, hello) {
 }
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 server.on('listening', async () => {
-  let r = await post('/register', { name: 'TestEgg', password: 'supersecret1' });
+  let r = await post('/register', { name: 'Eggverse', password: 'supersecret1' }); ok(r.status === 400, 'official name reserved');
+  r = await post('/register', { name: 'Sh1tHead', password: 'supersecret1' }); ok(r.status === 400, 'bad name refused');
+  r = await post('/register', { name: 'NewEgg', password: 'password1' }); ok(r.status === 400, 'common password refused');
+  r = await post('/register', { name: 'TestEgg', password: 'supersecret1' });
   ok(r.status === 200 && r.body.token && r.body.profile.crumbs === 250, 'register');
   const tok = r.body.token;
   r = await post('/register', { name: 'TestEgg', password: 'supersecret1' }); ok(r.status === 409, 'duplicate name refused');
@@ -38,6 +41,52 @@ server.on('listening', async () => {
   a.ws.send(JSON.stringify({ t: 's', p: [1, 2, 3], yaw: 1, walk: 1, air: false }));
   await wait(300);
   const chat = b.msgs.find((m) => m.t === 'chat'); ok(chat && chat.text === 'hello #### world', 'chat relayed and filtered');
+  b.ws.send(JSON.stringify({ t: 'chat', text: 'i can type anything' })); await wait(800);
+  ok(a.msgs.some((m) => m.t === 'sys' && /Safe Chat/.test(m.text)) === false && b.msgs.some((m) => m.t === 'sys' && /Safe Chat/.test(m.text)), 'guests limited to Safe Chat');
+  b.ws.send(JSON.stringify({ t: 'chat', text: 'Hi!' })); await wait(300);
+  ok(a.msgs.some((m) => m.t === 'chat' && m.text === 'Hi!'), 'Safe Chat phrase delivered');
+  for (const t of ['add me on discord', 'how old are you', 'my number is 11 98765 4321']) { a.ws.send(JSON.stringify({ t: 'chat', text: t })); await wait(750); }
+  ok(!b.msgs.some((m) => m.t === 'chat' && /discord|old|number/.test(m.text)), 'personal info blocked');
+  r = await fetch(base + '/api/me', { headers: { Authorization: 'Bearer ' + tok } }).then((x) => x.json());
+  ok(r.profile.mutedUntil > Date.now(), 'auto-mute after 3 blocked messages');
+  // owner account through the local admin key
+  const key = fs.readFileSync(path.join(process.env.DATA_DIR, 'admin.key'), 'utf8').trim();
+  const adm = (b2) => fetch(base + '/api/_admin', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Admin-Key': key }, body: JSON.stringify(b2) }).then(async (x) => ({ status: x.status, body: await x.json() }));
+  r = await adm({ cmd: 'create-owner', name: 'Eggverse', password: 'owner-pass-123' }); ok(r.status === 200 && r.body.role === 'owner', 'owner account created on the VPS');
+  r = await fetch(base + '/api/_admin', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Admin-Key': 'f'.repeat(64) }, body: '{"cmd":"promote","name":"TestEgg","role":"owner"}' }); ok(r.status === 404, 'admin key required');
+  r = await post('/login', { name: 'Eggverse', password: 'owner-pass-123' }); const otok = r.body.token; ok(r.body.profile.role === 'owner', 'owner login');
+  r = await fetch(base + '/api/mod/reports', { headers: { Authorization: 'Bearer ' + otok } }).then((x) => x.json());
+  ok(r.reports.some((x) => x.auto && x.target.name === 'TestEgg' && x.context.chat.length), 'automatic report with server chat log');
+  r = await fetch(base + '/api/mod/reports', { headers: { Authorization: 'Bearer ' + tok } }); ok(r.status === 403, 'mod panel is staff only');
+  a.ws.send(JSON.stringify({ t: 'report', id: b.me.id, category: 'bullying', note: 'test' })); await wait(300);
+  ok(a.msgs.some((m) => m.t === 'sys' && /report/.test(m.text)), 'in-game report');
+  r = await post('/mod/action', { name: 'TestEgg', action: 'warn', reason: 'Be nice' }, otok); ok(r.status === 200, 'warn');
+  r = await post('/mod/role', { name: 'TestEgg', role: 'mod' }, otok); ok(r.status === 200, 'owner makes a mod');
+  r = await post('/mod/action', { name: 'Eggverse', action: 'ban', minutes: 60, reason: 'x' }, tok); ok(r.status === 403, 'mod cannot ban the owner');
+  r = await post('/mod/role', { name: 'TestEgg', role: 'user' }, otok);
+  // economy: daily, limited rules, earn-only
+  r = await post('/daily', {}, tok); ok(r.body.amount === 20 && r.body.streak === 1, 'daily reward');
+  r = await post('/daily', {}, tok); ok(r.body.amount === 0, 'daily once a day');
+  r = await post('/buy', { item: 'hat_lava_crown' }, tok); ok(r.status === 400, 'earn-only items cannot be bought');
+  r = await post('/buy', { item: 'hat_frost_crown' }, tok); ok(r.status === 400, 'limited needs crumbs / account age');
+  r = await fetch(base + '/api/stock').then((x) => x.json()); ok(r.stock.hat_frost_crown.stock === 50, 'stock endpoint');
+  // friends
+  r = await post('/register', { name: 'PalEgg', password: 'supersecret2' }); const ptok = r.body.token;
+  r = await post('/friend', { name: 'TestEgg' }, ptok); ok(r.body.state === 'requested', 'friend request');
+  r = await post('/friend', { name: 'PalEgg' }, tok); ok(r.body.state === 'friend', 'friend accepted');
+  r = await fetch(base + '/api/friends', { headers: { Authorization: 'Bearer ' + ptok } }).then((x) => x.json()); ok(r.friends[0].name === 'TestEgg' && r.friends[0].online, 'friends list with presence');
+  // publish a Nest
+  const nestData = { parts: [{ name: 'Base', x: -20, y: -1, z: -20, w: 40, h: 1, d: 40, c: '#4b974b' }, { name: 'Spawn', x: -2, y: 0, z: -2, w: 4, h: 1, d: 4, c: '#a3a2a5', spawn: 1 }], scripts: [{ name: 'Main', source: 'ui.toast("Hello!")' }], settings: { sky: 'day' } };
+  r = await post('/nests/publish', { title: 'My First Nest', desc: 'fun', data: nestData }, ptok); ok(r.status === 200 && r.body.badges.includes('builder'), 'publish Nest and earn Builder badge');
+  const nid = r.body.nest.id;
+  r = await post('/nests/publish', { title: 'Bad Nest', data: Object.assign({}, nestData, { scripts: [{ name: 'x', source: 'ui.toast("add me on discord")' }] }) }, ptok); ok(r.status === 400, 'script text is filtered');
+  r = await fetch(base + '/api/nests').then((x) => x.json()); ok(r.nests.length === 1, 'list Nests');
+  r = await post('/nests/vote', { id: nid, vote: 1 }, ptok); ok(r.status === 400, 'must play before rating');
+  const c3 = await client('u-' + nid, { token: ptok }); ok(c3.me.name === 'PalEgg', 'join a published Nest');
+  r = await post('/nests/vote', { id: nid, vote: 1 }, ptok); ok(r.body.nest.likes === 1, 'like a Nest');
+  r = await post('/nests/fav', { id: nid, on: true }, ptok); ok(r.body.nest.fav === true, 'favorite a Nest');
+  r = await fetch(base + '/api/nests?sort=favorites', { headers: { Authorization: 'Bearer ' + ptok } }).then((x) => x.json()); ok(r.nests.length === 1, 'favorites list');
+  c3.ws.close();
   ok(b.msgs.some((m) => m.t === 'S' && m.l[0].p[0] === 1), 'positions relayed');
   a.ws.close(); await wait(200); ok(b.msgs.some((m) => m.t === 'leave'), 'leave relayed');
   b.ws.close();

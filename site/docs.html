@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1b5fc6">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Eggverse">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/icon-192.png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<link rel="stylesheet" href="/css/site.css">
+<title>Lua API · Eggverse Studio</title>
+<meta name="description" content="Reference for scripting Eggverse Nests in Lua: parts, players, events, UI, saved data and examples.">
+</head>
+<div id="hdr"></div>
+<main id="page" class="wrap">
+<div class="bar"><h1>Lua API</h1><a class="btn green" href="/studio.html">Open Eggverse Studio</a></div>
+<div class="box"><div class="in">
+<p>Nests made in <a href="/studio.html">Eggverse Studio</a> are programmed in <b>Lua 5.3</b>. Every script starts when the Nest starts. Scripts run in a safe sandbox: they can change your Nest, but they can't reach the web page, the internet or anyone's account. A script that loops forever without <code>wait()</code> is stopped.</p>
+<p>Positions and sizes are in studs. <code>y</code> is up. Colors are written like <code>"#ff8800"</code>.</p>
+</div></div>
+<h2 class="ph">Basics</h2><table class="mt api"><tr><td><code>print(...)</code></td><td>Writes to the Output panel in Studio (and the browser console).</td></tr><tr><td><code>wait(seconds)</code></td><td>Pauses this script. Use it in every loop.</td></tr><tr><td><code>spawn(fn, ...)</code></td><td>Runs a function at the same time as the rest of the script.</td></tr><tr><td><code>delay(seconds, fn, ...)</code></td><td>Runs a function later.</td></tr><tr><td><code>every(seconds, fn)</code></td><td>Runs a function again and again.</td></tr><tr><td><code>time()</code></td><td>Seconds since the Nest started.</td></tr><tr><td><code>random(a, b)</code></td><td>A random whole number from a to b. <code>random()</code> gives 0 to 1.</td></tr><tr><td><code>vec(x, y, z)</code></td><td>A 3D vector. Supports <code>+ - * /</code>, <code>v:length()</code>, <code>v:unit()</code>, <code>v:distance(o)</code>.</td></tr><tr><td><code>color(r, g, b)</code></td><td>Makes a color from 0-255 values, like <code>color(255, 128, 0)</code>.</td></tr><tr><td><code>shared</code></td><td>A table every script can read and write, to share values.</td></tr></table>
+<h2 class="ph">world</h2><table class="mt api"><tr><td><code>world.find(name)</code></td><td>The first part with that name, or <code>nil</code>.</td></tr><tr><td><code>world.findAll(name)</code></td><td>A list of every part with that name.</td></tr><tr><td><code>world.parts()</code></td><td>A list of every part.</td></tr><tr><td><code>world.create{ name=, position=, size=, color=, collide=, visible=, deadly= }</code></td><td>Makes a new part (3000 max per Nest).</td></tr><tr><td><code>world.setSpawn(vec)</code></td><td>Moves where players respawn.</td></tr></table>
+<h2 class="ph">Parts</h2><table class="mt api"><tr><td><code>part.name</code></td><td>Text, read and write.</td></tr><tr><td><code>part.position / part.size</code></td><td>Vectors (the position is the center). Setting them moves or resizes the part.</td></tr><tr><td><code>part.color</code></td><td>Like <code>"#c4281c"</code>.</td></tr><tr><td><code>part.collide</code></td><td><code>false</code> lets players walk through it.</td></tr><tr><td><code>part.visible</code></td><td><code>false</code> hides it (it still blocks players unless collide is false).</td></tr><tr><td><code>part.deadly</code></td><td><code>true</code> cracks any Eggo that touches it.</td></tr><tr><td><code>part.touched:connect(function(player) ... end)</code></td><td>Runs when a player starts touching the part.</td></tr><tr><td><code>part:move(vec)</code></td><td>Moves the part by an offset.</td></tr><tr><td><code>part:clone() / part:destroy()</code></td><td>Copy or remove the part.</td></tr></table>
+<h2 class="ph">players</h2><table class="mt api"><tr><td><code>players.me</code></td><td>The player on this computer.</td></tr><tr><td><code>players.list() / players.find(name)</code></td><td>Everyone in the Nest.</td></tr><tr><td><code>players.added:connect(fn)</code></td><td>Runs for each player who joins (also the ones already here when scripts start).</td></tr><tr><td><code>players.removed:connect(fn)</code></td><td>Runs when a player leaves.</td></tr><tr><td><code>players.chatted:connect(function(player, text) ... end)</code></td><td>Runs when someone chats (after the chat filter).</td></tr></table>
+<h2 class="ph">A player</h2><table class="mt api"><tr><td><code>player.name, player.position, player.health, player.dead, player.isLocal</code></td><td>Read only.</td></tr><tr><td><code>player:teleport(vec)</code></td><td>Moves the player.</td></tr><tr><td><code>player:damage(n) / player:heal(n) / player:kill()</code></td><td>Health from 0 to 100.</td></tr><tr><td><code>player:setSpeed(n) / player:setJump(n)</code></td><td>Walk speed (16 normally) and jump power (36 normally).</td></tr><tr><td><code>player:setStat(name, value) / player:addStat(name, n) / player:getStat(name)</code></td><td>Up to 4 stats, shown next to the name in the player list.</td></tr><tr><td><code>player:message(text)</code></td><td>Shows a message to that player.</td></tr><tr><td><code>player.died:connect(fn)</code></td><td>Runs when the player cracks.</td></tr></table>
+<h2 class="ph">ui, sound, data, game</h2><table class="mt api"><tr><td><code>ui.toast(text, small)</code></td><td>A short pop-up message.</td></tr><tr><td><code>ui.status(text)</code></td><td>A line at the top of the screen. <code>ui.status("")</code> clears it.</td></tr><tr><td><code>ui.announce(text, seconds)</code></td><td>Big text in the middle of the screen.</td></tr><tr><td><code>sound.play(name)</code></td><td>"coin", "jump", "win", "hurt", "click", "place", "crack" or "toss".</td></tr><tr><td><code>data.get(player, key) / data.set(player, key, value)</code></td><td>Saves numbers, text or true/false for the player on this computer, per Nest.</td></tr><tr><td><code>game.heartbeat:connect(function(dt) ... end)</code></td><td>Runs about 20 times a second.</td></tr></table>
+
+<h2 class="ph">Example: a door that opens</h2>
+<div class="box"><div class="in"><pre class="code">local door = world.find("Door")
+local button = world.find("Button")
+
+button.touched:connect(function(player)
+  door.collide = false
+  door.visible = false
+  ui.toast(player.name .. " opened the door!")
+  wait(3)
+  door.collide = true
+  door.visible = true
+end)</pre></div></div>
+<h2 class="ph">Example: a round timer</h2>
+<div class="box"><div class="in"><pre class="code">while true do
+  for s = 30, 1, -1 do
+    ui.status("Round ends in " .. s .. "s")
+    wait(1)
+  end
+  ui.announce("Round over!", 2)
+  for _, p in ipairs(players.list()) do p:addStat("Rounds", 1) end
+  wait(3)
+end</pre></div></div>
+<div class="box"><div class="in"><p><b>Rules for scripts:</b> texts in scripts follow the <a href="/about.html#rules">Community Rules</a> and are checked by the chat filter when you publish. Don't make scripts that trick players into sharing personal info.</p></div></div>
+</main>
+<div id="ftr"></div>
+<script src="/js/config.js"></script>
+<script src="/js/shell.js"></script>
+<script src="/js/store.js"></script>
+<script src="/js/eggo.js"></script>
+<script src="/js/nests.js"></script>
+<script src="/js/site.js"></script>
+<script src="/js/pwa.js"></script>
+</body>
+</html>

@@ -6,5 +6,5 @@ window.EGG_CONFIG = {
   server: 'https://eva-pledge-same-marketing.trycloudflare.com',
 
 
-  version: '0.2.0'
+  version: '0.3.0'
 };

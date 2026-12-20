@@ -1,0 +1,270 @@
+/*
+ * Eggverse Lua runtime core. Runs Nest scripts (Lua 5.3, via Fengari) in a sandbox:
+ *  - only the base, coroutine, table, string, math and utf8 libraries (no os, io, require, debug, load of bytecode)
+ *  - every resume of a script has an instruction budget, so an endless loop stops that script only
+ *  - scripts talk to the game only through messages (this runs inside a Web Worker, with no page access)
+ * Used by js/lua-worker.js in the browser and by tests in Node.
+ */
+(function (root) {
+  'use strict';
+
+  var PRELUDE = [
+    'local out, reset, compile = __out, __reset, __compile',
+    '__out, __reset, __compile = nil, nil, nil',
+    'local unpack, pack, insert, remove = table.unpack, table.pack, table.insert, table.remove',
+    'local co_create, co_resume, co_status, co_running, co_yield = coroutine.create, coroutine.resume, coroutine.status, coroutine.running, coroutine.yield',
+    'local clock = 0',
+    'local G = _G',
+    // ---- vectors
+    'local Vec = {}',
+    'Vec.__index = Vec',
+    'local function vec(x, y, z) return setmetatable({ x = tonumber(x) or 0, y = tonumber(y) or 0, z = tonumber(z) or 0 }, Vec) end',
+    'Vec.__add = function(a, b) return vec(a.x + b.x, a.y + b.y, a.z + b.z) end',
+    'Vec.__sub = function(a, b) return vec(a.x - b.x, a.y - b.y, a.z - b.z) end',
+    'Vec.__mul = function(a, b) if type(a) == "number" then return vec(b.x * a, b.y * a, b.z * a) end if type(b) == "number" then return vec(a.x * b, a.y * b, a.z * b) end return vec(a.x * b.x, a.y * b.y, a.z * b.z) end',
+    'Vec.__div = function(a, b) return vec(a.x / b, a.y / b, a.z / b) end',
+    'Vec.__unm = function(a) return vec(-a.x, -a.y, -a.z) end',
+    'Vec.__eq = function(a, b) return a.x == b.x and a.y == b.y and a.z == b.z end',
+    'Vec.__tostring = function(a) return string.format("(%g, %g, %g)", a.x, a.y, a.z) end',
+    'function Vec:length() return math.sqrt(self.x * self.x + self.y * self.y + self.z * self.z) end',
+    'function Vec:unit() local l = self:length() if l == 0 then return vec(0, 0, 0) end return self / l end',
+    'function Vec:distance(o) return (self - o):length() end',
+    'local function isvec(v) return getmetatable(v) == Vec end',
+    'G.vec = vec',
+    'G.color = function(r, g, b) local c = function(v) v = math.floor(math.max(0, math.min(255, tonumber(v) or 0))) return v end return string.format("#%02x%02x%02x", c(r), c(g), c(b)) end',
+    // ---- scheduler
+    'local tasks = {}',
+    'local current = nil',
+    'local function spawnTask(fn, ...) insert(tasks, { co = co_create(fn), at = 0, args = pack(...) }) end',
+    'local function runReady()',
+    '  local ready = {}',
+    '  for k = #tasks, 1, -1 do local t = tasks[k] if t.at <= clock then remove(tasks, k) insert(ready, 1, t) end end',
+    '  for _, t in ipairs(ready) do',
+    '    reset() current = t',
+    '    local ok, err = co_resume(t.co, unpack(t.args, 1, t.args.n))',
+    '    current = nil',
+    '    if not ok then out({ op = "error", text = tostring(err), script = t.script }) end',
+    '  end',
+    'end',
+    'G.wait = function(s)',
+    '  s = tonumber(s) or 0 if s < 0.03 then s = 0.03 end',
+    '  local co, main = co_running() if main then error("wait() can only be used inside a script", 2) end',
+    '  insert(tasks, { co = co, at = clock + s, args = pack(s) })',
+    '  return co_yield()',
+    'end',
+    'G.spawn = function(fn, ...) if type(fn) ~= "function" then error("spawn needs a function", 2) end spawnTask(fn, ...) end',
+    'G.delay = function(s, fn, ...) if type(fn) ~= "function" then error("delay needs a function", 2) end local a = pack(...) insert(tasks, { co = co_create(function() fn(unpack(a, 1, a.n)) end), at = clock + (tonumber(s) or 0), args = pack() }) end',
+    'G.every = function(s, fn) s = math.max(0.05, tonumber(s) or 1) spawnTask(function() while true do wait(s) fn() end end) end',
+    'G.time = function() return clock end',
+    'G.random = function(a, b) if a == nil then return math.random() end if b == nil then return math.random(a) end return math.random(a, b) end',
+    'G.print = function(...) local t = pack(...) for i = 1, t.n do t[i] = tostring(t[i]) end out({ op = "log", text = table.concat(t, "  ") }) end',
+    'G.warn = function(...) local t = pack(...) for i = 1, t.n do t[i] = tostring(t[i]) end out({ op = "error", text = table.concat(t, "  ") }) end',
+    // ---- signals
+    'local Signal = {}',
+    'Signal.__index = Signal',
+    'local function newSignal(onFirst) return setmetatable({ fns = {}, onFirst = onFirst }, Signal) end',
+    'function Signal:connect(fn)',
+    '  if type(fn) ~= "function" then error("connect needs a function", 2) end',
+    '  if self.onFirst then self.onFirst() self.onFirst = nil end',
+    '  local c = { fn = fn, on = true } insert(self.fns, c)',
+    '  return { disconnect = function() c.on = false end }',
+    'end',
+    'function Signal:fire(...) for _, c in ipairs(self.fns) do if c.on then spawnTask(c.fn, ...) end end end',
+    'function Signal:wait()',
+    '  local co = co_running() local got local c',
+    '  c = self:connect(function(...) if not got then got = pack(...) c.disconnect() insert(tasks, { co = co, at = 0, args = got }) end end)',
+    '  return co_yield()',
+    'end',
+    // ---- parts
+    'local parts, proxies, signals, created = {}, {}, {}, 0',
+    'local Part = {}',
+    'local function center(d) return vec(d.x + d.w / 2, d.y + d.h / 2, d.z + d.d / 2) end',
+    'local function set(d, k, v) out({ op = "set", id = d.id, k = k, v = v }) end',
+    'local function proxy(d) local p = proxies[d.id] if not p then p = setmetatable({ __id = d.id }, Part) proxies[d.id] = p end return p end',
+    'local function dataOf(p) local d = parts[rawget(p, "__id")] if not d then error("this part was destroyed", 3) end return d end',
+    'local methods = {}',
+    'function methods.destroy(p) local d = dataOf(p) parts[d.id] = nil out({ op = "del", id = d.id }) end',
+    'function methods.clone(p) local d = dataOf(p) return G.world.create({ name = d.name, position = center(d), size = vec(d.w, d.h, d.d), color = d.c, collide = not d.noCollide, visible = not d.invisible, deadly = d.kill and true or false }) end',
+    'function methods.move(p, v) local d = dataOf(p) local c = center(d) + v p.position = c end',
+    'Part.__index = function(p, k)',
+    '  if methods[k] then return methods[k] end',
+    '  local d = dataOf(p)',
+    '  if k == "name" then return d.name elseif k == "position" then return center(d) elseif k == "size" then return vec(d.w, d.h, d.d)',
+    '  elseif k == "color" then return d.c elseif k == "collide" then return not d.noCollide elseif k == "visible" then return not d.invisible',
+    '  elseif k == "deadly" then return d.kill and true or false elseif k == "id" then return d.id',
+    '  elseif k == "touched" then local s = signals[d.id] if not s then s = newSignal(function() out({ op = "watch", id = d.id }) end) signals[d.id] = s end return s end',
+    '  return nil',
+    'end',
+    'Part.__newindex = function(p, k, v)',
+    '  local d = dataOf(p)',
+    '  if k == "name" then d.name = tostring(v):sub(1, 40) set(d, "name", d.name)',
+    '  elseif k == "position" then if not isvec(v) then error("position must be a vec", 2) end d.x, d.y, d.z = v.x - d.w / 2, v.y - d.h / 2, v.z - d.d / 2 out({ op = "move", id = d.id, x = d.x, y = d.y, z = d.z })',
+    '  elseif k == "size" then if not isvec(v) then error("size must be a vec", 2) end local c = center(d) d.w, d.h, d.d = math.max(0.1, math.min(1024, v.x)), math.max(0.1, math.min(1024, v.y)), math.max(0.1, math.min(1024, v.z)) d.x, d.y, d.z = c.x - d.w / 2, c.y - d.h / 2, c.z - d.d / 2 out({ op = "resize", id = d.id, x = d.x, y = d.y, z = d.z, w = d.w, h = d.h, d = d.d })',
+    '  elseif k == "color" then if type(v) ~= "string" or not v:match("^#%x%x%x%x%x%x$") then error("color must look like \\"#ff0000\\" (use color(r, g, b))", 2) end d.c = v set(d, "c", v)',
+    '  elseif k == "collide" then d.noCollide = not v set(d, "noCollide", not v)',
+    '  elseif k == "visible" then d.invisible = not v set(d, "invisible", not v)',
+    '  elseif k == "deadly" then d.kill = v and true or false set(d, "kill", d.kill)',
+    '  else error("parts have no property \\"" .. tostring(k) .. "\\"", 2) end',
+    'end',
+    'Part.__tostring = function(p) local d = parts[rawget(p, "__id")] return "Part(" .. (d and d.name or "destroyed") .. ")" end',
+    'G.world = {',
+    '  find = function(name) for _, d in pairs(parts) do if d.name == name then return proxy(d) end end return nil end,',
+    '  findAll = function(name) local r = {} for _, d in pairs(parts) do if d.name == name then insert(r, proxy(d)) end end return r end,',
+    '  parts = function() local r = {} for _, d in pairs(parts) do insert(r, proxy(d)) end return r end,',
+    '  create = function(o)',
+    '    o = o or {} created = created + 1 if created > 3000 then error("too many parts created by scripts (3000 max)", 2) end',
+    '    local s = isvec(o.size) and o.size or vec(4, 1, 2) local c = isvec(o.position) and o.position or vec(0, 10, 0)',
+    '    local d = { id = 100000 + created, name = tostring(o.name or "Part"):sub(1, 40), w = s.x, h = s.y, d = s.z, x = c.x - s.x / 2, y = c.y - s.y / 2, z = c.z - s.z / 2,',
+    '      c = (type(o.color) == "string" and o.color:match("^#%x%x%x%x%x%x$")) and o.color or "#a3a2a5", noCollide = o.collide == false, invisible = o.visible == false, kill = o.deadly and true or false }',
+    '    parts[d.id] = d out({ op = "new", part = d }) return proxy(d)',
+    '  end,',
+    '  setSpawn = function(v) if not isvec(v) then error("setSpawn needs a vec", 2) end out({ op = "spawn", x = v.x, y = v.y, z = v.z }) end,',
+    '}',
+    // ---- players
+    'local players, pproxies = {}, {}',
+    'local Player = {}',
+    'local function pp(d) local p = pproxies[d.id] if not p then p = setmetatable({ __id = d.id }, Player) pproxies[d.id] = p end return p end',
+    'local function pd(p) local d = players[rawget(p, "__id")] if not d then error("that player left", 3) end return d end',
+    'local function cmd(d, c, a, b) out({ op = "player", id = d.id, cmd = c, a = a, b = b }) end',
+    'local pm = {}',
+    'function pm.teleport(p, v) local d = pd(p) if not isvec(v) then error("teleport needs a vec", 2) end cmd(d, "teleport", { x = v.x, y = v.y, z = v.z }) end',
+    'function pm.damage(p, n) cmd(pd(p), "damage", tonumber(n) or 10) end',
+    'function pm.heal(p, n) cmd(pd(p), "heal", tonumber(n) or 100) end',
+    'function pm.kill(p) cmd(pd(p), "kill") end',
+    'function pm.setSpeed(p, n) cmd(pd(p), "speed", math.max(0, math.min(100, tonumber(n) or 16))) end',
+    'function pm.setJump(p, n) cmd(pd(p), "jump", math.max(0, math.min(150, tonumber(n) or 36))) end',
+    'function pm.message(p, text, sub) cmd(pd(p), "toast", tostring(text):sub(1, 120), sub and tostring(sub):sub(1, 120) or nil) end',
+    'function pm.setStat(p, name, v) local d = pd(p) name = tostring(name):sub(1, 16) if d.statN >= 4 and d.stats[name] == nil then error("up to 4 stats per player", 2) end if d.stats[name] == nil then d.statN = d.statN + 1 end d.stats[name] = v out({ op = "stats", id = d.id, stats = d.stats }) end',
+    'function pm.getStat(p, name) return pd(p).stats[tostring(name)] end',
+    'function pm.addStat(p, name, n) local v = (tonumber(pm.getStat(p, name)) or 0) + (tonumber(n) or 1) pm.setStat(p, name, v) return v end',
+    'Player.__index = function(p, k)',
+    '  if pm[k] then return pm[k] end',
+    '  local d = pd(p)',
+    '  if k == "name" then return d.name elseif k == "id" then return d.id elseif k == "position" then return vec(d.x, d.y, d.z)',
+    '  elseif k == "health" then return d.health elseif k == "dead" then return d.dead elseif k == "isLocal" then return d.isMe elseif k == "isBot" then return d.bot',
+    '  elseif k == "died" then d.died = d.died or newSignal() return d.died end',
+    '  return nil',
+    'end',
+    'Player.__newindex = function() error("player properties are read-only; use methods like player:teleport()", 2) end',
+    'Player.__tostring = function(p) local d = players[rawget(p, "__id")] return "Player(" .. (d and d.name or "left") .. ")" end',
+    'local added, removedS, chatted = newSignal(), newSignal(), newSignal()',
+    'G.players = { added = added, removed = removedS, chatted = chatted,',
+    '  list = function() local r = {} for _, d in pairs(players) do insert(r, pp(d)) end return r end,',
+    '  find = function(name) for _, d in pairs(players) do if d.name == name then return pp(d) end end return nil end,',
+    '}',
+    'local function addPlayer(o) local d = { id = o.id, name = o.name, isMe = o.isMe and true or false, bot = o.bot and true or false, x = o.x or 0, y = o.y or 0, z = o.z or 0, health = 100, dead = false, stats = {}, statN = 0 } players[d.id] = d if d.isMe then G.players.me = pp(d) end added:fire(pp(d)) end',
+    // ---- ui, sound, saved data
+    'G.ui = {',
+    '  toast = function(t, sub) out({ op = "ui", kind = "toast", text = tostring(t):sub(1, 120), sub = sub and tostring(sub):sub(1, 120) or nil }) end,',
+    '  status = function(t) out({ op = "ui", kind = "status", text = t and tostring(t):sub(1, 160) or "" }) end,',
+    '  announce = function(t, secs) out({ op = "ui", kind = "announce", text = tostring(t):sub(1, 80), secs = tonumber(secs) or 3 }) end,',
+    '}',
+    'G.sound = { play = function(name) out({ op = "sound", name = tostring(name) }) end }',
+    'local saved = {}',
+    'G.data = {',
+    '  get = function(player, key) local d = pd(player) if not d.isMe then return nil end return saved[tostring(key)] end,',
+    '  set = function(player, key, v) local d = pd(player) if not d.isMe then return end local t = type(v) if t ~= "number" and t ~= "string" and t ~= "boolean" and v ~= nil then error("data can save numbers, text or true/false", 2) end if t == "string" then v = v:sub(1, 200) end key = tostring(key):sub(1, 32) saved[key] = v out({ op = "save", key = key, v = v }) end,',
+    '}',
+    'local heartbeat = newSignal()',
+    'G.game = { heartbeat = heartbeat, time = G.time }',
+    'G.shared = {}',
+    // ---- string.rep guard
+    'string.dump = nil',
+    'local rep = string.rep',
+    'string.rep = function(s, n, sep) if #tostring(s) * (tonumber(n) or 0) > 100000 then error("string.rep result too big", 2) end return rep(s, n, sep) end',
+    // ---- host events
+    'function __dispatch(m)',
+    '  local t = m.t',
+    '  if t == "init" then',
+    '    for _, d in ipairs(m.parts or {}) do parts[d.id] = d end',
+    '    for k, v in pairs(m.saved or {}) do saved[k] = v end',
+    '    for _, s in ipairs(m.scripts or {}) do',
+    '      local env = setmetatable({ script = { name = s.name } }, { __index = G })',
+    '      local fn, err = compile(s.source, "=" .. s.name, env)',
+    '      if not fn then out({ op = "error", text = err, script = s.name }) else insert(tasks, { co = co_create(fn), at = 0, args = pack(), script = s.name }) end',
+    '    end',
+    '    runReady()',
+    '    for _, p in ipairs(m.players or {}) do addPlayer(p) end',
+    '  elseif t == "tick" then',
+    '    clock = m.time or clock',
+    '    for _, s in ipairs(m.players or {}) do local d = players[s.id] if d then d.x, d.y, d.z, d.health = s.x, s.y, s.z, s.health if s.dead and not d.dead and d.died then d.died:fire() end d.dead = s.dead and true or false end end',
+    '    heartbeat:fire(m.dt or 0)',
+    '  elseif t == "touch" then local s = signals[m.part] local d = players[m.player] if s and d and parts[m.part] then s:fire(pp(d)) end',
+    '  elseif t == "padd" then addPlayer(m.p)',
+    '  elseif t == "prem" then local d = players[m.id] if d then removedS:fire(pp(d)) players[m.id] = nil end',
+    '  elseif t == "chat" then local d = players[m.id] if d then chatted:fire(pp(d), m.text) end',
+    '  end',
+    '  runReady()',
+    'end'
+  ].join('\n');
+
+  function create(fengari, onOut, opts) {
+    opts = opts || {};
+    var lua = fengari.lua, lauxlib = fengari.lauxlib, lualib = fengari.lualib, S = fengari.to_luastring;
+    var L = lauxlib.luaL_newstate();
+    var LIMIT = opts.budget || 2000000, used = 0, outbox = [];
+    [['_G', lualib.luaopen_base], ['coroutine', lualib.luaopen_coroutine], ['table', lualib.luaopen_table], ['string', lualib.luaopen_string], ['math', lualib.luaopen_math], ['utf8', lualib.luaopen_utf8]].forEach(function (l) {
+      lauxlib.luaL_requiref(L, S(l[0]), l[1], 1); lua.lua_pop(L, 1);
+    });
+    // remove anything that loads code from outside or reaches the host
+    ['dofile', 'loadfile', 'load', 'loadstring', 'require', 'collectgarbage', 'module', 'package', 'debug', 'os', 'io', 'js', 'fengari'].forEach(function (k) { lua.lua_pushnil(L); lua.lua_setglobal(L, S(k)); });
+
+    function push(v, depth) {
+      depth = depth || 0;
+      if (v === null || v === undefined || depth > 8) lua.lua_pushnil(L);
+      else if (typeof v === 'boolean') lua.lua_pushboolean(L, v);
+      else if (typeof v === 'number') lua.lua_pushnumber(L, v);
+      else if (typeof v === 'string') lua.lua_pushstring(L, S(v));
+      else if (Array.isArray(v)) { lua.lua_createtable(L, v.length, 0); for (var i = 0; i < v.length; i++) { push(v[i], depth + 1); lua.lua_rawseti(L, -2, i + 1); } }
+      else if (typeof v === 'object') { lua.lua_newtable(L); for (var k in v) { if (!Object.prototype.hasOwnProperty.call(v, k)) continue; push(v[k], depth + 1); lua.lua_setfield(L, -2, S(k)); } }
+      else lua.lua_pushnil(L);
+    }
+    function read(L, idx, depth) {
+      depth = depth || 0; idx = lua.lua_absindex(L, idx);
+      var t = lua.lua_type(L, idx);
+      if (t === lua.LUA_TBOOLEAN) return lua.lua_toboolean(L, idx);
+      if (t === lua.LUA_TNUMBER) return lua.lua_tonumber(L, idx);
+      if (t === lua.LUA_TSTRING) return lua.lua_tojsstring(L, idx);
+      if (t !== lua.LUA_TTABLE || depth > 6) return null;
+      var o = {}, arr = [], isArr = true, n = 0;
+      lua.lua_pushnil(L);
+      while (lua.lua_next(L, idx) !== 0) {
+        if (++n > 4000) { lua.lua_pop(L, 2); break; }
+        var kt = lua.lua_type(L, -2), val = read(L, -1, depth + 1);
+        if (kt === lua.LUA_TNUMBER) { var kn = lua.lua_tonumber(L, -2); arr[kn - 1] = val; o[kn] = val; }
+        else if (kt === lua.LUA_TSTRING) { isArr = false; o[lua.lua_tojsstring(L, -2)] = val; }
+        lua.lua_pop(L, 1);
+      }
+      return isArr && n ? arr : o;
+    }
+    lua.lua_pushjsfunction(L, function (L2) { if (outbox.length < 5000) outbox.push(read(L2, 1)); return 0; });
+    lua.lua_setglobal(L, S('__out'));
+    lua.lua_pushjsfunction(L, function () { used = 0; return 0; });
+    lua.lua_setglobal(L, S('__reset'));
+    // compile(source, chunkname, env): text only, never bytecode
+    lua.lua_pushjsfunction(L, function (L2) {
+      var src = lauxlib.luaL_checklstring(L2, 1), name = lauxlib.luaL_checklstring(L2, 2);
+      if (src.length > 60000) { lua.lua_pushnil(L2); lua.lua_pushstring(L2, S('script is too long')); return 2; }
+      var st = lauxlib.luaL_loadbufferx(L2, src, src.length, name, S('t'));
+      if (st !== lua.LUA_OK) { lua.lua_pushnil(L2); lua.lua_insert(L2, -2); return 2; }
+      lua.lua_pushvalue(L2, 3);
+      if (!lua.lua_setupvalue(L2, -2, 1)) lua.lua_pop(L2, 1);
+      return 1;
+    });
+    lua.lua_setglobal(L, S('__compile'));
+    // instruction budget: hooks are inherited by coroutines created later
+    lua.lua_sethook(L, function (L2) { used += 1000; if (used > LIMIT) lauxlib.luaL_error(L2, S('script ran too long without wait() (endless loop?)')); }, lua.LUA_MASKCOUNT, 1000);
+    if (lauxlib.luaL_dostring(L, S(PRELUDE)) !== lua.LUA_OK) throw new Error('Lua prelude failed: ' + lua.lua_tojsstring(L, -1));
+
+    function dispatch(msg) {
+      used = 0;
+      lua.lua_getglobal(L, S('__dispatch'));
+      push(msg);
+      if (lua.lua_pcall(L, 1, 0, 0) !== lua.LUA_OK) { outbox.push({ op: 'error', text: String(lua.lua_tojsstring(L, -1)) }); lua.lua_pop(L, 1); }
+      if (outbox.length) { var o = outbox; outbox = []; onOut(o); }
+    }
+    return { dispatch: dispatch };
+  }
+  root.EggLuaCore = { create: create };
+  if (typeof module === 'object' && module.exports) module.exports = root.EggLuaCore;
+})(typeof self !== 'undefined' ? self : this);

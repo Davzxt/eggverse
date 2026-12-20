@@ -1,0 +1,284 @@
+/* Eggverse Studio: build Nests with parts, write Lua scripts, play-test and publish. */
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var SE = window.ShellEngine, M = SE.M, hex = SE.hex, Store = window.EggStore, UN = window.EggUserNests, F = window.EggFilter, CFG = window.EGG_CONFIG || {};
+  var esc = function (s) { return String(s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); };
+  var PALETTE = ['#f2f0e6', '#a3a2a5', '#5f6064', '#2b2b2e', '#c4281c', '#e84a5f', '#ff7fb0', '#f06414', '#f5a623', '#f5cd30', '#fff6b0', '#e8b923', '#a0703c', '#5e3d22', '#e4cf8f', '#4b974b', '#3f8f3a', '#4bd18a', '#1fa39a', '#3b8fd6', '#0d69ac', '#2c3e74', '#8b6fc9', '#ff4a1c'];
+  var FLAGS = [['spawn', 'Spawn point'], ['win', 'Finish (win)'], ['kill', 'Deadly'], ['lava', 'Lava look + deadly'], ['water', 'Water look'], ['noCollide', 'Walk through'], ['invisible', 'Invisible'], ['smooth', 'Smooth (no studs)']];
+
+  /* ---------------- project state ---------------- */
+  var store = UN.projects(), proj = null, parts = [], sel = null, undoS = [], redoS = [], dirtyStatic = true, curScript = null, tool = 'select', color = '#c4281c', unsaved = false;
+  function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+  function snapshot() { return JSON.stringify({ parts: parts, scripts: proj.data.scripts }); }
+  function pushUndo() { undoS.push(snapshot()); if (undoS.length > 80) undoS.shift(); redoS = []; markUnsaved(); }
+  function restore(s) { var o = JSON.parse(s); parts = o.parts; proj.data.scripts = o.scripts; sel = null; refreshAll(); }
+  function markUnsaved() { unsaved = true; $('saved').textContent = 'Not saved'; }
+  function save(quiet) {
+    if (!proj) return false;
+    proj.data.parts = parts; proj.updated = Date.now();
+    store = UN.projects(); store.projects[proj.id] = proj;
+    if (!UN.saveProjects(store)) { toast('Could not save: this device is out of space'); return false; }
+    unsaved = false; $('saved').textContent = 'Saved'; if (!quiet) toast('Saved on this device');
+    return true;
+  }
+  function openProject(p) {
+    proj = p; parts = p.data.parts; undoS = []; redoS = []; sel = null; curScript = null;
+    document.title = (p.title || 'Untitled') + ' · Eggverse Studio';
+    eng.setSky(window.EggNests.SKIES[(p.data.settings || {}).sky] || window.EggNests.SKIES.day);
+    $('home').hidden = true; $('editor').hidden = true; unsaved = false; $('saved').textContent = 'Saved';
+    var bb = UN.bounds(UN.boxesOf(p.data)); cam.target = bb.c.slice(); cam.dist = Math.min(160, bb.r * 1.6); cam.yaw = .7; cam.pitch = .55;
+    refreshAll(); out('Opened "' + (p.title || 'Untitled') + '"');
+  }
+  function newProject(t) {
+    var p = { id: uid(), title: t.id === 'baseplate' ? 'My Nest' : 'My ' + t.name, desc: t.desc, tag: t.id === 'obby' ? 'Obby' : t.id === 'hangout' ? 'Hangout' : 'Other', color: t.color, data: t.make(), created: Date.now(), updated: Date.now(), publishedId: null };
+    store = UN.projects(); store.projects[p.id] = p; UN.saveProjects(store); openProject(p);
+  }
+
+  /* ---------------- home (projects) ---------------- */
+  function renderHome() {
+    $('templates').innerHTML = window.EggStudioTemplates.map(function (t) { return '<button class="tcard" data-t="' + t.id + '"><i style="background:' + t.color + '"></i><b>' + esc(t.name) + '</b><span>' + esc(t.desc) + '</span></button>'; }).join('');
+    store = UN.projects();
+    var list = Object.keys(store.projects).map(function (k) { return store.projects[k]; }).sort(function (a, b) { return b.updated - a.updated; });
+    $('projects').innerHTML = list.map(function (p) { return '<div class="prow"><i style="background:' + esc(p.color || '#1fa39a') + '"></i><b>' + esc(p.title || 'Untitled') + '</b><span>' + (p.data.parts || []).length + ' parts · ' + (p.data.scripts || []).length + ' scripts · ' + new Date(p.updated).toLocaleString() + (p.publishedId ? ' · published' : '') + '</span><button class="btn" data-open="' + p.id + '">Open</button><button class="btn grey" data-del="' + p.id + '">Delete</button></div>'; }).join('') || '<p>No projects yet. Pick a template above.</p>';
+    $('homeClose').hidden = !proj;
+  }
+  $('home').addEventListener('click', function (e) {
+    var t = e.target.closest('[data-t]'), o = e.target.closest('[data-open]'), d = e.target.closest('[data-del]');
+    if (t) newProject(window.EggStudioTemplates.filter(function (x) { return x.id === t.dataset.t; })[0]);
+    if (o) openProject(UN.projects().projects[o.dataset.open]);
+    if (d && confirm('Delete this project from this device? This cannot be undone.')) { store = UN.projects(); delete store.projects[d.dataset.del]; UN.saveProjects(store); if (proj && proj.id === d.dataset.del) proj = null; renderHome(); }
+  });
+  $('homeClose').onclick = function () { if (proj) $('home').hidden = true; };
+  $('bHome').onclick = function () { if (proj && unsaved) save(true); renderHome(); $('home').hidden = false; };
+  $('imp').onchange = function () {
+    var f = this.files[0]; if (!f) return;
+    if (f.size > 2e6) { toast('That file is too big (2 MB max)'); return; }
+    var r = new FileReader();
+    r.onload = function () {
+      try {
+        var o = JSON.parse(r.result); if (!o || !o.data || !Array.isArray(o.data.parts)) throw new Error('not a .nest file');
+        o.data.parts = o.data.parts.filter(function (p) { return p && isFinite(p.x) && isFinite(p.y) && isFinite(p.z) && p.w > 0 && p.h > 0 && p.d > 0 && /^#[0-9a-f]{6}$/i.test(p.c); }).slice(0, 6000);
+        o.data.scripts = (o.data.scripts || []).filter(function (s) { return s && typeof s.source === 'string'; }).slice(0, 30).map(function (s) { return { name: String(s.name || 'Script').slice(0, 40), source: s.source.slice(0, 40000) }; });
+        var p = { id: uid(), title: String(o.title || 'Imported Nest').slice(0, 40), desc: String(o.desc || '').slice(0, 300), tag: o.tag || 'Other', color: /^#[0-9a-f]{6}$/i.test(o.color) ? o.color : '#1fa39a', data: o.data, created: Date.now(), updated: Date.now() };
+        store = UN.projects(); store.projects[p.id] = p; UN.saveProjects(store); openProject(p);
+      } catch (e) { toast('Could not import: ' + e.message); }
+    };
+    r.readAsText(f);
+  };
+
+  /* ---------------- 3D view ---------------- */
+  var cv = $('view'), eng = SE.create(cv, {}), cam = { target: [0, 0, 0], dist: 70, yaw: .7, pitch: .55 }, keys = {}, hover = null;
+  function resize() { var r = cv.getBoundingClientRect(), d = Math.min(1.5, window.devicePixelRatio || 1); eng.resize(Math.max(1, Math.round(r.width * d)), Math.max(1, Math.round(r.height * d))); }
+  addEventListener('resize', resize);
+  function camEye() { var cp = Math.cos(cam.pitch); return [cam.target[0] + Math.sin(cam.yaw) * cp * cam.dist, cam.target[1] + Math.sin(cam.pitch) * cam.dist, cam.target[2] + Math.cos(cam.yaw) * cp * cam.dist]; }
+  function boxes() { return parts.map(function (p, i) { var b = { x: p.x, y: p.y, z: p.z, w: p.w, h: p.h, d: p.d, c: hex(p.c), i: i }; if (p.lava) b.lava = 1; if (p.smooth || p.water) b.smooth = 1; if (p.invisible) b.hidden = 1; return b; }); }
+  var cache = [];
+  function rayAt(px, py) { var r = cv.getBoundingClientRect(); return eng.ray((px - r.left) / r.width * 2 - 1, -((py - r.top) / r.height * 2 - 1)); }
+  function pick(px, py) { var r = rayAt(px, py); return SE.rayBoxes(r.o, r.d, cache, 2000); }
+  var last = performance.now(), T = 0;
+  function frame(t) {
+    requestAnimationFrame(frame);
+    var dt = Math.min(.05, (t - last) / 1000); last = t; T += dt;
+    if (document.activeElement === cv || document.activeElement === document.body) {
+      var sp = cam.dist * .9 * dt, fx = -Math.sin(cam.yaw), fz = -Math.cos(cam.yaw);
+      if (keys.KeyW) { cam.target[0] += fx * sp; cam.target[2] += fz * sp; } if (keys.KeyS) { cam.target[0] -= fx * sp; cam.target[2] -= fz * sp; }
+      if (keys.KeyA) { cam.target[0] += fz * sp; cam.target[2] -= fx * sp; } if (keys.KeyD) { cam.target[0] -= fz * sp; cam.target[2] += fx * sp; }
+      if (keys.KeyE) cam.target[1] += sp; if (keys.KeyQ) cam.target[1] -= sp;
+    }
+    if (!proj) return;
+    if (dirtyStatic) { cache = boxes(); eng.setStatic(cache); dirtyStatic = false; }
+    var list = [];
+    parts.forEach(function (p, i) { if (p.invisible) list.push({ mesh: 'cube', m: M.chain(M.T(p.x + p.w / 2, p.y + p.h / 2, p.z + p.d / 2), M.S(p.w, p.h, p.d)), c: hex(p.c), alpha: .3 }); });
+    var s = sel != null ? parts[sel] : null;
+    if (s) list.push({ mesh: 'cube', m: M.chain(M.T(s.x + s.w / 2, s.y + s.h / 2, s.z + s.d / 2), M.S(s.w + .25, s.h + .25, s.d + .25)), c: [.2, .6, 1], alpha: .28 + .1 * Math.sin(T * 6), glow: .8 });
+    if (hover && tool === 'add') { var g = ghostAt(hover); if (g) list.push({ mesh: 'cube', m: M.chain(M.T(g.x + g.w / 2, g.y + g.h / 2, g.z + g.d / 2), M.S(g.w, g.h, g.d)), c: hex(color), alpha: .45 }); }
+    eng.render({ eye: camEye(), target: cam.target, fov: 1, far: 1500 }, list, T);
+  }
+
+  /* ---------------- input ---------------- */
+  var drag = null;
+  cv.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  cv.addEventListener('pointerdown', function (e) {
+    cv.focus(); try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+    drag = { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, b: e.button, moved: false, part: null };
+    if (e.button === 0 && tool === 'move') { var h = pick(e.clientX, e.clientY); if (h && h.box.i === sel) { pushUndo(); drag.part = { y: parts[sel].y + parts[sel].h, off: null }; } }
+  });
+  cv.addEventListener('pointermove', function (e) {
+    if (!drag) { if (tool === 'add') hover = pick(e.clientX, e.clientY); return; }
+    var dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY;
+    if (Math.hypot(drag.x - drag.sx, drag.y - drag.sy) > 4) drag.moved = true;
+    if (drag.part && sel != null) { // drag on a horizontal plane at the part's top
+      var r = rayAt(e.clientX, e.clientY), p = parts[sel]; if (Math.abs(r.d[1]) < 1e-4) return;
+      var t = (drag.part.y - r.o[1]) / r.d[1]; if (t < 0) return;
+      var hx = r.o[0] + r.d[0] * t, hz = r.o[2] + r.d[2] * t;
+      if (!drag.part.off) drag.part.off = [p.x - hx, p.z - hz];
+      var nx = Math.round(hx + drag.part.off[0]), nz = Math.round(hz + drag.part.off[1]);
+      if (nx !== p.x || nz !== p.z) { p.x = nx; p.z = nz; dirtyStatic = true; renderProps(); }
+      return;
+    }
+    if (drag.b === 2 || drag.b === 1 || (drag.b === 0 && tool !== 'move' && drag.moved && e.pointerType !== 'mouse')) { cam.yaw -= dx * .006; cam.pitch = Math.max(-.2, Math.min(1.5, cam.pitch + dy * .005)); }
+  });
+  cv.addEventListener('pointerup', function (e) {
+    var d = drag; drag = null; if (!d || d.moved || d.b !== 0) return;
+    var h = pick(e.clientX, e.clientY);
+    if (tool === 'add') { if (h) addPart(h); return; }
+    if (tool === 'paint') { if (h) { pushUndo(); parts[h.box.i].c = color; dirtyStatic = true; select(h.box.i); } return; }
+    select(h ? h.box.i : null);
+  });
+  cv.addEventListener('wheel', function (e) { e.preventDefault(); cam.dist = Math.max(4, Math.min(600, cam.dist * (1 + Math.max(-.3, Math.min(.3, e.deltaY * .001))))); }, { passive: false });
+  addEventListener('keydown', function (e) {
+    var inField = /INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || '');
+    if ((e.ctrlKey || e.metaKey) && e.code === 'KeyS') { e.preventDefault(); save(); return; }
+    if (inField) return;
+    if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') { e.preventDefault(); undo(); return; }
+    if ((e.ctrlKey || e.metaKey) && (e.code === 'KeyY' || (e.shiftKey && e.code === 'KeyZ'))) { e.preventDefault(); redo(); return; }
+    if ((e.ctrlKey || e.metaKey) && e.code === 'KeyD') { e.preventDefault(); dup(); return; }
+    if (e.code === 'Delete' || e.code === 'Backspace') { del(); return; }
+    if (/^Digit[1-4]$/.test(e.code)) { setTool(['select', 'move', 'add', 'paint'][+e.code.slice(5) - 1]); return; }
+    if (e.code === 'KeyF' && sel != null) { var p = parts[sel]; cam.target = [p.x + p.w / 2, p.y + p.h / 2, p.z + p.d / 2]; cam.dist = Math.max(12, Math.max(p.w, p.h, p.d) * 2.5); return; }
+    if (sel != null && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown'].indexOf(e.code) >= 0) {
+      e.preventDefault(); pushUndo(); var q = parts[sel], st = e.shiftKey ? 1 : (e.altKey ? .2 : 1), fw = Math.abs(Math.sin(cam.yaw)) > Math.abs(Math.cos(cam.yaw));
+      var dir = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[e.code];
+      if (dir) { var ax = dir[0], az = dir[1]; if (fw) { var tmp = ax; ax = az * (Math.sin(cam.yaw) > 0 ? 1 : -1); az = -tmp * (Math.sin(cam.yaw) > 0 ? 1 : -1); } else if (Math.cos(cam.yaw) < 0) { ax = -ax; az = -az; } q.x = round(q.x + ax * st); q.z = round(q.z + az * st); }
+      if (e.code === 'PageUp') q.y = round(q.y + st); if (e.code === 'PageDown') q.y = round(q.y - st);
+      dirtyStatic = true; renderProps(); return;
+    }
+    keys[e.code] = true;
+  });
+  addEventListener('keyup', function (e) { keys[e.code] = false; });
+  addEventListener('blur', function () { keys = {}; });
+  function round(v) { return Math.round(v * 100) / 100; }
+
+  /* ---------------- editing ---------------- */
+  function ghostAt(h) {
+    var w = 4, hh = 1, d = 2, c = h.p.map(function (v, i) { return v + h.n[i] * ([w, hh, d][i] * .5 + .01); });
+    return { x: Math.round(c[0] - w / 2), y: Math.round(c[1] - hh / 2), z: Math.round(c[2] - d / 2), w: w, h: hh, d: d };
+  }
+  function addPart(h) {
+    if (parts.length >= 6000) { toast('6000 parts is the most a Nest can have'); return; }
+    var g = ghostAt(h); pushUndo();
+    parts.push({ name: 'Part', x: g.x, y: g.y, z: g.z, w: g.w, h: g.h, d: g.d, c: color }); dirtyStatic = true; select(parts.length - 1);
+  }
+  function dup() { if (sel == null) return; pushUndo(); var c = JSON.parse(JSON.stringify(parts[sel])); c.x += 1; c.y += c.h; delete c.spawn; parts.push(c); dirtyStatic = true; select(parts.length - 1); }
+  function del() { if (sel == null) return; pushUndo(); parts.splice(sel, 1); sel = null; dirtyStatic = true; refreshAll(); }
+  function undo() { if (!undoS.length) return; redoS.push(snapshot()); restore(undoS.pop()); markUnsaved(); }
+  function redo() { if (!redoS.length) return; undoS.push(snapshot()); restore(redoS.pop()); markUnsaved(); }
+  function select(i) { sel = i == null ? null : i; renderExplorer(); renderProps(); }
+  function setTool(t) { tool = t; hover = null; Array.prototype.forEach.call($('tools').children, function (b) { b.classList.toggle('on', b.dataset.tool === t); }); cv.style.cursor = t === 'add' ? 'copy' : t === 'move' ? 'move' : t === 'paint' ? 'crosshair' : 'default'; }
+  $('tools').onclick = function (e) { var b = e.target.closest('[data-tool]'); if (b) setTool(b.dataset.tool); };
+  $('bDup').onclick = dup; $('bDel').onclick = del; $('bUndo').onclick = undo; $('bRedo').onclick = redo; $('bSave').onclick = function () { save(); };
+
+  /* ---------------- panels ---------------- */
+  function refreshAll() { dirtyStatic = true; renderExplorer(); renderProps(); renderScripts(); }
+  function renderExplorer() {
+    var q = $('xq').value.trim().toLowerCase(), html = '', n = 0;
+    for (var i = 0; i < parts.length && n < 400; i++) {
+      var p = parts[i]; if (q && String(p.name).toLowerCase().indexOf(q) < 0) continue; n++;
+      html += '<div class="xi' + (i === sel ? ' on' : '') + '" data-i="' + i + '"><i style="background:' + esc(p.c) + '"></i>' + esc(p.name || 'Part') + (p.spawn ? ' <em>spawn</em>' : p.win ? ' <em>finish</em>' : p.checkpoint ? ' <em>cp ' + p.checkpoint + '</em>' : '') + '</div>';
+    }
+    if (parts.length > 400 && n >= 400) html += '<div class="xi more">…use the filter to find more</div>';
+    $('explorer').innerHTML = html || '<p class="empty">No parts. Use ＋ Part.</p>';
+  }
+  $('xq').oninput = renderExplorer;
+  $('explorer').onclick = function (e) { var x = e.target.closest('[data-i]'); if (x) { select(+x.dataset.i); } };
+  $('explorer').ondblclick = function () { if (sel != null) { var p = parts[sel]; cam.target = [p.x + p.w / 2, p.y + p.h / 2, p.z + p.d / 2]; } };
+  function num(n, v) { return '<label>' + n + '<input type="number" step="any" data-k="' + n.toLowerCase() + '" value="' + v + '"></label>'; }
+  function renderProps() {
+    if (sel == null || !parts[sel]) { $('props').innerHTML = '<p class="empty">Select a part to edit it.<br><br>Tip: press <b>F</b> to look at the selected part.</p>'; return; }
+    var p = parts[sel];
+    $('props').innerHTML = '<label>Name<input data-k="name" maxlength="40" value="' + esc(p.name || 'Part') + '"></label>' +
+      '<div class="tri"><b>Position</b>' + num('X', p.x) + num('Y', p.y) + num('Z', p.z) + '</div><div class="tri"><b>Size</b>' + num('W', p.w) + num('H', p.h) + num('D', p.d) + '</div>' +
+      '<label>Color<input type="color" data-k="c" value="' + esc(p.c) + '"></label>' +
+      FLAGS.map(function (f) { return '<label class="ck"><input type="checkbox" data-f="' + f[0] + '"' + (p[f[0]] ? ' checked' : '') + '> ' + f[1] + '</label>'; }).join('') +
+      '<label>Checkpoint number (0 = none)<input type="number" min="0" max="999" data-k="checkpoint" value="' + (p.checkpoint || 0) + '"></label>' +
+      '<p class="note">Scripts find this part with <code>world.find("' + esc(p.name || 'Part') + '")</code></p>';
+  }
+  $('props').addEventListener('change', function (e) {
+    var el = e.target, p = parts[sel]; if (!p) return; pushUndo();
+    if (el.dataset.f) { if (el.checked) p[el.dataset.f] = 1; else delete p[el.dataset.f]; }
+    else {
+      var k = el.dataset.k, v = el.value;
+      if (k === 'name') { var r = F.check(v); if (r.action === 'blocked') { toast('That name is not allowed'); renderProps(); return; } p.name = v.slice(0, 40) || 'Part'; }
+      else if (k === 'c') { p.c = v; color = v; renderPal(); }
+      else if (k === 'checkpoint') { var c = Math.max(0, Math.floor(+v || 0)); if (c) p.checkpoint = c; else delete p.checkpoint; }
+      else { var map = { x: 'x', y: 'y', z: 'z', w: 'w', h: 'h', d: 'd' }, f = +v; if (!isFinite(f)) return; if ('whd'.indexOf(k) >= 0) f = Math.max(.1, Math.min(1024, f)); else f = Math.max(-4000, Math.min(4000, f)); p[map[k]] = round(f); }
+    }
+    dirtyStatic = true; renderExplorer();
+  });
+  function renderPal() { $('pal').innerHTML = PALETTE.map(function (c) { return '<button data-c="' + c + '" style="background:' + c + '"' + (c === color ? ' class="on"' : '') + ' aria-label="' + c + '"></button>'; }).join(''); }
+  $('pal').onclick = function (e) { var b = e.target.closest('[data-c]'); if (!b) return; color = b.dataset.c; renderPal(); if (sel != null && tool !== 'paint') { pushUndo(); parts[sel].c = color; dirtyStatic = true; renderProps(); renderExplorer(); } };
+
+  /* ---------------- scripts ---------------- */
+  function renderScripts() {
+    var s = proj ? proj.data.scripts || (proj.data.scripts = []) : [];
+    $('scripts').innerHTML = s.map(function (x, i) { return '<div class="xi' + (curScript === i ? ' on' : '') + '" data-s="' + i + '">📜 ' + esc(x.name) + '</div>'; }).join('') || '<p class="empty">No scripts.</p>';
+  }
+  $('scripts').onclick = function (e) { var x = e.target.closest('[data-s]'); if (x) openScript(+x.dataset.s); };
+  $('bNewScript').onclick = function () { if (!proj) return; var s = proj.data.scripts; if (s.length >= 30) { toast('30 scripts is the most'); return; } pushUndo(); s.push({ name: 'Script' + (s.length + 1), source: '-- New script\nprint("Hello from " .. script.name)\n' }); renderScripts(); openScript(s.length - 1); };
+  function openScript(i) { commitScript(); curScript = i; var s = proj.data.scripts[i]; $('edName').textContent = s.name; $('code').value = s.source; $('editor').hidden = false; lines(); renderScripts(); $('code').focus(); }
+  function commitScript() { if (curScript == null || !proj || !proj.data.scripts[curScript]) return; var s = proj.data.scripts[curScript]; if (s.source !== $('code').value) { s.source = $('code').value.slice(0, 40000); markUnsaved(); } }
+  function lines() { var n = $('code').value.split('\n').length, t = ''; for (var i = 1; i <= n; i++) t += i + '\n'; $('edLines').textContent = t; $('edLines').scrollTop = $('code').scrollTop; }
+  $('code').addEventListener('input', function () { lines(); commitScript(); });
+  $('code').addEventListener('scroll', function () { $('edLines').scrollTop = this.scrollTop; });
+  $('code').addEventListener('keydown', function (e) {
+    if (e.key === 'Tab') { e.preventDefault(); var t = this, a = t.selectionStart; t.value = t.value.slice(0, a) + '  ' + t.value.slice(t.selectionEnd); t.selectionStart = t.selectionEnd = a + 2; lines(); commitScript(); }
+    else if (e.key === 'Enter') { var t2 = this, b = t2.selectionStart, ls = t2.value.lastIndexOf('\n', b - 1) + 1, ind = /^\s*/.exec(t2.value.slice(ls, b))[0]; if (/(then|do|function\s*\(.*\)|else|repeat|\{)\s*$/.test(t2.value.slice(ls, b))) ind += '  '; e.preventDefault(); t2.value = t2.value.slice(0, b) + '\n' + ind + t2.value.slice(t2.selectionEnd); t2.selectionStart = t2.selectionEnd = b + 1 + ind.length; lines(); commitScript(); }
+  });
+  $('edClose').onclick = function () { commitScript(); curScript = null; $('editor').hidden = true; renderScripts(); };
+  $('edRename').onclick = function () { var s = proj.data.scripts[curScript]; var n = prompt('Script name', s.name); if (n && F.check(n).action !== 'blocked') { s.name = n.slice(0, 40); $('edName').textContent = s.name; renderScripts(); markUnsaved(); } };
+  $('edDel').onclick = function () { if (!confirm('Delete this script?')) return; pushUndo(); proj.data.scripts.splice(curScript, 1); curScript = null; $('editor').hidden = true; renderScripts(); };
+
+  /* ---------------- settings, play, publish ---------------- */
+  $('bSettings').onclick = function () {
+    if (!proj) return; var f = $('setForm'), s = proj.data.settings || (proj.data.settings = {});
+    f.title.value = proj.title || ''; f.desc.value = proj.desc || ''; f.tag.value = proj.tag || 'Other'; f.color.value = proj.color || '#1fa39a'; f.sky.value = s.sky || 'day'; f.maxPlayers.value = s.maxPlayers || 12;
+    ['build', 'paint', 'delete'].forEach(function (t) { f['t_' + t].checked = (s.tools || []).indexOf(t) >= 0; });
+    $('settings').hidden = false;
+  };
+  $('setForm').onsubmit = function (e) {
+    e.preventDefault(); var f = this, s = proj.data.settings;
+    if (F.check(f.title.value).action !== 'ok') { toast('That title is not allowed'); return; }
+    if (F.check(f.desc.value, { max: 300 }).action === 'blocked') { toast('The description breaks the Community Rules'); return; }
+    proj.title = f.title.value.trim().slice(0, 40); proj.desc = f.desc.value.trim().slice(0, 300); proj.tag = f.tag.value; proj.color = f.color.value;
+    s.sky = f.sky.value; s.maxPlayers = Math.max(1, Math.min(24, +f.maxPlayers.value || 12)); s.tools = ['build', 'paint', 'delete'].filter(function (t) { return f['t_' + t].checked; });
+    eng.setSky(window.EggNests.SKIES[s.sky]); $('settings').hidden = true; save(true); document.title = proj.title + ' · Eggverse Studio';
+  };
+  document.addEventListener('click', function (e) { if (e.target.closest('[data-close]')) e.target.closest('.modal').hidden = true; });
+  $('bExport').onclick = function () {
+    commitScript(); proj.data.parts = parts;
+    var blob = new Blob([JSON.stringify({ format: 'eggverse-nest', version: 1, title: proj.title, desc: proj.desc, tag: proj.tag, color: proj.color, data: proj.data })], { type: 'application/json' });
+    var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = (proj.title || 'nest').replace(/[^\w-]+/g, '_') + '.nest'; a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+  };
+  function check() { // problems that stop a Nest from working
+    var w = [];
+    if (!parts.some(function (p) { return p.spawn; })) w.push('No spawn point: players will start at (0, 2, 0). Tick "Spawn point" on a part.');
+    proj.data.scripts.forEach(function (s) { var lits = s.source.match(/"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g) || []; lits.forEach(function (l) { if (F.check(l.slice(1, -1)).action === 'blocked') w.push('Script "' + s.name + '" has text that breaks the rules: ' + l.slice(0, 40)); }); });
+    return w;
+  }
+  $('bPlay').onclick = function () { commitScript(); if (!save(true)) return; check().forEach(function (m) { out(m, true); }); var win = window.open('/play.html?nest=local:' + proj.id, '_blank'); if (!win) location.href = '/play.html?nest=local:' + proj.id; };
+  $('bPublish').onclick = function () {
+    commitScript(); if (!save(true)) return;
+    if (!CFG.server) { toast('Publishing needs the online server. You can still export a .nest file.'); return; }
+    if (!Store.loggedIn()) { toast('Log in on the Eggverse home page to publish'); return; }
+    var w = check().filter(function (m) { return /rules/.test(m); }); if (w.length) { w.forEach(function (m) { out(m, true); }); toast('Fix the problems in Output first'); return; }
+    if (!confirm('Publish "' + proj.title + '" so everyone can play it? You can update it later by publishing again.')) return;
+    Store.api('/nests/publish', { id: proj.publishedId || undefined, title: proj.title, desc: proj.desc, tag: proj.tag, color: proj.color, data: { parts: parts, scripts: proj.data.scripts, settings: proj.data.settings } })
+      .then(function (j) { proj.publishedId = j.nest.id; save(true); out('Published! Link: ' + location.origin + '/play.html?nest=u-' + j.nest.id); toast('Published!', 'Find it in Games → Community'); if (j.badges && j.badges.length) toast('New badge: Builder!', 'You got the Builder\'s Hard Hat'); })
+      .catch(function (e) { out('Publish failed: ' + e.message, true); toast('Publish failed: ' + e.message); });
+  };
+
+  /* ---------------- output & toast ---------------- */
+  function out(t, err) { var d = document.createElement('div'); if (err) d.className = 'err'; d.textContent = '[' + new Date().toLocaleTimeString() + '] ' + t; $('outLog').appendChild(d); $('outLog').scrollTop = 1e9; while ($('outLog').children.length > 200) $('outLog').firstChild.remove(); }
+  $('outClear').onclick = function () { $('outLog').innerHTML = ''; };
+  var tt = null;
+  function toast(t, sub) { var el = $('toast'); el.innerHTML = esc(t) + (sub ? '<small>' + esc(sub) + '</small>' : ''); el.classList.add('on'); clearTimeout(tt); tt = setTimeout(function () { el.classList.remove('on'); }, 2600); }
+  addEventListener('beforeunload', function (e) { commitScript(); if (unsaved) { save(true); } });
+
+  /* ---------------- boot ---------------- */
+  renderPal(); renderHome(); resize(); requestAnimationFrame(frame);
+  Store.refresh();
+  var open = new URLSearchParams(location.search).get('project');
+  if (open && store.projects[open]) openProject(store.projects[open]);
+  out('Eggverse Studio ready · Shell Engine ' + SE.version + ' · ' + (eng.mode === 'webgl' ? 'WebGL' : 'Canvas mode'));
+})();
