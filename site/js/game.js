@@ -105,6 +105,7 @@
   /* parts with a real shape or a tilt: the Eggo (three balls stacked) is pushed out of the part's true shape */
   var obbs = boxes.filter(function (b) { return b.obb && !b.ghost && !b.kill; });
   var climbs = boxes.filter(function (b) { return b.climb; });
+  var seats = boxes.filter(function (b) { return b.seat; });
   function obbInfo(b) {
     if (b._o) return b._o;
     var r = b.r || [1, 0, 0, 0, 1, 0, 0, 0, 1], s = b.s || [b.w, b.h, b.d];
@@ -215,6 +216,19 @@
       if (a.dead <= 0) respawnActor(a);
       return;
     }
+    // seats: sit by touching one, jump to get up (a VehicleSeat passes the move keys to the game's scripts)
+    if (a.seat) {
+      var sb = a.seat;
+      if (jump && !a.seatJ) { leaveSeat(a, true); }
+      else {
+        a.seatJ = jump;
+        a.p = [sb.x + sb.w / 2, sb.y + sb.h - 1.5, sb.z + sb.d / 2]; a.v = [0, 0, 0]; a.walk = 0; a.ground = true; a.air = false; a.climbing = false;
+        if (sb.yaw != null) a.yaw = sb.yaw;
+        if (a.isMe && sb.seat === 2 && luaOn) { var inp = a.inp || [0, 0], th = Math.round(inp[1]), stv = Math.round(inp[0]); if (th !== a.seatTh || stv !== a.seatSt) { a.seatTh = th; a.seatSt = stv; window.EggLua.seat(sb.pid, th, stv); } }
+        return;
+      }
+    }
+    if (a.seatCool > 0) a.seatCool -= dt;
     var speed = a.speed != null ? a.speed : 16, mx = ix * speed, mz = iz * speed;
     a.v[0] = mx; a.v[2] = mz;
     var sp = Math.hypot(mx, mz);
@@ -239,6 +253,21 @@
     } else moveAxis(a, 1, a.v[1] * dt);
     a.air = !a.ground;
     if (a.p[1] < fallY) crack(a, 'You fell off the world!');
+    if (a.isMe && seats.length && !a.dead && !(a.seatCool > 0)) for (var si2 = 0; si2 < seats.length; si2++) {
+      var s2 = seats[si2]; if (s2.seatOff || s2.hidden && !s2.invis) continue;
+      if (a.p[0] > s2.x - .7 && a.p[0] < s2.x + s2.w + .7 && a.p[2] > s2.z - .7 && a.p[2] < s2.z + s2.d + .7 && a.p[1] > s2.y - 3 && a.p[1] < s2.y + s2.h + 1.2) { sitOn(a, s2, jump); break; }
+    }
+  }
+  function sitOn(a, b, jumpHeld) {
+    if (a.seat === b) return;
+    a.seat = b; a.seatJ = !!jumpHeld; a.seatTh = a.seatSt = 0; a.emote = null;
+    if (a.isMe && luaOn) window.EggLua.seat(b.pid || 0, 0, 0);
+  }
+  function leaveSeat(a, jumped) {
+    if (!a.seat) return;
+    var b = a.seat; a.seat = null; a.seatCool = 1;
+    a.p[1] = b.y + b.h + .1; if (jumped) a.v[1] = a.jumpPower != null ? a.jumpPower : 36;
+    if (a.isMe && luaOn) window.EggLua.seat(0, 0, 0);
   }
   function respawnActor(a) {
     var sp = null;
@@ -257,7 +286,7 @@
   function damage(a, n, msg) { if (a.dead) return; a.hp = Math.max(0, a.hp - n); if (a.isMe) { sfx('hurt'); updateHealth(); } if (a.hp <= 0) crack(a, msg); }
   function actorState(a, t) {
     var held = a.isMe ? heldGear : (a.eq != null ? gearModels[a.eq] : null);
-    var st = { p: a.p, yaw: a.yaw, walk: a.walk, phase: a.phase, air: a.air && !a.dead && !a.climbing, emote: a.emote, t: t || now, climb: !!a.climbing && !a.ground, hold: !!(held && held.model && held.model.length) };
+    var st = { p: a.p, yaw: a.yaw, walk: a.walk, phase: a.phase, air: a.air && !a.dead && !a.climbing, emote: a.emote, t: t || now, climb: !!a.climbing && !a.ground, sit: !!(a.seat || a.sitting), hold: !!(held && held.model && held.model.length) };
     if (a.swingT != null) { st.swing = (now - a.swingT) / .35; st.hold = true; if (st.swing > 1) a.swingT = null; }
     if (a.anim) st.pose = animPose(a);
     return st;
@@ -299,7 +328,7 @@
       else if (q.shape === 'cyl') { var dd = Math.min(s3[1], s3[2]); m = M.chain(W, M.RZ(Math.PI / 2), M.S(dd, s3[0], dd)); mesh = 'cyl'; }
       else if (q.shape === 'wedge') { m = M.chain(W, M.S(s3[0], s3[1], s3[2]), M.RY(Math.PI)); mesh = 'wedge'; }
       else if (q.shape === 'cwedge') { m = M.chain(W, M.S(s3[0], s3[1], s3[2])); mesh = 'cwedge'; }
-      else m = M.chain(W, M.S(s3[0], s3[1], s3[2]));
+      else { m = M.chain(W, M.S(s3[0], s3[1], s3[2])); if (q.shape === 'mesh' && SE.hasMesh(q.mesh)) mesh = q.mesh; }
       if (q.alpha != null && q.alpha < .02) return;
       var it = { mesh: mesh, m: m, c: hex(q.c || '#a3a2a5') }; if (q.alpha != null && q.alpha < .97) it.alpha = q.alpha;
       list.push(it);
@@ -319,9 +348,44 @@
   function baseTools() { return ['walk'].concat(nest.tools).concat(nest.gear ? [] : ['toss']); }
   toolList = baseTools();
   function tdef(k) { if (/^gear:/.test(k)) { var g = gearById(+k.slice(5)); return [g ? g.name : 'Tool', '🛠️', g && g.tip]; } return TOOLDEF[k]; }
+  // a tool's picture in the hotbar: its own image (an Eggverse asset id in TextureId), or a drawing of its parts seen from the side
+  var gearIcons = {};
+  function gearIcon(id) {
+    if (gearIcons[id] !== undefined) return gearIcons[id];
+    var g = gearById(id), gm = g && g.node != null ? gearModels[g.node] : null;
+    if (g && g.icon && /^ast_[a-f0-9]{10}$/.test(g.icon)) return (gearIcons[id] = assetUrl(g.icon));
+    if (!gm || !gm.model || !gm.model.length) return (gearIcons[id] = null);
+    var polys = [], lo = [1e9, 1e9], hi = [-1e9, -1e9];
+    gm.model.forEach(function (q) {
+      if (q.alpha != null && q.alpha < .1) return;
+      var m = c4(q.m), s = q.s, pts = [], zs = 0;
+      for (var i = 0; i < 8; i++) {
+        var p = M.pt(m, [(i & 1 ? .5 : -.5) * s[0], (i & 2 ? .5 : -.5) * s[1], (i & 4 ? .5 : -.5) * s[2]]);
+        var x = p[2] * .94 + p[0] * .34, y = p[1]; zs += p[0] * .94 - p[2] * .34; pts.push([x, y]);
+        lo = [Math.min(lo[0], x), Math.min(lo[1], y)]; hi = [Math.max(hi[0], x), Math.max(hi[1], y)];
+      }
+      polys.push({ pts: hull(pts), c: q.c || '#a3a2a5', z: zs / 8 });
+    });
+    if (!polys.length) return (gearIcons[id] = null);
+    var cvs = document.createElement('canvas'); cvs.width = cvs.height = 64; var x = cvs.getContext('2d');
+    var sc = 54 / Math.max(hi[0] - lo[0], hi[1] - lo[1], .1), ox = 32 - (lo[0] + hi[0]) / 2 * sc, oy = 32 + (lo[1] + hi[1]) / 2 * sc;
+    polys.sort(function (a, b) { return a.z - b.z; }).forEach(function (pg) {
+      x.beginPath(); pg.pts.forEach(function (p, i) { var px = ox + p[0] * sc, py = oy - p[1] * sc; if (i) x.lineTo(px, py); else x.moveTo(px, py); }); x.closePath();
+      x.fillStyle = pg.c; x.fill(); x.strokeStyle = 'rgba(0,0,0,.45)'; x.lineWidth = 1.5; x.stroke();
+    });
+    return (gearIcons[id] = cvs.toDataURL());
+  }
+  function hull(p) { // convex hull (monotone chain) of 2D points
+    p = p.slice().sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; });
+    function cr(o, a, b) { return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]); }
+    var L = [], U = [];
+    p.forEach(function (q) { while (L.length >= 2 && cr(L[L.length - 2], L[L.length - 1], q) <= 0) L.pop(); L.push(q); });
+    for (var i = p.length - 1; i >= 0; i--) { var q = p[i]; while (U.length >= 2 && cr(U[U.length - 2], U[U.length - 1], q) <= 0) U.pop(); U.push(q); }
+    return L.slice(0, -1).concat(U.slice(0, -1));
+  }
   function gearById(id) { for (var i = 0; i < gear.length; i++) if (gear[i].id === id) return gear[i]; return null; }
   function renderHotbar() {
-    $('hotbar').innerHTML = toolList.map(function (k, i) { var d = tdef(k); return '<button class="slot' + (/^gear:/.test(k) ? ' gear' : '') + '" data-t="' + i + '" aria-pressed="' + (i === tool) + '" title="' + esc(d[2] || d[0]) + ' (' + (i + 1) + ')"><i>' + (i + 1) + '</i><span class="gi">' + d[1] + '</span>' + esc(d[0]) + '</button>'; }).join('');
+    $('hotbar').innerHTML = toolList.map(function (k, i) { var d = tdef(k), ic = /^gear:/.test(k) ? gearIcon(+k.slice(5)) : null; return '<button class="slot' + (/^gear:/.test(k) ? ' gear' : '') + '" data-t="' + i + '" aria-pressed="' + (i === tool) + '" title="' + esc(d[2] || d[0]) + ' (' + (i + 1) + ')"><i>' + (i + 1) + '</i>' + (ic ? '<img class="gimg" alt="" src="' + esc(ic) + '">' : '<span class="gi">' + d[1] + '</span>') + esc(d[0]) + '</button>'; }).join('');
   }
   renderHotbar();
   $('palette').innerHTML = PAL.map(function (p, k) { return '<button data-c="' + k + '" title="' + p[0] + '" aria-label="' + p[0] + '" aria-pressed="' + (k === color) + '" style="background:' + p[1] + '"></button>'; }).join('') +
@@ -395,7 +459,7 @@
   });
   cv.addEventListener('pointermove', function (e) {
     var q = ptrs[e.pointerId];
-    if (!q) { if (!touch && toolName() !== 'walk' && toolName() !== 'toss') hover = pick(e.clientX, e.clientY); return; }
+    if (!q) { if (!touch && toolName() !== 'walk' && toolName() !== 'toss' && !/^gear:/.test(toolName())) hover = pick(e.clientX, e.clientY); else hover = null; return; }
     var dx = e.clientX - q.x, dy = e.clientY - q.y; q.x = e.clientX; q.y = e.clientY;
     if (Math.hypot(q.x - q.sx, q.y - q.sy) > 6) q.moved = true;
     var ids = Object.keys(ptrs);
@@ -772,7 +836,7 @@
       },
       join: function (p) { addRemote(p); log('Eggverse', p.name + ' joined', true); },
       leave: function (id) { var a = byId(id); if (a) { log('Eggverse', a.name + ' left', true); if (window.EggLua) window.EggLua.playerRemoved(a); removeActor(a); } },
-      state: function (list) { list.forEach(function (s) { var a = byId(s.id); if (!a) return; a.tp = s.p; a.tyaw = s.yaw; a.walk = s.walk; a.air = s.air; if (s.emote !== undefined) a.emote = s.emote; a.eq = s.eq != null ? s.eq : null; a.climbing = !!s.cl; var tm = s.tm != null && teams[s.tm] ? teams[s.tm] : null; if (tm !== (a.team || null)) setTeam(a, tm); }); },
+      state: function (list) { list.forEach(function (s) { var a = byId(s.id); if (!a) return; a.tp = s.p; a.tyaw = s.yaw; a.walk = s.walk; a.air = s.air; if (s.emote !== undefined) a.emote = s.emote; a.eq = s.eq != null ? s.eq : null; a.climbing = !!s.cl; a.sitting = !!s.si; var tm = s.tm != null && teams[s.tm] ? teams[s.tm] : null; if (tm !== (a.team || null)) setTeam(a, tm); }); },
       chat: function (m) { var a = byId(m.id); if (a && a.muted) return; var n = a ? a.name : m.name; log(n, m.text); if (a) bubble(a, m.text); if (a && window.EggLua) window.EggLua.chat(a, m.text); },
       kicked: function (text) { kickedMsg = text; },
       ls: function (m) { var a = byId(m.id); if (a) { a.stats = m.stats; renderPlayers(); } },
@@ -852,6 +916,7 @@
       var fx = -Math.sin(camYaw), fz = -Math.cos(camYaw), rx = Math.cos(camYaw), rz = -Math.sin(camYaw);
       // movers
       movers.forEach(function (b) { var nx = b.mover.ox + Math.sin(now * b.mover.speed) * b.mover.amp; b.mdx = nx - b.x; b.x = nx; });
+      me.inp = [ix, iz];
       stepActor(me, dt, fx * iz + rx * ix, fz * iz + rz * ix, (keys.Space || jumpHeld) && !typing());
       actors.forEach(function (a) {
         if (a.bot) stepBot(a, dt);
@@ -872,7 +937,7 @@
       shots = shots.filter(function (s) { return s.t > 0; });
       bits.forEach(function (b) { b.v[1] -= 40 * dt; for (var i = 0; i < 3; i++) b.p[i] += b.v[i] * dt; b.t -= dt; var gy = groundBelow(b.p[0], b.p[1] + .5, b.p[2]); if (b.p[1] < gy + .15) { b.p[1] = gy + .15; b.v = [b.v[0] * .5, 0, b.v[2] * .5]; } });
       bits = bits.filter(function (b) { return b.t > 0; });
-      if (net) { sendT -= dt; if (sendT <= 0) { sendT = .1; net.send({ t: 's', p: me.p.map(function (v) { return Math.round(v * 100) / 100; }), yaw: Math.round(me.yaw * 100) / 100, walk: Math.round(me.walk * 10) / 10, air: me.air, emote: me.emote, tm: me.team ? teams.indexOf(me.team) : null, eq: heldGear && heldGear.node != null ? heldGear.node : null, cl: !!me.climbing }); } }
+      if (net) { sendT -= dt; if (sendT <= 0) { sendT = .1; net.send({ t: 's', p: me.p.map(function (v) { return Math.round(v * 100) / 100; }), yaw: Math.round(me.yaw * 100) / 100, walk: Math.round(me.walk * 10) / 10, air: me.air, emote: me.emote, tm: me.team ? teams.indexOf(me.team) : null, eq: heldGear && heldGear.node != null ? heldGear.node : null, cl: !!me.climbing, si: !!me.seat }); } }
     } else { camYaw += dt * .12; }
 
     if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('toast').classList.remove('on'); }
@@ -996,7 +1061,7 @@
       tree: nest.tree || null, anims: nest.anims || [], sounds: nest.sounds || {},
       gui: function (nodes) { if (!guiR) guiR = window.EggGui.create($('gui'), { assetUrl: function (id) { return CFG.server ? assetUrl(id) : ''; }, onEvent: function (m) { if (luaOn) window.EggLua.gui(m); } }); guiR.update(nodes); },
       partById: function (id) { return byPid[id] || null; },
-      addPart: function (d) { var b = { dynamic: 1, x: d.x, y: d.y, z: d.z, w: d.w, h: d.h, d: d.d, c: hex(d.c), hexc: d.c, pid: d.id, name: d.name }; if (d.kill) b.kill = 1; if (d.noCollide) b.ghost = 1; b.hidden = 1; if (d.invisible) b.invis = 1; ['shape', 'r', 's', 'alpha', 'climb', 'smooth'].forEach(function (k) { if (d[k] != null) b[k] = d[k]; }); shapeUp(b); if (b.climb) climbs.push(b); byPid[d.id] = b; boxes.push(b); dynParts.push(b); },
+      addPart: function (d) { var b = { dynamic: 1, x: d.x, y: d.y, z: d.z, w: d.w, h: d.h, d: d.d, c: hex(d.c), hexc: d.c, pid: d.id, name: d.name }; if (d.kill) b.kill = 1; if (d.noCollide) b.ghost = 1; b.hidden = 1; if (d.invisible) b.invis = 1; ['shape', 'mesh', 'r', 's', 'alpha', 'climb', 'smooth'].forEach(function (k) { if (d[k] != null) b[k] = d[k]; }); shapeUp(b); if (b.climb) climbs.push(b); byPid[d.id] = b; boxes.push(b); dynParts.push(b); },
       reshape: shapeUp,
       solidChanged: function (b) { if (b.obb) shapeUp(b); var i = obbs.indexOf(b); if (b.ghost && i >= 0) obbs.splice(i, 1); if (b.climb && climbs.indexOf(b) < 0) climbs.push(b); if (!b.climb) { var j = climbs.indexOf(b); if (j >= 0) climbs.splice(j, 1); } },
       removePart: function (b) { [boxes, dynParts, obbs, climbs].forEach(function (L) { var i = L.indexOf(b); if (i >= 0) L.splice(i, 1); }); delete byPid[b.pid]; },
@@ -1007,9 +1072,10 @@
       announce: luaAnnounce,
       playAsset: function (id, v, loop, key) { playAsset(id, v, loop, key); },
       stopSound: function (key) { var a = loopSounds[key]; if (a) { try { a.pause(); } catch (e) {} delete loopSounds[key]; } },
+      sit: function (pid) { if (!me || me.dead) return; if (!pid) leaveSeat(me, false); else { var sb = byPid[pid]; if (sb) sitOn(me, sb, true); } },
       gear: function (list) {
         var cur = toolName();
-        gear = list.map(function (g) { return { id: g.id, name: g.name, tip: g.tip, node: g.node }; });
+        gear = list.map(function (g) { return { id: g.id, name: g.name, tip: g.tip, node: g.node, icon: g.icon }; }); gearIcons = {};
         list.forEach(function (g) { if (g.node != null) gearModels[g.node] = { model: g.model || [], grip: g.grip }; });
         var b = baseTools(), at = b.indexOf('toss'); if (at < 0) at = b.length;
         toolList = b.slice(0, at).concat(gear.map(function (g) { return 'gear:' + g.id; })).concat(b.slice(at));

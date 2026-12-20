@@ -24,7 +24,9 @@ window.EggUserNests.ready().then(function () {
     unsaved = false; $('saved').textContent = 'Saved'; if (!quiet) toast('Saved on this device');
     return true;
   }
+  function regMeshes(ms) { Object.keys(ms || {}).forEach(function (k) { if (ms[k] && ms[k].p) SE.addMesh(k, ms[k].p, ms[k].i); }); }
   function openProject(p) {
+    regMeshes(p.data.meshes);
     proj = p; parts = p.data.parts; undoS = []; redoS = []; sel = null; curScript = null; terrainLoad((p.data.settings || {}).terrain || null);
     document.title = (p.title || 'Untitled') + ' · Eggverse Studio';
     eng.setSky(window.EggNests.SKIES[(p.data.settings || {}).sky] || window.EggNests.SKIES.day);
@@ -83,6 +85,7 @@ window.EggUserNests.ready().then(function () {
     md.tree.forEach(function (n, i) { if (n.k != null) T[map[i]].k = map[i]; });
     md.scripts.forEach(function (s) { if (s.node != null) s.node = map[s.node]; });
     if (md.anims && md.anims.length) proj.data.anims = (proj.data.anims || []).concat(md.anims).slice(0, 40);
+    if (md.meshes) { proj.data.meshes = Object.assign(proj.data.meshes || {}, md.meshes); regMeshes(md.meshes); }
     var st = proj.data.settings || (proj.data.settings = {}); if (md.settings.gear) st.gear = (st.gear || 0) + md.settings.gear;
   }
   /* ---------------- import from Roblox Studio files (read on this device) ---------------- */
@@ -122,7 +125,7 @@ window.EggUserNests.ready().then(function () {
   function resize() { var r = cv.getBoundingClientRect(), d = Math.min(1.5, window.devicePixelRatio || 1); eng.resize(Math.max(1, Math.round(r.width * d)), Math.max(1, Math.round(r.height * d))); }
   addEventListener('resize', resize);
   function camEye() { var cp = Math.cos(cam.pitch); return [cam.target[0] + Math.sin(cam.yaw) * cp * cam.dist, cam.target[1] + Math.sin(cam.pitch) * cam.dist, cam.target[2] + Math.cos(cam.yaw) * cp * cam.dist]; }
-  function boxes() { return parts.map(function (p, i) { var b = { x: p.x, y: p.y, z: p.z, w: p.w, h: p.h, d: p.d, c: hex(p.c), i: i }; if (p.lava) b.lava = 1; if (p.smooth || p.water) b.smooth = 1; if (p.invisible) b.hidden = 1; if (p.shape && p.shape !== 'block') b.shape = p.shape; if (p.r) b.r = p.r; if (p.s) b.s = p.s; return b; }).concat(tBoxes); }
+  function boxes() { return parts.map(function (p, i) { var b = { x: p.x, y: p.y, z: p.z, w: p.w, h: p.h, d: p.d, c: hex(p.c), i: i }; if (p.lava) b.lava = 1; if (p.smooth || p.water) b.smooth = 1; if (p.invisible) b.hidden = 1; if (p.shape && p.shape !== 'block') b.shape = p.shape; if (p.mesh) b.mesh = p.mesh; if (p.r) b.r = p.r; if (p.s) b.s = p.s; return b; }).concat(tBoxes); }
   /* ---------------- terrain (voxels of 4 studs, see js/terrain.js) ---------------- */
   var TR = window.EggTerrain, tv = null, tset = null, tBoxes = [], tDirty = false, tMat = 1, tSize = 3, tMode = 'add';
   function terrainLoad(t) { tset = t ? { r: t.r, o: t.o.slice(), n: t.n.slice() } : null; tv = null; if (t) try { tv = TR.decode(t); } catch (e) { tset = null; } tDirty = false; meshTerrain(); }
@@ -302,7 +305,7 @@ window.EggUserNests.ready().then(function () {
     $('props').innerHTML = '<label>Name<input data-k="name" maxlength="40" value="' + esc(p.name || 'Part') + '"></label>' +
       '<div class="tri"><b>Position</b>' + num('X', p.x) + num('Y', p.y) + num('Z', p.z) + '</div><div class="tri"><b>Size</b>' + num('W', p.w) + num('H', p.h) + num('D', p.d) + '</div>' +
       '<label>Color<input type="color" data-k="c" value="' + esc(p.c) + '"></label>' +
-      '<label>Shape<select data-k="shape">' + [['block', 'Block'], ['wedge', 'Wedge'], ['cwedge', 'Corner wedge'], ['ball', 'Ball'], ['cyl', 'Cylinder']].map(function (o) { return '<option value="' + o[0] + '"' + ((p.shape || 'block') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>' +
+      '<label>Shape<select data-k="shape">' + [['block', 'Block'], ['wedge', 'Wedge'], ['cwedge', 'Corner wedge'], ['ball', 'Ball'], ['cyl', 'Cylinder']].concat(p.mesh ? [['mesh', 'Mesh']] : []).map(function (o) { return '<option value="' + o[0] + '"' + ((p.shape || 'block') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>' +
       FLAGS.map(function (f) { return '<label class="ck"><input type="checkbox" data-f="' + f[0] + '"' + (p[f[0]] ? ' checked' : '') + '> ' + f[1] + '</label>'; }).join('') +
       '<label>Checkpoint number (0 = none)<input type="number" min="0" max="999" data-k="checkpoint" value="' + (p.checkpoint || 0) + '"></label>' +
       '<p class="note">Scripts find this part with <code>world.find("' + esc(p.name || 'Part') + '")</code></p>';
@@ -402,7 +405,7 @@ window.EggUserNests.ready().then(function () {
     if (!Store.loggedIn()) { toast('Log in on the Eggverse home page to publish'); return; }
     var w = check().filter(function (m) { return /rules/.test(m); }); if (w.length) { w.forEach(function (m) { out(m, true); }); toast('Fix the problems in Output first'); return; }
     if (!confirm('Publish "' + proj.title + '" so everyone can play it? You can update it later by publishing again.')) return;
-    Store.api('/nests/publish', { id: proj.publishedId || undefined, title: proj.title, desc: proj.desc, tag: proj.tag, color: proj.color, data: { parts: parts, scripts: proj.data.scripts, settings: proj.data.settings, tree: proj.data.tree, anims: proj.data.anims, sounds: proj.data.sounds } })
+    Store.api('/nests/publish', { id: proj.publishedId || undefined, title: proj.title, desc: proj.desc, tag: proj.tag, color: proj.color, data: { parts: parts, scripts: proj.data.scripts, settings: proj.data.settings, tree: proj.data.tree, anims: proj.data.anims, sounds: proj.data.sounds, meshes: proj.data.meshes } })
       .then(function (j) { proj.publishedId = j.nest.id; save(true); out('Published! Link: ' + location.origin + '/play.html?nest=u-' + j.nest.id); toast('Published!', 'Find it in Games → Community'); if (j.badges && j.badges.length) toast('New badge: Builder!', 'You got the Builder\'s Hard Hat'); })
       .catch(function (e) { out('Publish failed: ' + e.message, true); toast('Publish failed: ' + e.message); });
   };

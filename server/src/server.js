@@ -24,7 +24,7 @@ const zlib = require('zlib');
 const { WebSocketServer } = require('ws');
 const DB = require('./db');
 
-const VERSION = '0.7.1';
+const VERSION = '0.8.0';
 const PORT = +process.env.PORT || 8080;
 const HOST = process.env.HOST || '0.0.0.0';
 const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, '..', 'data'));
@@ -423,6 +423,25 @@ function listNests(q, viewer) {
 const CONTENT_ID = /^\s*(?:rbxassetid:\/\/\d+|rbxasset:\/\/[\w./-]+|https?:\/\/(?:www\.)?roblox\.com\/(?:asset\/?\?id=\d+|Thumbs\/[\w.]+\.ashx\?[\w=&%.-]*))\s*$/i;
 const LUA_STR = /"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\[(=*)\[[\s\S]*?\]\1\]/g;
 const GAME_TOOLS = ['build', 'paint', 'delete', 'sword', 'blaster'], BUILD_TOOLS = ['build', 'paint', 'delete'], COMBAT_TOOLS = ['sword', 'blaster'];
+// meshes from the creator's own files (positions in a unit box, triangles as indexes)
+const MESH_KEY = /^mesh_[0-9a-z]{1,8}$/;
+function validateMeshes(ms) {
+  if (ms === undefined || ms === null) return {};
+  if (typeof ms !== 'object' || Array.isArray(ms)) return 'The meshes are broken';
+  const out = {}; let verts = 0, count = 0;
+  for (const k of Object.keys(ms)) {
+    if (++count > 2000) return 'A Nest can have up to 2,000 meshes';
+    const m = ms[k];
+    if (!MESH_KEY.test(k) || !m || !Array.isArray(m.p) || !Array.isArray(m.i)) return 'A mesh is broken';
+    const nv = m.p.length / 3;
+    if (!nv || m.p.length % 3 || m.i.length % 3 || nv > 20000 || m.i.length > 120000) return 'A mesh is too big (20,000 vertices max)';
+    if (!m.p.every((v) => typeof v === 'number' && isFinite(v) && Math.abs(v) <= 0.6)) return 'A mesh is broken';
+    if (!m.i.every((v) => Number.isInteger(v) && v >= 0 && v < nv)) return 'A mesh is broken';
+    verts += nv; if (verts > 1500000) return 'The meshes are too big (1,500,000 vertices in all)';
+    out[k] = { p: m.p.map((v) => Math.round(v * 1e4) / 1e4), i: m.i.slice() };
+  }
+  return out;
+}
 function validateNest(d) {
   if (!d || typeof d !== 'object') return 'Missing Nest data';
   if (!Array.isArray(d.parts) || d.parts.length > 50000) return 'A Nest can have up to 50,000 parts';
@@ -436,6 +455,8 @@ function validateNest(d) {
     for (const k of ['spawn', 'kill', 'win', 'noCollide', 'invisible', 'smooth', 'lava', 'water']) if (p[k]) q[k] = 1;
     if (n(p.checkpoint, 1000) && p.checkpoint > 0) q.checkpoint = Math.floor(p.checkpoint);
     if (['block', 'wedge', 'cwedge', 'ball', 'cyl'].includes(p.shape)) q.shape = p.shape;
+    if (p.shape === 'mesh' && MESH_KEY.test(p.mesh)) { q.shape = 'mesh'; q.mesh = p.mesh; }
+    if (p.seat === 1 || p.seat === 2) q.seat = p.seat;
     if (n(p.alpha, 1)) q.alpha = Math.max(0, Math.min(1, p.alpha));
     // rotated parts: x..d is the box around the part, r its rotation (3x3, row by row), s its real size
     if (Array.isArray(p.r) && p.r.length === 9 && p.r.every((v) => n(v, 1.001))) q.r = p.r.map((v) => Math.round(v * 1e4) / 1e4);
@@ -473,7 +494,7 @@ function validateNest(d) {
       const q = { c: t.c, n: nm, p: t.p };
       if (Number.isInteger(t.k) && t.k >= 0) q.k = t.k;
       if (Number.isInteger(t.s) && t.s >= 0 && t.s < 200) q.s = t.s;
-      if (t.g && typeof t.g === 'object') { const g = t.g; if (!n(g.x, 20000) || !n(g.y, 20000) || !n(g.z, 20000) || !n(g.w, 1024) || !n(g.h, 1024) || !n(g.d, 1024) || !HEX.test(g.c)) return 'An object has a bad size or color'; const gg = { x: g.x, y: g.y, z: g.z, w: g.w, h: g.h, d: g.d, c: g.c }; for (const k of ['invisible', 'noCollide', 'smooth', 'neon', 'climb', 'loose']) if (g[k]) gg[k] = 1; if (['wedge', 'cwedge', 'ball', 'cyl'].includes(g.shape)) gg.shape = g.shape; if (n(g.alpha, 1)) gg.alpha = g.alpha; if (Array.isArray(g.r) && g.r.length === 9 && g.r.every((v) => n(v, 1.001))) gg.r = g.r; if (Array.isArray(g.s) && g.s.length === 3 && g.s.every((v) => n(v, 2048))) gg.s = g.s; q.g = gg; }
+      if (t.g && typeof t.g === 'object') { const g = t.g; if (!n(g.x, 20000) || !n(g.y, 20000) || !n(g.z, 20000) || !n(g.w, 1024) || !n(g.h, 1024) || !n(g.d, 1024) || !HEX.test(g.c)) return 'An object has a bad size or color'; const gg = { x: g.x, y: g.y, z: g.z, w: g.w, h: g.h, d: g.d, c: g.c }; for (const k of ['invisible', 'noCollide', 'smooth', 'neon', 'climb', 'loose']) if (g[k]) gg[k] = 1; if (['wedge', 'cwedge', 'ball', 'cyl'].includes(g.shape)) gg.shape = g.shape; if (g.shape === 'mesh' && MESH_KEY.test(g.mesh)) { gg.shape = 'mesh'; gg.mesh = g.mesh; } if (n(g.alpha, 1)) gg.alpha = g.alpha; if (Array.isArray(g.r) && g.r.length === 9 && g.r.every((v) => n(v, 1.001))) gg.r = g.r; if (Array.isArray(g.s) && g.s.length === 3 && g.s.every((v) => n(v, 2048))) gg.s = g.s; q.g = gg; }
       if (t.a && typeof t.a === 'object') {
         const a = {}, src = t.a;
         if (typeof src.v === 'string') { const r = F.check(src.v.slice(0, 2000), { max: 2000 }); if (r.action === 'blocked') return 'A text value breaks the Community Rules'; a.v = src.v.slice(0, 2000); }
@@ -485,6 +506,7 @@ function validateNest(d) {
         for (const k of ['act', 'obj']) if (typeof src[k] === 'string' && F.check(src[k]).action !== 'blocked') a[k] = src[k].slice(0, 40);
         for (const k of ['sid', 'aid']) if (typeof src[k] === 'string') a[k] = src[k].slice(0, 120);
         if (typeof src.tip === 'string' && F.check(src.tip).action !== 'blocked') a.tip = src.tip.slice(0, 60);
+        if (typeof src.tex === 'string' && /^ast_[a-f0-9]{10}$/.test(src.tex)) a.tex = src.tex;
         if (src.rc === 'server' || src.rc === 'client') a.rc = src.rc;
         if (Array.isArray(src.grip) && src.grip.length === 12 && src.grip.every((v) => n(v, 1e4))) a.grip = src.grip;
         if (src.gui && typeof src.gui === 'object') { // screen GUI properties (see site/js/rbx-import.js)
@@ -535,7 +557,9 @@ function validateNest(d) {
   }
   if (Number.isInteger(set.gear) && set.gear > 0) settings.gear = Math.min(set.gear, 200);
   if (set.terrain !== undefined && set.terrain !== null) { const t = TERRAIN.validate(set.terrain); if (typeof t === 'string') return t; settings.terrain = t; }
+  const meshes = validateMeshes(d.meshes); if (typeof meshes === 'string') return meshes;
   const out = { parts, scripts, settings };
+  if (Object.keys(meshes).length) out.meshes = meshes;
   if (tree.length) out.tree = tree;
   if (anims.length) out.anims = anims;
   if (Object.keys(sounds).length) out.sounds = sounds;
@@ -1001,7 +1025,7 @@ function onConnect(ws, nest, ip) {
         p.s.emote = ['wave', 'dance', 'cheer'].includes(m.emote) ? m.emote : null;
         p.s.tm = Number.isInteger(m.tm) && m.tm >= 0 && m.tm < 8 ? m.tm : null;
         p.s.eq = allow.gear && Number.isInteger(m.eq) && m.eq >= 0 && m.eq < 100000 ? m.eq : null; // the tool in the hand (its place in the Nest's object tree)
-        p.s.cl = !!m.cl; p.dirty = true; break;
+        p.s.cl = !!m.cl; p.s.si = !!m.si; p.dirty = true; break;
       }
       case 'chat': return onChat(p, c, m);
       case 'report': {
@@ -1094,7 +1118,7 @@ function onChat(p, c, m) {
 // 10 Hz state broadcast per clutch
 setInterval(() => {
   for (const c of clutches.values()) {
-    const l = []; for (const p of c.players.values()) if (p.dirty) { p.dirty = false; l.push({ id: p.id, p: p.s.p, yaw: p.s.yaw, walk: p.s.walk, air: p.s.air, emote: p.s.emote, tm: p.s.tm, eq: p.s.eq, cl: p.s.cl || undefined }); }
+    const l = []; for (const p of c.players.values()) if (p.dirty) { p.dirty = false; l.push({ id: p.id, p: p.s.p, yaw: p.s.yaw, walk: p.s.walk, air: p.s.air, emote: p.s.emote, tm: p.s.tm, eq: p.s.eq, cl: p.s.cl || undefined, si: p.s.si || undefined }); }
     if (l.length) broadcast(c, { t: 'S', l });
   }
 }, 100).unref();

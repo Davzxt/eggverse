@@ -194,3 +194,4 @@ body.nochat #chat{display:none}
 #prompt small{display:block;color:#bbb;font-size:11px}
 #hotbar .slot.gear .gi{filter:saturate(1.3)}
 #gui{position:fixed;inset:0;pointer-events:none;z-index:4;overflow:hidden}#gui button{-webkit-appearance:none;appearance:none}#gui .g-TextButton:active,#gui .g-ImageButton:active{filter:brightness(.85)}
+#hotbar .slot .gimg{width:30px;height:30px;image-rendering:auto;display:block;margin:0 auto 1px}

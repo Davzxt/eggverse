@@ -62,6 +62,7 @@
     Value: 1, SoundId: 1, Volume: 1, Looped: 1, Playing: 1, PlaybackSpeed: 1, AnimationId: 1, Grip: 1, Time: 1, Loop: 1, CanBeDropped: 1, RequiresHandle: 1, ToolTip: 1, Anchored: 1, RunContext: 1, MaxHealth: 1, WalkSpeed: 1, JumpPower: 1, Text: 1, MaxActivationDistance: 1, ActionText: 1, ObjectText: 1, HoldDuration: 1,
     Position: 1, AnchorPoint: 1, BackgroundColor3: 1, BackgroundTransparency: 1, Visible: 1, ZIndex: 1, TextColor3: 1, TextSize: 1, TextScaled: 1, TextTransparency: 1, TextWrapped: 1,
     BorderSizePixel: 1, BorderColor3: 1, Rotation: 1, Image: 1, ImageTransparency: 1, ClipsDescendants: 1, PlaceholderText: 1, ClearTextOnFocus: 1, TextXAlignment: 1, TextYAlignment: 1,
+    TextureId: 1, MeshId: 1, MeshContent: 1, MeshType: 1, Scale: 1,
     DisplayOrder: 1, ResetOnSpawn: 1, CornerRadius: 1, Padding: 1, FillDirection: 1, Thickness: 1, PaddingLeft: 1, PaddingRight: 1, PaddingTop: 1, PaddingBottom: 1, AutoButtonColor: 1 };
   // screen GUI properties kept for the game (see js/gui.js); enums as their names
   var GUIP = { Size: 'u2', Position: 'u2', AnchorPoint: 'v2', BackgroundColor3: 'c', BackgroundTransparency: 'n', Visible: 'b', ZIndex: 'n', TextColor3: 'c', TextSize: 'n', TextScaled: 'b',
@@ -282,7 +283,7 @@
     var ws = ids.filter(function (id) { return inst[id].cls === 'Workspace'; })[0];
     var model = !ws;
     var parts = [], scripts = [], tree = [], anims = [], nodeOf = {}, refsToFix = [];
-    var counts = { tilted: 0, approx: 0, out: 0, clamped: 0, dropped: 0, scriptsSkipped: 0, terrain: 0, tools: 0, gui: 0, guiOther: 0, guiScripts: 0, nodesCut: 0, sounds: 0, anims: 0, store: 0 }, assets = {};
+    var counts = { seats: 0, meshed: 0, meshBad: 0, meshMissing: 0, tilted: 0, approx: 0, out: 0, clamped: 0, dropped: 0, scriptsSkipped: 0, terrain: 0, tools: 0, gui: 0, guiOther: 0, guiScripts: 0, nodesCut: 0, sounds: 0, anims: 0, store: 0 }, assets = {};
     var teams = [], toolNames = [], scriptTotal = 0;
     ids.forEach(function (tid) { var t = inst[tid]; if (t.cls === 'Team' && teams.length < 8) teams.push({ name: String(t.props.Name || 'Team').slice(0, 24), color: brickHex(t.props.TeamColor), auto: t.props.AutoAssignable !== false }); if (t.cls === 'Terrain') counts.terrain = 1; });
     // terrain saved by the Eggverse terrain exporter (a Folder "EggverseTerrain" with an Info value and the voxel data in pieces)
@@ -297,8 +298,34 @@
         if (typeof ok === 'string') counts.terrainBad = ok; else terrain = ok;
       } else counts.terrainBad = 'the Info value is missing or broken';
     }
+    // meshes saved by the Eggverse mesh exporter: Folder "EggverseMeshes" > Folder per mesh > "Id" + pieces "1", "2"...
+    var meshes = {}, meshByAsset = {}, meshFolder = ids.filter(function (id) { return inst[id].cls === 'Folder' && inst[id].props.Name === 'EggverseMeshes'; })[0];
+    if (meshFolder) (children[String(meshFolder)] || []).forEach(function (mf) {
+      var ks = (children[String(mf)] || []).map(function (k) { return inst[k]; }).filter(function (k) { return k && k.cls === 'StringValue'; });
+      var idv = ks.filter(function (k) { return k.props.Name === 'Id'; })[0], pcs = ks.filter(function (k) { return /^\d+$/.test(k.props.Name || ''); }).sort(function (a, b) { return +a.props.Name - +b.props.Name; });
+      if (!idv || !pcs.length) return;
+      var mm = readMesh(pcs.map(function (k) { return String(k.props.Value || ''); }).join(''));
+      if (!mm) { counts.meshBad++; return; }
+      var key = 'mesh_' + hashStr(String(idv.props.Value) + ':' + mm.p.length);
+      meshes[key] = { p: mm.p, i: mm.i }; meshByAsset[assetNum(idv.props.Value)] = { key: key, size: mm.size };
+    });
+    function meshFor(o, id) { // the exported mesh of a MeshPart, or of a part's SpecialMesh
+      var pr = o.props, src = null, special = null;
+      if (o.cls === 'MeshPart') src = pr.MeshId || pr.MeshContent;
+      else (children[String(id)] || []).forEach(function (c) { var k = inst[c]; if (k && k.cls === 'SpecialMesh' && !special) special = k; });
+      if (special) {
+        var mt = special.props.MeshType;
+        if (mt === 3) return { shape: 'ball' }; if (mt === 4) return { shape: 'cyl' }; if (mt === 2) return { shape: 'wedge' };
+        if (mt !== 5 && mt !== undefined) return null;
+        src = special.props.MeshId;
+      }
+      var got = src && meshByAsset[assetNum(src)]; if (!got) return src ? { missing: 1 } : null;
+      if (!special) return { shape: 'mesh', mesh: got.key };
+      var sc = Array.isArray(special.props.Scale) ? special.props.Scale : [1, 1, 1];
+      return { shape: 'mesh', mesh: got.key, s: got.size.map(function (v, k) { return r3(Math.max(.05, Math.min(SIZE, Math.abs(v * sc[k])))); }) };
+    }
     function addNode(id, parentIdx, inWorld) {
-      var o = inst[id]; if (!o || id === terrainFolder) return;
+      var o = inst[id]; if (!o || id === terrainFolder || id === meshFolder) return;
       if (DROP[o.cls] || o.cls === 'Team' || o.cls === 'Teams') return;
       if (GUI.test(o.cls) && !GUIKEEP.test(o.cls)) { counts.guiOther++; return; }
       if (tree.length >= MAX_NODES) { counts.nodesCut++; return; }
@@ -312,6 +339,10 @@
       if (isPart(o)) {
         var q = partGeo(o, inWorld ? counts : null);
         if (q) {
+          var mf = (o.cls === 'MeshPart' || o.cls === 'Part') ? meshFor(o, id) : null;
+          if (mf && mf.shape) { q.shape = mf.shape; if (mf.mesh) { q.mesh = mf.mesh; counts.meshed++; if (inWorld && o.cls === 'MeshPart') counts.approx--; } if (!q.s) q.s = [q.w, q.h, q.d]; if (mf.s) q.s = mf.s; }
+          else if (mf && mf.missing) counts.meshMissing++;
+          if ((o.cls === 'Seat' || o.cls === 'VehicleSeat') && pr.Disabled !== true) { q.seat = o.cls === 'VehicleSeat' ? 2 : 1; var SR = pr.CFrame.r; q.yaw = r3(Math.atan2(-SR[2], -SR[8])); counts.seats++; }
           if (inWorld) { q.k = idx; if (o.cls === 'SpawnLocation' && pr.Enabled !== false) { q.spawn = 1; if (pr.Neutral === false && pr.TeamColor !== undefined) q.team = brickHex(pr.TeamColor); var R = pr.CFrame.r, lx = -R[2], lz = -R[8]; if (Math.hypot(lx, lz) > .1) q.yaw = r3(Math.atan2(lx, lz)); } parts.push(q); node.k = idx; }
           else { node.g = q; counts.store++; }
         } else if (inWorld) counts.out++;
@@ -332,6 +363,7 @@
       if ((o.cls === 'Tool') && pr.Grip && pr.Grip.p) a.grip = pr.Grip.p.map(r3).concat(pr.Grip.r.map(function (x) { return Math.round(x * 1e4) / 1e4; }));
       if (o.cls === 'Tool' && pr.RequiresHandle === false) a.noHandle = 1;
       if (o.cls === 'Tool' && pr.ToolTip) a.tip = String(pr.ToolTip).slice(0, 60);
+      if (o.cls === 'Tool' && /ast_[a-f0-9]{10}/.test(String(pr.TextureId || ''))) a.tex = /ast_[a-f0-9]{10}/.exec(String(pr.TextureId))[0];
       if (o.cls === 'Humanoid') { if (pr.MaxHealth) a.mh = +pr.MaxHealth; if (pr.WalkSpeed) a.ws = +pr.WalkSpeed; }
       if ((o.cls === 'Message' || o.cls === 'Hint') && pr.Text) a.v = String(pr.Text).slice(0, 200);
       if ((o.cls === 'ClickDetector' || o.cls === 'ProximityPrompt') && pr.MaxActivationDistance) a.dist = +pr.MaxActivationDistance;
@@ -382,7 +414,11 @@
     if (model) report.push('This is a model file: it was moved to the middle (or next to where your camera looks, when added to an open project).' + (gear ? ' Its tools were put in the StarterPack, so every player gets them.' : ''));
     if (!model && !parts.some(function (p) { return p.spawn; })) report.push('No SpawnLocation was found: Eggos start in the middle. Tick "Spawn" on a part.');
     if (counts.tilted) report.push(counts.tilted + ' parts kept their rotation.');
-    if (counts.approx) report.push(counts.approx + ' meshes or unions became boxes of the same size (their 3D models are separate assets).');
+    if (counts.seats) report.push(counts.seats + ' seats: touch one to sit, jump to get up.');
+    if (counts.meshed) report.push(counts.meshed + ' parts show the meshes saved by the mesh exporter.');
+    if (counts.meshMissing) report.push(counts.meshMissing + ' meshes are boxes: their shape is not inside the file. In Roblox Studio, run the Eggverse mesh exporter (Docs → Meshes), save, and import again. Only meshes you own can be exported.');
+    if (counts.meshBad) report.push(counts.meshBad + ' exported meshes could not be read. Export them again.');
+    if (counts.approx > 0) report.push(counts.approx + ' unions or meshes became boxes of the same size.');
     var spN = parts.filter(function (p) { return p.spawn; }).length; if (spN) report.push(spN + ' spawn point' + (spN > 1 ? 's' : '') + ' kept, facing the same way.');
     if (teams.length) report.push(teams.length + ' teams: ' + teams.map(function (t) { return t.name; }).join(', ') + '.');
     if (counts.tools) report.push(counts.tools + ' tools (' + toolNames.join(', ') + ')' + (gear ? ': ' + gear + ' in the StarterPack, players hold them and click to use them.' : '.'));
@@ -402,7 +438,26 @@
     var al = Object.keys(assets).filter(function (k) { return k !== 'sounds' && k !== 'animations'; }).map(function (k) { return assets[k] + ' ' + k; });
     if (al.length) report.push('Kept as objects but not drawn yet: ' + al.join(', ') + '.');
     var st = { sky: 'day', maxPlayers: 12, tools: [] }; if (teams.length) st.teams = teams; if (gear) st.gear = gear; if (terrain) st.terrain = terrain;
-    return { data: { parts: parts, scripts: scripts, settings: st, tree: tree, anims: anims }, report: report };
+    var data = { parts: parts, scripts: scripts, settings: st, tree: tree, anims: anims };
+    // only the meshes that some part uses
+    var usedM = {}; parts.forEach(function (p) { if (p.mesh) usedM[p.mesh] = 1; }); tree.forEach(function (n) { if (n.g && n.g.mesh) usedM[n.g.mesh] = 1; });
+    if (Object.keys(usedM).length) { data.meshes = {}; Object.keys(usedM).forEach(function (k) { if (meshes[k]) data.meshes[k] = meshes[k]; }); }
+    return { data: data, report: report };
+  }
+  function hashStr(s) { var h = 2166136261; for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
+  function assetNum(v) { var m = /(\d{3,})/.exec(String(v || '')); return m ? m[1] : String(v || ''); }
+  // "EGM1;nv;nf;x,y,z,...;a,b,c,..." -> positions in a unit box around the middle, its size, triangles
+  var MESH_V = 20000, MESH_F = 40000;
+  function readMesh(t) {
+    var m = /^EGM1;(\d+);(\d+);([-\d.,e]*);([\d,]*)$/.exec(t); if (!m) return null;
+    var nv = +m[1], nf = +m[2]; if (!nv || !nf || nv > MESH_V || nf > MESH_F) return null;
+    var P = m[3].split(',').map(Number), I = m[4].split(',').map(Number);
+    if (P.length !== nv * 3 || I.length !== nf * 3 || !P.every(isFinite) || !I.every(function (v) { return v >= 0 && v < nv && v % 1 === 0; })) return null;
+    var lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (var i = 0; i < nv; i++) for (var k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], P[i * 3 + k]); hi[k] = Math.max(hi[k], P[i * 3 + k]); }
+    var size = [0, 1, 2].map(function (k) { return Math.max(1e-3, hi[k] - lo[k]); });
+    var out = P.map(function (v, j) { var k = j % 3; return Math.round(((v - lo[k]) / size[k] - .5) * 1e4) / 1e4; });
+    return { p: out, i: I, size: size };
   }
   function parseAny(buf) {
     var u8 = new Uint8Array(buf), head = utf8(u8.subarray(0, 8));
