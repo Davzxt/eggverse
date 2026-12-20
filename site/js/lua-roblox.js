@@ -324,13 +324,13 @@ local PART_CLS = { Part = 1, WedgePart = 1, CornerWedgePart = 1, TrussPart = 1, 
 local function geoFrom(g)
   local r = g.r or ID3 local s = g.s or { g.w, g.h, g.d }
   return { p = V(g.x + g.w / 2, g.y + g.h / 2, g.z + g.d / 2), r = { r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9] }, s = V(s[1], s[2], s[3]), c = g.c or "#a3a2a5",
-    alpha = g.invisible and 0 or (g.alpha or 1), collide = not g.noCollide, shape = g.shape, climb = g.climb and true or false, anchored = not g.loose, smooth = g.smooth }
+    alpha = g.invisible and 0 or (g.alpha or 1), collide = not g.noCollide, shape = g.shape, mesh = g.mesh, climb = g.climb and true or false, anchored = not g.loose, smooth = g.smooth }
 end
 local function newGeo(cls) return { p = V(0, 4, 0), r = ID3, s = (cls == "Part" or cls == "SpawnLocation") and V(4, 1, 2) or V(4, 1, 2), c = "#a3a2a5", alpha = 1, collide = true, anchored = true, shape = (cls == "WedgePart" and "wedge") or (cls == "CornerWedgePart" and "cwedge") or nil, climb = cls == "TrussPart" } end
 local function placeWorld(t)
   local d = D(t) local g = d.geo if d.part or not g then return end
   local p = world.create({ name = d.name, position = vec(g.p.X, g.p.Y, g.p.Z), size = vec(g.s.X, g.s.Y, g.s.Z), realSize = vec(g.s.X, g.s.Y, g.s.Z), rot = g.r ~= ID3 and g.r or nil, color = g.c,
-    collide = g.collide, visible = g.alpha > 0.02, deadly = false, shape = g.shape, alpha = g.alpha < 0.98 and g.alpha or nil, climb = g.climb, smooth = g.smooth })
+    collide = g.collide, visible = g.alpha > 0.02, deadly = false, shape = g.shape, mesh = g.mesh, alpha = g.alpha < 0.98 and g.alpha or nil, climb = g.climb, smooth = g.smooth })
   d.part = p byPid[p.id] = t
   if d.touchWanted then d.touchWanted = nil X.__watchTouch(t) end
 end
@@ -537,6 +537,9 @@ end
 ---------------------------------------------------------------- characters and players
 local chars, plrs = {}, {}
 local LIMBS = { HumanoidRootPart = 3, Torso = 3, Head = 5, ["Left Arm"] = 3, ["Right Arm"] = 3, ["Left Leg"] = 1, ["Right Leg"] = 1, UpperTorso = 3.4, LowerTorso = 2.6 }
+local R15P = { UpperTorso = { 0, 3.4 }, LowerTorso = { 0, 2.4 }, RightUpperArm = { 1.5, 3.6 }, RightLowerArm = { 1.5, 2.9 }, RightHand = { 1.5, 2.2 },
+  LeftUpperArm = { -1.5, 3.6 }, LeftLowerArm = { -1.5, 2.9 }, LeftHand = { -1.5, 2.2 }, RightUpperLeg = { 0.5, 1.6 }, RightLowerLeg = { 0.5, 0.9 }, RightFoot = { 0.5, 0.2 },
+  LeftUpperLeg = { -0.5, 1.6 }, LeftLowerLeg = { -0.5, 0.9 }, LeftFoot = { -0.5, 0.2 } }
 local LIMBX = { ["Left Arm"] = -1.5, ["Right Arm"] = 1.5, ["Left Leg"] = -0.5, ["Right Leg"] = 0.5 }
 X.__limbCF = function(d) local p = d.pl.position return CFr(V(p.x + (d.offx or 0), p.y + (d.off or 3), p.z)) end
 X.__setLimbCF = function(d, cf) d.pl:teleport(vec(cf.p.X, cf.p.Y - (d.off or 3), cf.p.Z)) end
@@ -547,7 +550,8 @@ local function humanoidGet(t, d, k)
   elseif k == "WalkSpeed" then return d.speed or 16, true elseif k == "JumpPower" then return d.jump or 50, true elseif k == "JumpHeight" then return 7.2, true
   elseif k == "RootPart" then return M.FindFirstChild(charOf(pl), "HumanoidRootPart"), true
   elseif k == "DisplayName" then return pl.name, true elseif k == "RigType" then return "R6", true
-  elseif k == "Sit" or k == "Jump" or k == "PlatformStand" then return false, true elseif k == "FloorMaterial" then return "Plastic", true elseif k == "MoveDirection" then return V(0, 0, 0), true
+  elseif k == "Sit" then return X.__seatOf(pl) ~= nil, true elseif k == "SeatPart" then return X.__seatOf(pl), true
+  elseif k == "Jump" or k == "PlatformStand" then return false, true elseif k == "FloorMaterial" then return "Plastic", true elseif k == "MoveDirection" then return V(0, 0, 0), true
   elseif k == "TakeDamage" then return function(_, n) n = tonumber(n) or 0 if n > 0 then pl:damage(n) end end, true
   elseif k == "Died" then return rsig(pl.died), true
   elseif k == "HealthChanged" or k == "Running" or k == "Jumping" or k == "StateChanged" or k == "MoveToFinished" or k == "Touched" or k == "Seated" or k == "FreeFalling" or k == "Climbing" then return rsig(sig(t, k)), true
@@ -569,6 +573,7 @@ local function humanoidSet(t, d, k, v)
   elseif k == "WalkSpeed" then d.speed = tonumber(v) or 16 pl:setSpeed(d.speed) return true
   elseif k == "JumpPower" then d.jump = tonumber(v) or 50 pl:setJump(d.jump * 0.72) return true
   elseif k == "JumpHeight" then pl:setJump(math.sqrt(2 * 115 * (tonumber(v) or 7.2))) return true
+  elseif (k == "Sit" and v == false or k == "Jump" and v == true) and X.__seatOf(pl) and pl == me then out({ op = "sit", pid = 0 }) return true
   elseif k == "Sit" or k == "Jump" or k == "PlatformStand" or k == "AutoRotate" or k == "DisplayDistanceType" or k == "NameDisplayDistance" or k == "HealthDisplayDistance" or k == "BreakJointsOnDeath" or k == "RequiresNeck" then d.props[k] = v return true
   end
   return false
@@ -583,6 +588,8 @@ charOf = function(pl)
   local h = newInst("Humanoid", "Humanoid") D(h).pl = pl setParent(h, c)
   setParent(newInst("Animator", "Animator"), h)
   for nm, off in pairs(LIMBS) do if nm ~= "UpperTorso" and nm ~= "LowerTorso" then local l = newInst(nm == "HumanoidRootPart" and "Part" or "Part", nm) local ld = D(l) ld.pl = pl ld.off = off ld.offx = LIMBX[nm] ld.geo = { p = V(0, 0, 0), r = ID3, s = nm == "Torso" and V(2, 2, 1) or nm == "HumanoidRootPart" and V(2, 2, 1) or V(1, 2, 1), c = "#a3a2a5", alpha = nm == "HumanoidRootPart" and 0 or 1, collide = true, anchored = false } setParent(l, c) end end
+  -- the R15 body part names too (many tools and scripts use UpperTorso, RightHand...): they follow the Eggo
+  for nm, o in pairs(R15P) do local l = newInst("Part", nm) local ld = D(l) ld.pl = pl ld.off = o[2] ld.offx = o[1] ld.geo = { p = V(0, 0, 0), r = ID3, s = V(1, 0.7, 1), c = "#a3a2a5", alpha = 0, collide = false, anchored = false } setParent(l, c) end
   setParent(c, ws)
   return c
 end
@@ -803,7 +810,7 @@ local function toolModel(t)
     local hg = D(h).geo local inv = CFr(hg.p, hg.r):Inverse()
     local all = { h } for _, x in ipairs(descendants(t)) do if x ~= h and D(x).geo then all[#all + 1] = x end end
     for i, x in ipairs(all) do if i > 40 then break end local g = D(x).geo local rel = inv * CFr(g.p, g.r)
-      list[#list + 1] = { m = { rel.p.X, rel.p.Y, rel.p.Z, rel.r[1], rel.r[2], rel.r[3], rel.r[4], rel.r[5], rel.r[6], rel.r[7], rel.r[8], rel.r[9] }, s = { g.s.X, g.s.Y, g.s.Z }, c = g.c, shape = g.shape, alpha = g.alpha } end
+      list[#list + 1] = { m = { rel.p.X, rel.p.Y, rel.p.Z, rel.r[1], rel.r[2], rel.r[3], rel.r[4], rel.r[5], rel.r[6], rel.r[7], rel.r[8], rel.r[9] }, s = { g.s.X, g.s.Y, g.s.Z }, c = g.c, shape = g.shape, mesh = g.mesh, alpha = g.alpha } end
   end
   d.model = list return list
 end
@@ -820,7 +827,7 @@ local function sendGear()
     for _, x in ipairs(M.GetChildren(bp)) do if D(x).cls == "Tool" or D(x).cls == "HopperBin" then list[#list + 1] = x end end
     if held then list[#list + 1] = held end
     local o = {}
-    for i, x in ipairs(list) do if i > 9 then break end local d = D(x) o[#o + 1] = { id = d.uid, name = d.name:sub(1, 24), tip = tostring(d.props.ToolTip or ""):sub(1, 60), node = d.node, model = toolModel(x), grip = gripOf(d), held = x == held } end
+    for i, x in ipairs(list) do if i > 9 then break end local d = D(x) o[#o + 1] = { id = d.uid, name = d.name:sub(1, 24), tip = tostring(d.props.ToolTip or ""):sub(1, 60), node = d.node, model = toolModel(x), grip = gripOf(d), held = x == held, icon = tostring(d.props.TextureId or ""):match("ast_%x+") } end
     out({ op = "gear", tools = o })
   end)
 end
@@ -988,7 +995,7 @@ GET.DataModel = function(t, d, k)
 end
 R.game = gameI R.Game = gameI R.workspace = ws R.Workspace = ws
 ---------------------------------------------------------------- Instance.new and Clone
-local function cpGeo(g) if not g then return nil end return { p = g.p, r = g.r, s = g.s, c = g.c, alpha = g.alpha, collide = g.collide, shape = g.shape, climb = g.climb, anchored = g.anchored, smooth = g.smooth } end
+local function cpGeo(g) if not g then return nil end return { p = g.p, r = g.r, s = g.s, c = g.c, alpha = g.alpha, collide = g.collide, shape = g.shape, mesh = g.mesh, climb = g.climb, anchored = g.anchored, smooth = g.smooth } end
 cloneOne = function(t)
   local d = D(t) local props = {} for k, v in pairs(d.props) do props[k] = v end
   local c = newInst(d.cls, d.name, props) local cd = D(c)
@@ -1079,7 +1086,7 @@ rbxHooks.init = function(m)
       if a.sid then d.props.SoundId = a.sid end if a.vol then d.props.Volume = a.vol end if a.loop then d.props.Looped = true end
       if a.aid then d.props.AnimationId = a.aid end
       if a.grip then local g = a.grip d.props.Grip = CFr(V(g[1], g[2], g[3]), { g[4], g[5], g[6], g[7], g[8], g[9], g[10], g[11], g[12] }) end
-      if a.noHandle then d.props.RequiresHandle = false end if a.tip then d.props.ToolTip = a.tip end
+      if a.noHandle then d.props.RequiresHandle = false end if a.tip then d.props.ToolTip = a.tip end if a.tex then d.props.TextureId = a.tex end
       if a.mh then d.props.Health = a.mh d.maxHealth = a.mh end if a.ws then d.props.WalkSpeed = a.ws end
       if a.dist then d.props.MaxActivationDistance = a.dist end
       if a.act then d.props.ActionText = a.act end if a.obj then d.props.ObjectText = a.obj end if a.hold then d.props.HoldDuration = a.hold end
@@ -1212,9 +1219,50 @@ do
     elseif ev == "blur" then D(t).props.Text = tostring(m.text or ""):sub(1, 2000) changed(t, "Text", D(t).props.Text) fire(t, "FocusLost", m.enter == true) end
   end
 end
+---------------------------------------------------------------- seats (the page sits the Eggo when it touches one)
+local seatEvent
+do
+  local seatOf, inp = {}, { th = 0, st = 0 }
+  local function pcf(t, k) local d = D(t) if d.pc and d.pc[k] then d.pc[k]:fire() end end
+  X.__seatOf = function(pl) return seatOf[pl] end
+  GET.Seat = function(t, d, k)
+    if k == "Occupant" then return d.occ, true
+    elseif k == "Disabled" then return d.props.Disabled == true, true
+    elseif k == "Sit" then return function(_, hum)
+      if isInst(hum) and D(hum).pl and D(hum).pl == me and d.part and d.props.Disabled ~= true then out({ op = "sit", pid = d.part.id }) end end, true
+    end
+    return nil, false
+  end
+  GET.VehicleSeat = function(t, d, k)
+    if k == "Throttle" or k == "ThrottleFloat" then return d.occ and inp.th or 0, true
+    elseif k == "Steer" or k == "SteerFloat" then return d.occ and inp.st or 0, true
+    elseif k == "MaxSpeed" then return d.props.MaxSpeed or 25, true elseif k == "Torque" then return d.props.Torque or 10, true
+    elseif k == "TurnSpeed" then return d.props.TurnSpeed or 1, true elseif k == "HeadsUpDisplay" then return true, true
+    end
+    return GET.Seat(t, d, k)
+  end
+  seatEvent = function(m)
+    if not me then return end
+    local hum = M.FindFirstChild(charOf(me), "Humanoid")
+    local old, new = seatOf[me], nil
+    if m.pid and m.pid ~= 0 then new = byPid[m.pid] end
+    if old ~= new then
+      if old then D(old).occ = nil pcf(old, "Occupant") end
+      seatOf[me] = new
+      if new then D(new).occ = hum pcf(new, "Occupant") end
+      if hum then fire(hum, "Seated", new ~= nil, new) pcf(hum, "Sit") pcf(hum, "SeatPart") end
+    end
+    local th, st = math.floor((tonumber(m.th) or 0) + 0.5), math.floor((tonumber(m.st) or 0) + 0.5)
+    if th ~= inp.th or st ~= inp.st then
+      inp.th, inp.st = th, st
+      if new then pcf(new, "Throttle") pcf(new, "Steer") pcf(new, "ThrottleFloat") pcf(new, "SteerFloat") end
+    end
+  end
+end
 rbxHooks.event = function(m)
   local t = m.t
   if t == "gui" then guiEvent(m) return end
+  if t == "seat" then seatEvent(m) return end
   if t == "equip" then
     if not me then return end
     local mc = charOf(me) local tool = byUid[m.id]

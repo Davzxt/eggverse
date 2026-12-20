@@ -156,6 +156,13 @@ server.on('listening', async () => {
   r = await fetch(base + '/api/nest?id=' + (r.body.nest ? r.body.nest.id : r.body.id)).then((x) => x.json());
   ok(r.nest.data.settings.terrain.d === terNest.settings.terrain.d && r.nest.data.tree[2].a.gui.Text === 'Welcome!' && r.nest.data.tree[2].a.gui.Size[1] === 200 && !r.nest.data.tree[2].a.gui.Bad, 'terrain and GUI kept, bad GUI values dropped');
   r = await post('/nests/publish', { title: 'Bad Terrain', data: { parts: [], scripts: [], settings: { terrain: { r: 4, o: [0, 0, 0], n: [2, 2, 2], d: '1*9' } } } }, ptok); ok(r.status === 400, 'broken terrain refused');
+  // meshes from the creator's own files, seats
+  const meshNest = { parts: [{ name: 'Blade', x: 0, y: 0, z: 0, w: 1, h: 4, d: 1, c: '#cccccc', shape: 'mesh', mesh: 'mesh_abc12', s: [1, 4, 1] }, { name: 'Chair', x: 4, y: 0, z: 0, w: 2, h: 1, d: 2, c: '#884422', seat: 1, yaw: 3.14 }], scripts: [], settings: {},
+    meshes: { mesh_abc12: { p: [-0.5, -0.5, -0.5, 0.5, -0.5, -0.5, 0, 0.5, 0], i: [0, 1, 2] } } };
+  r = await post('/nests/publish', { title: 'Mesh Test', data: meshNest }, ptok); ok(r.status === 200, 'publish meshes and seats' + (r.status !== 200 ? ' ' + JSON.stringify(r.body) : ''));
+  r = await fetch(base + '/api/nest?id=' + (r.body.nest ? r.body.nest.id : r.body.id)).then((x) => x.json());
+  ok(r.nest.data.parts[0].mesh === 'mesh_abc12' && r.nest.data.meshes.mesh_abc12.i.length === 3 && r.nest.data.parts[1].seat === 1, 'meshes and seats kept');
+  r = await post('/nests/publish', { title: 'Bad Mesh', data: { parts: [], scripts: [], settings: {}, meshes: { mesh_x: { p: [0, 0, 0], i: [0, 0, 5] } } } }, ptok); ok(r.status === 400, 'broken mesh refused');
   // big games: 20,000 parts sent gzipped, and the answer comes back gzipped
   const big = { parts: [], scripts: [], settings: {} }; for (let i = 0; i < 20000; i++) big.parts.push({ name: 'P', x: (i % 200) * 4, y: 0, z: Math.floor(i / 200) * 4, w: 4, h: 1, d: 4, c: '#a3a2a5' });
   const gzBody = require('zlib').gzipSync(JSON.stringify({ title: 'Big World', data: big }));

@@ -59,6 +59,7 @@
     aim: function (aim) { post({ t: 'aim', hit: aim.hit, origin: aim.origin, target: aim.target }); },
     handleTouch: function (handleId, a) { post({ t: 'htouch', id: handleId, player: lid(a) }); },
     click: function (pid) { post({ t: 'click', pid: pid }); },
+    seat: function (pid, th, st) { post({ t: 'seat', pid: pid || 0, th: th || 0, st: st || 0 }); },
     prompt: function (id) { post({ t: 'prompt', id: id }); },
     gui: function (m) { m.t = 'gui'; post(m); },
     myStats: function () { return stats.me || null; },
@@ -153,6 +154,7 @@
         case 'set': { var b = A.partById(o.id); if (!b) break; if (o.k === 'c') { b.hexc = o.v; b.c = G.ShellEngine.hex(o.v); dyn(b); } else if (o.k === 'noCollide') { b.ghost = !!o.v; if (A.solidChanged) A.solidChanged(b); } else if (o.k === 'invisible') { b.invis = !!o.v; b.hidden = b.invis || !!b.dynamic; if (!b.dynamic) dirty = true; } else if (o.k === 'kill') b.kill = !!o.v; else if (o.k === 'name') b.name = o.v; else if (o.k === 'alpha') { b.alpha = o.v; dyn(b); } else if (o.k === 'climb') b.climb = !!o.v; break; }
         case 'move': case 'resize': { var m = A.partById(o.id); if (!m) break; m.x = o.x; m.y = o.y; m.z = o.z; if (o.op === 'resize') { m.w = o.w; m.h = o.h; m.d = o.d; } delete m._o; dyn(m); break; }
         case 'place': { var pl = A.partById(o.id); if (!pl) break; pl.x = o.x; pl.y = o.y; pl.z = o.z; pl.w = o.w; pl.h = o.h; pl.d = o.d; if (o.r) pl.r = o.r; else delete pl.r; pl.s = o.s; delete pl._o; if (A.reshape) A.reshape(pl); dyn(pl); break; }
+        case 'sit': if (A.sit) A.sit(o.pid || 0); break;
         case 'gear': if (A.gear) A.gear(Array.isArray(o.tools) ? o.tools : (o.tools ? Object.values(o.tools) : [])); break;
         case 'gui': if (A.gui) A.gui(o.nodes || []); break;
         case 'held': if (A.held) A.held(o); break;

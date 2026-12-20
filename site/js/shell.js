@@ -145,6 +145,22 @@
     }
     return out.indexOf(8) < 0;
   }
+  /* meshes brought from the creator's own files (see tools/eggverse-mesh-export.lua): positions in a unit box
+     around the middle, triangles as vertex indexes; normals are worked out here (smooth) */
+  function addMesh(key, P, I) {
+    if (!key || GEO[key] && !GEO[key].user) return false;
+    var nv = P.length / 3, N = new Array(P.length).fill(0);
+    for (var i = 0; i + 2 < I.length; i += 3) {
+      var a = I[i] * 3, b = I[i + 1] * 3, c = I[i + 2] * 3;
+      var ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2], vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
+      var nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      [a, b, c].forEach(function (k) { N[k] += nx; N[k + 1] += ny; N[k + 2] += nz; });
+    }
+    for (i = 0; i < nv; i++) { var L = Math.hypot(N[i * 3], N[i * 3 + 1], N[i * 3 + 2]) || 1; N[i * 3] /= L; N[i * 3 + 1] /= L; N[i * 3 + 2] /= L; }
+    GEO[key] = { P: P, N: N, I: I, user: 1 };
+    return true;
+  }
+  function hasMesh(key) { return !!(key && GEO[key] && GEO[key].user); }
   function shaped(b) { return !!((b.shape && b.shape !== 'block') || b.r); }
   function partMatrix(b) {
     var s = b.s || [b.w, b.h, b.d], r = b.r || [1, 0, 0, 0, 1, 0, 0, 0, 1];
@@ -154,7 +170,7 @@
     else if (b.shape === 'cyl') { var dd = Math.min(s[1], s[2]); m = M.chain(base, M.RZ(Math.PI / 2), M.S(dd, s[0], dd)); mesh = 'cyl'; }
     else if (b.shape === 'wedge') { m = M.chain(base, M.S(s[0], s[1], s[2]), M.RY(Math.PI)); mesh = 'wedge'; }
     else if (b.shape === 'cwedge') { m = M.chain(base, M.S(s[0], s[1], s[2])); mesh = 'cwedge'; }
-    else m = M.chain(base, M.S(s[0], s[1], s[2]));
+    else { m = M.chain(base, M.S(s[0], s[1], s[2])); if (b.shape === 'mesh' && b.mesh && GEO[b.mesh] && GEO[b.mesh].user) mesh = b.mesh; }
     return { m: m, mesh: mesh };
   }
   function partTris(b) { // world-space triangles of a shaped part: [{p: [a, b, c], n}]
@@ -394,7 +410,7 @@
       gl.vertexAttrib3f(2, 1, 1, 1); gl.vertexAttrib1f(3, 0);
       var cur = null, transparent = [];
       function drawItem(it) {
-        var m = meshes[it.mesh] || meshes.cube;
+        var m = meshes[it.mesh] || (GEO[it.mesh] ? (meshes[it.mesh] = { pb: vbuf(GEO[it.mesh].P), nb: vbuf(GEO[it.mesh].N), ib: ibuf(GEO[it.mesh].I), n: GEO[it.mesh].I.length }) : meshes.cube);
         if (cur !== m) {
           cur = m;
           gl.bindBuffer(gl.ARRAY_BUFFER, m.pb); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
@@ -563,5 +579,5 @@
     return best;
   }
 
-  G.ShellEngine = { version: '0.3.0', create: create, M: M, hex: hex, css: css, rayBoxes: rayBoxes, DEFAULT_SKY: DEFAULT_SKY, shaped: shaped, partMatrix: partMatrix };
+  G.ShellEngine = { version: '0.3.0', create: create, M: M, hex: hex, css: css, rayBoxes: rayBoxes, DEFAULT_SKY: DEFAULT_SKY, shaped: shaped, partMatrix: partMatrix, addMesh: addMesh, hasMesh: hasMesh };
 })(window);

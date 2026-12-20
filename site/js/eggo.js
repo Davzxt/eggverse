@@ -42,6 +42,7 @@
     if (state.emote === 'cheer') { la = -2.9 + Math.sin(t * 12) * .2; ra = -2.9 - Math.sin(t * 12) * .2; bob = Math.abs(Math.sin(t * 6)) * .5; }
     if (state.emote === 'dance') { la = -1.5 + Math.sin(t * 8) * 1.2; ra = -1.5 - Math.sin(t * 8) * 1.2; ll = Math.sin(t * 8) * .5; rl = -ll; twist = Math.sin(t * 4) * .5; bob = Math.abs(Math.sin(t * 8)) * .3; }
     if (state.climb) { var cl = Math.sin(t * 9) * .5; la = -2.6 + cl; ra = -2.6 - cl; ll = -.6 - cl * .6; rl = -.6 + cl * .6; }
+    if (state.sit) { ll = rl = -1.57; la = ra = -.35; }
     if (state.hold && !state.emote) { ra = -1.57; if (state.swing != null) ra = -1.57 - Math.sin(Math.min(1, state.swing) * Math.PI) * 1.4; }
     if (bob || twist) base = M.chain(base, M.T(0, bob, 0), M.RY(twist));
     var P = state.pose || null;

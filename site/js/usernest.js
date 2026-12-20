@@ -53,6 +53,7 @@
     });
   }
   function boxesOf(data) {
+    var ms = data.meshes || {}; Object.keys(ms).forEach(function (k) { if (ms[k] && ms[k].p && ms[k].i) G.ShellEngine.addMesh(k, ms[k].p, ms[k].i); });
     return (data.parts || []).map(function (p, i) {
       var b = { x: p.x, y: p.y, z: p.z, w: p.w, h: p.h, d: p.d, c: hex(p.c), hexc: p.c, pid: i + 1, name: p.name || 'Part' };
       ['spawn', 'kill', 'win', 'lava', 'water', 'smooth'].forEach(function (k) { if (p[k]) b[k] = 1; });
@@ -61,6 +62,8 @@
       if (p.invisible) { b.hidden = 1; b.invis = 1; }
       if (p.lava) b.kill = 1;
       if (p.shape && p.shape !== 'block') b.shape = p.shape;
+      if (p.mesh) b.mesh = p.mesh;
+      if (p.seat) b.seat = p.seat;
       if (p.r) b.r = p.r;
       if (p.s) b.s = p.s;
       if (G.ShellEngine.shaped(b)) b.obb = 1; // collides with its real shape, not the box around it
