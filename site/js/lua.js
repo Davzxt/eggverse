@@ -4,7 +4,7 @@
   var worker = null, A = null, watched = {}, touching = {}, stats = {}, tickT = 0, ready = false, queue = [];
   function post(m) { if (!worker) return; if (!ready && m.t !== 'init') { if (queue.length < 200) queue.push(m); return; } worker.postMessage(m); }
   function lid(a) { return String(a.luaId || a.id); }
-  function pinfo(a) { return { id: lid(a), name: a.name, isMe: !!a.isMe, bot: !!a.bot, x: a.p[0], y: a.p[1], z: a.p[2] }; }
+  function pinfo(a) { return { id: lid(a), name: a.name, isMe: !!a.isMe, bot: !!a.bot, x: a.p[0], y: a.p[1], z: a.p[2], team: a.team ? { name: a.team.name, color: a.team.color } : null }; }
   var Lua = {
     // adapter: { boxes(), partById(id), addPart(d), removePart(box), dirty(), toast(t, sub), status(t), announce(t, secs), sfx(n), actorById(id), log(text, err), setSpawn(p), stats(id, s), save(key, v), saved }
     start: function (scripts, parts, actors, adapter) {
@@ -14,7 +14,7 @@
       try { worker = new Worker('/js/lua-worker.js'); } catch (e) { A.log('Scripts could not start: ' + e.message, true); return false; }
       worker.onmessage = function (e) { if (e.data && e.data.t === 'out') apply(e.data.ops); };
       worker.onerror = function (e) { A.log('Script engine error: ' + (e.message || 'unknown'), true); };
-      var init = { t: 'init', scripts: scripts, saved: A.saved || {}, players: actors.map(pinfo),
+      var init = { t: 'init', scripts: scripts, saved: A.saved || {}, players: actors.map(pinfo), teams: A.teams || [],
         parts: parts.map(function (b) { return { id: b.pid, name: b.name || 'Part', x: b.x, y: b.y, z: b.z, w: b.w, h: b.h, d: b.d, c: b.hexc || '#a3a2a5', kill: !!b.kill, noCollide: !!b.ghost, invisible: !!b.hidden }; }) };
       modulesFor(scripts.map(function (s) { return s.source; }).join('\n')).then(function (mods) {
         init.modules = mods; worker.postMessage(init);
@@ -45,6 +45,8 @@
     playerAdded: function (a) { post({ t: 'padd', p: pinfo(a) }); },
     playerRemoved: function (a) { post({ t: 'prem', id: lid(a) }); },
     chat: function (a, text) { post({ t: 'chat', id: lid(a), text: String(text) }); },
+    key: function (key, down) { post({ t: 'key', key: String(key), down: !!down }); },
+    teamChanged: function (a) { post({ t: 'team', id: lid(a), team: a.team ? { name: a.team.name, color: a.team.color } : null }); },
     myStats: function () { return stats.me || null; },
     statsOf: function (id) { return stats[String(id)] || null; }
   };
@@ -108,6 +110,8 @@
         case 'sound': if (/^ast_[a-f0-9]{10}$/.test(o.name)) { if (A.playAsset) A.playAsset(o.name, o.volume); } else A.sfx(o.name); break;
         case 'admin': if (A.adminOp) A.adminOp(o); break;
         case 'spawn': A.setSpawn([o.x, o.y, o.z]); break;
+        case 'sky': if (A.setSky && /^(day|warm|storm|night|lava)$/.test(o.sky)) A.setSky(o.sky); break;
+        case 'team': if (A.setTeam) A.setTeam(String(o.id), String(o.name || '')); break;
         case 'save': A.save(o.key, o.v); break;
         case 'stats': stats[String(o.id)] = o.stats; A.stats(String(o.id), o.stats); break;
         case 'player': {

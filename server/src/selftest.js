@@ -115,6 +115,47 @@ server.on('listening', async () => {
   r = await post('/mod/exec', { name: 'PalEgg', on: false }, otok); r = await post('/assets/upload', { kind: 'lua', name: 'x', source: 'return 1' }, ptok); ok(r.status === 403, 'access removed');
   r = await post('/mod/nest', { id: nid, action: 'hide', reason: 'test' }, otok); ok(r.status === 200, 'admin takes a Nest down');
   r = await fetch(base + '/api/nests').then((x) => x.json()); ok(r.nests.length === 0, 'taken-down Nest is hidden');
+  // rotated and shaped parts, teams and combat tools survive publishing
+  const combat = { parts: [{ name: 'Ramp', x: 0, y: 0, z: 0, w: 4, h: 2, d: 8, c: '#a3a2a5', shape: 'wedge', r: [0, 0, 1, 0, 1, 0, -1, 0, 0], s: [8, 2, 4] }, { name: 'Spawn', x: 10, y: 0, z: 0, w: 4, h: 1, d: 4, c: '#ff0000', spawn: 1, yaw: 1.57, team: '#ff0000' }],
+    scripts: [], settings: { tools: ['sword', 'blaster', 'hack'], teams: [{ name: 'Red', color: '#ff0000' }, { name: 'Blue', color: '#0000ff', auto: false }] } };
+  r = await post('/nests/publish', { title: 'Arena', data: combat }, ptok); ok(r.status === 200, 'publish a combat Nest');
+  const cid = r.body.nest ? r.body.nest.id : r.body.id;
+  r = await fetch(base + '/api/nest?id=' + cid).then((x) => x.json());
+  ok(r.nest.data.parts[0].shape === 'wedge' && r.nest.data.parts[0].r[2] === 1 && r.nest.data.parts[0].s[0] === 8 && r.nest.data.parts[1].yaw === 1.57 && r.nest.data.parts[1].team === '#ff0000', 'shape, rotation, size, spawn facing and team kept');
+  ok(r.nest.data.settings.tools.join() === 'sword,blaster' && r.nest.data.settings.teams.length === 2 && r.nest.data.settings.teams[1].auto === false, 'tools and teams kept');
+  const k1 = await client('u-' + cid, { token: ptok }), k2 = await client('u-' + cid, { name: 'guest_765432' });
+  k1.ws.send(JSON.stringify({ t: 's', p: [0, 2, 0], yaw: 0, walk: 0, air: false, tm: 0 })); k2.ws.send(JSON.stringify({ t: 's', p: [3, 2, 0], yaw: 0, walk: 0, air: false })); await wait(250);
+  ok(k2.msgs.some((m) => m.t === 'S' && m.l.some((q) => q.tm === 0)), 'team relayed');
+  k1.ws.send(JSON.stringify({ t: 'hit', id: k2.me.id, k: 'sword' })); await wait(150); ok(k2.msgs.some((m) => m.t === 'hit' && m.n === 25 && m.name === 'PalEgg'), 'sword hit reaches the target');
+  k2.ws.send(JSON.stringify({ t: 's', p: [300, 2, 0], yaw: 0, walk: 0, air: false })); await wait(150);
+  const before = k2.msgs.filter((m) => m.t === 'hit').length; k1.ws.send(JSON.stringify({ t: 'hit', id: k2.me.id, k: 'sword' })); await wait(150);
+  ok(k2.msgs.filter((m) => m.t === 'hit').length === before, 'sword hit from too far refused');
+  e1.ws.send(JSON.stringify({ t: 'hit', id: e2.me.id, k: 'sword' })); await wait(100); ok(!e2.msgs.some((m) => m.t === 'hit'), 'no hits in Nests without combat tools');
+  // real-time over plain HTTP (for networks that block WebSockets)
+  const rt = (p2, b2) => fetch(base + '/api/rt' + p2, b2 === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b2) }).then((x) => x.json());
+  let o = await rt('/open?nest=u-' + cid, {}); ok(/^[a-f0-9]{32}$/.test(o.sid), 'HTTP real-time opens');
+  await rt('/send?sid=' + o.sid, { m: [JSON.stringify({ t: 'hello', name: 'guest_555555' })] });
+  let pl = await rt('/poll?sid=' + o.sid); ok(pl.m.some((x) => JSON.parse(x).t === 'welcome'), 'HTTP real-time welcome');
+  k1.ws.send(JSON.stringify({ t: 'chat', text: 'Hi!' })); await wait(800);
+  pl = await rt('/poll?sid=' + o.sid); ok(pl.m.some((x) => JSON.parse(x).t === 'chat'), 'HTTP real-time gets chat');
+  const welcomeId = k1.msgs.filter((m) => m.t === 'join').pop(); ok(welcomeId && welcomeId.p.name === 'guest_555555', 'HTTP player seen by WebSocket players');
+  await rt('/close?sid=' + o.sid, {}); await wait(150); ok(k1.msgs.some((m) => m.t === 'leave'), 'HTTP real-time leaves');
+  // admin panel tools
+  r = await fetch(base + '/api/mod/servers', { headers: { Authorization: 'Bearer ' + otok } }).then((x) => x.json()); ok(r.servers.some((c) => c.nest === 'u-' + cid && c.players.length === 2), 'live servers list');
+  r = await fetch(base + '/api/mod/chat', { headers: { Authorization: 'Bearer ' + otok } }).then((x) => x.json()); ok(r.chat.some((m) => m.text === 'Hi!'), 'chat log');
+  r = await post('/mod/broadcast', { text: 'Event in 5 minutes!' }, otok); await wait(100); ok(r.body.reached >= 2 && k2.msgs.some((m) => m.t === 'announce' && m.text === 'Event in 5 minutes!'), 'broadcast to every server');
+  r = await post('/mod/give', { name: 'TestEgg', crumbs: 500, item: 'hat_party' }, otok); ok(r.status === 400, 'cannot give an item someone has');
+  r = await post('/mod/give', { name: 'TestEgg', crumbs: 500 }, otok); ok(r.status === 200 && r.body.crumbs >= 500, 'give Crumbs');
+  r = await post('/mod/words', { words: 'pineapple\nbanana' }, otok); ok(r.body.words.length === 2, 'extra blocked words saved');
+  k1.ws.send(JSON.stringify({ t: 'chat', text: 'i like pineapple' })); await wait(800); ok(!k2.msgs.some((m) => m.t === 'chat' && /pineapple/.test(m.text)), 'extra word blocked in chat');
+  r = await post('/mod/motd', { text: 'New update!', hours: 1 }, otok); r = await fetch(base + '/api/status').then((x) => x.json()); ok(r.motd === 'New update!', 'website banner');
+  r = await post('/mod/maintenance', { on: true, text: 'Updating', kick: false }, otok);
+  const blocked = await new Promise((res) => { const w = new WebSocket(base.replace('http', 'ws') + '/ws?nest=egg-town'); w.on('open', () => w.send(JSON.stringify({ t: 'hello', name: 'guest_444444' }))); w.on('message', (d) => { const m = JSON.parse(d); if (m.t === 'kicked') res(m.text); if (m.t === 'welcome') res('joined'); }); });
+  ok(blocked === 'Updating', 'maintenance keeps players out');
+  await post('/mod/maintenance', { on: false }, otok);
+  r = await post('/mod/broadcast', { text: 'x' }, tok); ok(r.status === 403, 'normal users cannot broadcast');
+  r = await post('/mod/server', { key: 'u-' + cid + '#0', action: 'close', reason: 'Restart' }, otok); await wait(300); ok(k2.msgs.some((m) => m.t === 'kicked' && m.text === 'Restart'), 'admin closes a server');
+  k1.ws.close(); k2.ws.close();
   e1.ws.close(); e2.ws.close();
   ok(b.msgs.some((m) => m.t === 'S' && m.l[0].p[0] === 1), 'positions relayed');
   a.ws.close(); await wait(200); ok(b.msgs.some((m) => m.t === 'leave'), 'leave relayed');

@@ -1,8 +1,11 @@
 /* Roblox-style names for Eggverse Lua, so scripts you wrote for Roblox run with few or no changes.
  * This is Lua code appended to the Eggverse prelude (same sandbox, same limits). It only maps names
  * onto the Eggverse API: game, workspace, Instance.new, Vector3, Color3, BrickColor, CFrame, task,
- * Players, Humanoid, leaderstats, Debris, RunService, Message/Hint, Sound (with Eggverse asset ids).
- * Things Eggverse doesn't have (GUIs, tweens, raycasts, physics constraints) give a clear error. */
+ * Players, Humanoid, leaderstats, Debris, RunService, Message/Hint, Sound (with Eggverse asset ids),
+ * ReplicatedStorage and the other containers, RemoteEvent/Function, BindableEvent/Function, TweenService,
+ * UserInputService, ContextActionService, HttpService (JSON only), DataStoreService (saved per player),
+ * Teams, Lighting (time of day), MarketplaceService (everything free), BadgeService, CollectionService,
+ * workspace:Raycast. Things Eggverse doesn't have yet (GUIs, physics constraints) give a clear error. */
 (function (root) {
   root.EggLuaRoblox = String.raw`
 do
@@ -50,6 +53,7 @@ local function rsig(s, wrap) return { Connect = function(_, fn) local c = s:conn
 -- characters and players
 local chars, pwrap = {}, {}
 local wrapPlayer
+local teamObj
 local function charOf(pl)
   local c = chars[pl] if c then return c end
   local speed, jump = 16, 50
@@ -82,6 +86,7 @@ local function valueObj(cls)
   local function push() local f = rawget(o, "__parent") if f and f.Name == "leaderstats" and f.__parent and f.__parent.__isPlayer then f.__parent.__pl:setStat(o.Name, tonumber(o.Value) or 0) end end
   return setmetatable({}, { __index = function(t, k)
       if k == "Parent" then return o.__parent elseif k == "Changed" then o.__changed = o.__changed or {} return { Connect = function(_, fn) table.insert(o.__changed, fn) end } elseif k == "Destroy" then return function() o.__parent = nil end
+      elseif k == "__addKid" then return function(c) o.__kids[c.Name] = c end
       elseif k == "FindFirstChild" or k == "WaitForChild" then return function(_, n) return o.__kids[n] end elseif k == "GetChildren" then return function() local r = {} for _, v in pairs(o.__kids) do r[#r + 1] = v end return r end
       elseif k == "IsA" then return function(_, n) return n == cls end end return o[k] end,
     __newindex = function(t, k, v)
@@ -99,7 +104,11 @@ wrapPlayer = function(pl)
       elseif k == "FindFirstChild" or k == "WaitForChild" then return function(_, n) return kids[n] end
       elseif k == "GetChildren" then return function() local r = {} for _, v in pairs(kids) do r[#r + 1] = v end return r end
       elseif k == "__addKid" then return function(o) kids[o.Name] = o end
-      elseif k == "IsA" then return function(_, n) return n == "Player" end end end })
+      elseif k == "Team" then local nm = pl.team return nm and teamObj(nm) or nil
+      elseif k == "TeamColor" then local c = pl.teamColor return c and { Name = "Team", Color = hexC(c), __hex = c } or nil
+      elseif k == "Neutral" then return pl.team == nil
+      elseif k == "IsA" then return function(_, n) return n == "Player" end end end,
+    __newindex = function(_, k, v) if k == "Team" and type(v) == "table" and v.Name then teams.set(pl, v.Name) end end })
   pwrap[pl] = w return w
 end
 local function list(t) local r = {} for i, v in ipairs(t) do r[i] = v end return r end
@@ -135,6 +144,23 @@ ws = setmetatable({}, { __index = function(_, k)
   if k == "Name" then return "Workspace" elseif k == "ClassName" then return "Workspace" elseif k == "Gravity" then return 196.2
   elseif k == "FindFirstChild" or k == "WaitForChild" or k == "FindFirstChildWhichIsA" then return function(_, n) local p = world.find(n) if p then return wrapPart(p) end for _, pl in ipairs(G.players.list()) do if pl.name == n then return charOf(pl) end end return nil end
   elseif k == "GetChildren" or k == "GetDescendants" then return function() local r = {} for _, p in ipairs(world.parts()) do r[#r + 1] = wrapPart(p) end return r end
+  elseif k == "Raycast" then return function(_, o, d, params)
+      o, d = toV(o), toV(d) local best, bp, bn = nil, nil, nil local L = d.Magnitude if L == 0 then return nil end
+      local skip = {} if params and params.FilterDescendantsInstances then for _, x in ipairs(params.FilterDescendantsInstances) do local pp = rawget(x, "__p") if pp then skip[pp.name] = true end end end
+      for _, p in ipairs(world.parts()) do
+        if p.collide and not skip[p.name] then
+          local c, s = p.position, p.size local t0, t1, ax, sg = 0, 1, 0, 0
+          local O, D, lo, hi = { o.X, o.Y, o.Z }, { d.X, d.Y, d.Z }, { c.x - s.x / 2, c.y - s.y / 2, c.z - s.z / 2 }, { c.x + s.x / 2, c.y + s.y / 2, c.z + s.z / 2 }
+          local miss = false
+          for i = 1, 3 do
+            if math.abs(D[i]) < 1e-9 then if O[i] < lo[i] or O[i] > hi[i] then miss = true break end
+            else local a, b, sn = (lo[i] - O[i]) / D[i], (hi[i] - O[i]) / D[i], -1 if a > b then a, b, sn = b, a, 1 end if a > t0 then t0, ax, sg = a, i, sn end if b < t1 then t1 = b end if t0 > t1 then miss = true break end end
+          end
+          if not miss and ax > 0 and (not best or t0 < best) then best, bp = t0, p local n = { 0, 0, 0 } n[ax] = sg bn = V(n[1], n[2], n[3]) end
+        end
+      end
+      if not best then return nil end
+      return { Instance = wrapPart(bp), Position = o + d * best, Normal = bn, Distance = L * best, Material = "Plastic" } end
   end
   local p = world.find(k) if p then return wrapPart(p) end
   return nil end, __newindex = function() end })
@@ -148,7 +174,212 @@ local PlayersS = setmetatable({}, { __index = function(_, k)
   return wrapPlayer(G.players.find(k)) end })
 local RunS = { Heartbeat = rsig(game.heartbeat), Stepped = rsig(game.heartbeat), RenderStepped = rsig(game.heartbeat), IsServer = function() return true end, IsClient = function() return false end }
 local Debris = { AddItem = function(_, o, t) delay(tonumber(t) or 10, function() if o and o.Destroy then o:Destroy() end end) end }
-local services = { Players = PlayersS, Workspace = ws, RunService = RunS, Debris = Debris, ReplicatedStorage = {}, ServerStorage = {}, ServerScriptService = {}, Lighting = { ClockTime = 14 }, StarterGui = {}, SoundService = {} }
+-- containers: ReplicatedStorage and friends hold folders, values and remotes
+local function container(name)
+  local kids = {}
+  return setmetatable({ __kids = kids }, { __index = function(_, k)
+    if k == "Name" or k == "ClassName" then return name
+    elseif k == "FindFirstChild" then return function(_, n) return kids[n] end
+    elseif k == "WaitForChild" then return function(_, n, t) local w = 0 while kids[n] == nil and w < (tonumber(t) or 5) do wait(0.1) w = w + 0.1 end return kids[n] end
+    elseif k == "GetChildren" or k == "GetDescendants" then return function() local r = {} for _, v in pairs(kids) do r[#r + 1] = v end return r end
+    elseif k == "__addKid" then return function(o) kids[o.Name] = o end
+    elseif k == "IsA" then return function(_, n) return n == name or n == "Instance" end end
+    return kids[k] end })
+end
+-- a general instance with Name, Parent and children; "extra" adds methods and events
+local function mkInst(cls, o, extra)
+  o.ClassName = cls o.Name = o.Name or cls o.__kids = {}
+  local t
+  t = setmetatable({}, { __index = function(_, k)
+      if extra and extra[k] ~= nil then return extra[k] end
+      if k == "Parent" then return o.__parent
+      elseif k == "Destroy" or k == "Remove" then return function() local p = o.__parent if type(p) == "table" then local kk = rawget(p, "__kids") if kk then kk[o.Name] = nil end end o.__parent = nil end
+      elseif k == "FindFirstChild" or k == "WaitForChild" then return function(_, n) return o.__kids[n] end
+      elseif k == "GetChildren" then return function() local r = {} for _, v in pairs(o.__kids) do r[#r + 1] = v end return r end
+      elseif k == "__addKid" then return function(c) o.__kids[c.Name] = c end
+      elseif k == "IsA" then return function(_, n) return n == cls or n == "Instance" end end
+      return o[k] end,
+    __newindex = function(_, k, v)
+      if k == "Parent" then o.__parent = v if type(v) == "table" then local kk = rawget(v, "__kids") if kk then kk[o.Name] = t elseif v.__addKid then v.__addKid(t) end end
+      else o[k] = v end end })
+  return t
+end
+local function meW() return wrapPlayer(G.players.me) end
+-- RemoteEvent / RemoteFunction / BindableEvent / BindableFunction. Every player runs the Nest's scripts,
+-- so "server" and "client" are the same place: FireServer reaches OnServerEvent with your own player.
+local function remote(cls)
+  local o, x, a, b = {}, {}, newSignal(), newSignal()
+  if cls == "RemoteEvent" then
+    x.OnServerEvent = rsig(a) x.OnClientEvent = rsig(b)
+    x.FireServer = function(_, ...) a:fire(meW(), ...) end
+    x.FireClient = function(_, pl, ...) if pl == meW() then b:fire(...) end end
+    x.FireAllClients = function(_, ...) b:fire(...) end
+  elseif cls == "BindableEvent" then
+    x.Event = rsig(a) x.Fire = function(_, ...) a:fire(...) end
+  elseif cls == "RemoteFunction" then
+    x.InvokeServer = function(_, ...) local f = o.OnServerInvoke if not f then error("OnServerInvoke is not set", 2) end return f(meW(), ...) end
+    x.InvokeClient = function(_, pl, ...) local f = o.OnClientInvoke if not f then error("OnClientInvoke is not set", 2) end return f(...) end
+  else
+    x.Invoke = function(_, ...) local f = o.OnInvoke if not f then error("OnInvoke is not set", 2) end return f(...) end
+  end
+  return mkInst(cls, o, x)
+end
+-- TweenService
+R.TweenInfo = { new = function(t, style, dir, rep, rev, delay) return { Time = tonumber(t) or 1, EasingStyle = style, EasingDirection = dir, RepeatCount = tonumber(rep) or 0, Reverses = rev and true or false, DelayTime = tonumber(delay) or 0 } end }
+local function lerpVal(a, b, k)
+  if type(a) == "number" and type(b) == "number" then return a + (b - a) * k end
+  if isV(a) and isV(b) then return V(a.X + (b.X - a.X) * k, a.Y + (b.Y - a.Y) * k, a.Z + (b.Z - a.Z) * k) end
+  if getmetatable(a) == C3 and getmetatable(b) == C3 then return C(a.R + (b.R - a.R) * k, a.G + (b.G - a.G) * k, a.B + (b.B - a.B) * k) end
+  if type(a) == "table" and type(b) == "table" and a.Position and b.Position then return CF(lerpVal(toV(a.Position), toV(b.Position), k)) end
+  return k >= 1 and b or a
+end
+local function ease(style, k)
+  style = tostring(style or "Quad")
+  if style == "Linear" then return k elseif style == "Bounce" then local n = 1 - k if n < 1 / 2.75 then return 1 - 7.5625 * n * n end n = n - 2.25 / 2.75 return 1 - (7.5625 * n * n + 0.9375) end
+  return k * k * (3 - 2 * k)
+end
+local TweenS = { Create = function(_, obj, info, goals)
+  info = info or R.TweenInfo.new() goals = goals or {}
+  local done, playing, cancel = newSignal(), false, false
+  local tw = { Completed = rsig(done), PlaybackState = "Begin" }
+  local function run(from, to)
+    local t0 = time()
+    while not cancel do
+      local k = math.min(1, (time() - t0) / math.max(info.Time, 0.001)), e
+      e = ease(info.EasingStyle, k)
+      for p, g in pairs(to) do obj[p] = lerpVal(from[p], g, e) end
+      if k >= 1 then break end
+      wait(0.03)
+    end
+  end
+  tw.Play = function()
+    if playing then return end playing, cancel = true, false tw.PlaybackState = "Playing"
+    spawn(function()
+      if info.DelayTime > 0 then wait(info.DelayTime) end
+      local loops = 0
+      repeat
+        local start = {} for k in pairs(goals) do start[k] = obj[k] end
+        run(start, goals)
+        if info.Reverses and not cancel then run(goals, start) end
+        loops = loops + 1
+      until cancel or (info.RepeatCount >= 0 and loops > info.RepeatCount)
+      playing = false tw.PlaybackState = cancel and "Cancelled" or "Completed"
+      if not cancel then done:fire("Completed") end
+    end)
+  end
+  tw.Cancel = function() cancel = true end tw.Pause = tw.Cancel tw.Destroy = tw.Cancel
+  return setmetatable(tw, { __index = function(t, k) if k == "Play" or k == "Cancel" or k == "Pause" then return rawget(t, k) end end })
+end }
+-- input: Enum.KeyCode.E is "E", Space is "Space"
+local function inp(k) return { KeyCode = k, UserInputType = "Keyboard", Name = k } end
+local UIS = { InputBegan = rsig(input.keyDown, function(k) return inp(k), false end), InputEnded = rsig(input.keyUp, function(k) return inp(k), false end),
+  IsKeyDown = function(_, k) return input.isDown(k) end, KeyboardEnabled = true, MouseEnabled = true, TouchEnabled = false, GamepadEnabled = false,
+  GetMouseLocation = function() return V(0, 0, 0) end }
+local actions = {}
+local CAS = { BindAction = function(_, name, fn, _, ...)
+    local keys = { ... } local function has(k) for _, x in ipairs(keys) do if x == k then return true end end return false end
+    local c1 = input.keyDown:connect(function(k) if has(k) then fn(name, "Begin", inp(k)) end end)
+    local c2 = input.keyUp:connect(function(k) if has(k) then fn(name, "End", inp(k)) end end)
+    actions[name] = { c1, c2 } end,
+  UnbindAction = function(_, name) local a = actions[name] if a then a[1].disconnect() a[2].disconnect() actions[name] = nil end end }
+-- JSON for HttpService and DataStores
+local function jenc(v, d)
+  d = d or 0 if d > 20 then error("table too deep", 2) end
+  local t = type(v)
+  if t == "nil" then return "null" elseif t == "boolean" then return tostring(v) elseif t == "number" then if v ~= v or v == math.huge or v == -math.huge then return "null" end return string.format("%.14g", v)
+  elseif t == "string" then return '"' .. v:gsub('[%c"\\]', function(c) local m = { ['"'] = '\\"', ['\\'] = '\\\\', ['\n'] = '\\n', ['\r'] = '\\r', ['\t'] = '\\t' } return m[c] or string.format("\\u%04x", c:byte()) end) .. '"'
+  elseif t == "table" then
+    if #v > 0 or next(v) == nil then local r = {} for i = 1, #v do r[i] = jenc(v[i], d + 1) end return "[" .. table.concat(r, ",") .. "]" end
+    local r = {} for k, x in pairs(v) do r[#r + 1] = jenc(tostring(k)) .. ":" .. jenc(x, d + 1) end return "{" .. table.concat(r, ",") .. "}"
+  end
+  error("can't turn a " .. t .. " into JSON", 2)
+end
+local function jdec(s)
+  local i = 1
+  local function ws() i = s:find("[^ \t\r\n]", i) or #s + 1 end
+  local val
+  local function str()
+    local r, j = {}, i + 1
+    while true do
+      local c = s:sub(j, j)
+      if c == "" then error("bad JSON text", 0) elseif c == '"' then i = j + 1 return table.concat(r)
+      elseif c == "\\" then local e = s:sub(j + 1, j + 1) local m = { b = "\b", f = "\f", n = "\n", r = "\r", t = "\t" }
+        if e == "u" then r[#r + 1] = utf8.char(tonumber(s:sub(j + 2, j + 5), 16) or 63) j = j + 6 else r[#r + 1] = m[e] or e j = j + 2 end
+      else r[#r + 1] = c j = j + 1 end
+    end
+  end
+  val = function()
+    ws() local c = s:sub(i, i)
+    if c == "{" then local o = {} i = i + 1 ws() if s:sub(i, i) == "}" then i = i + 1 return o end
+      while true do ws() local k = str() ws() i = i + 1 o[k] = val() ws() local d = s:sub(i, i) i = i + 1 if d == "}" then return o elseif d ~= "," then error("bad JSON text", 0) end end
+    elseif c == "[" then local a = {} i = i + 1 ws() if s:sub(i, i) == "]" then i = i + 1 return a end
+      while true do a[#a + 1] = val() ws() local d = s:sub(i, i) i = i + 1 if d == "]" then return a elseif d ~= "," then error("bad JSON text", 0) end end
+    elseif c == '"' then return str()
+    elseif s:sub(i, i + 3) == "true" then i = i + 4 return true elseif s:sub(i, i + 4) == "false" then i = i + 5 return false elseif s:sub(i, i + 3) == "null" then i = i + 4 return nil
+    else local n = s:match("^-?%d+%.?%d*[eE]?[-+]?%d*", i) if not n or n == "" then error("bad JSON text", 0) end i = i + #n return tonumber(n) end
+  end
+  local ok, r = pcall(val) if not ok then error(r, 3) end return r
+end
+local Http = { JSONEncode = function(_, v) return jenc(v) end, JSONDecode = function(_, s) return jdec(tostring(s)) end,
+  GenerateGUID = function(_, braces) local g = string.format("%08x-%04x-4%03x-%04x-%06x%06x", math.random(0, 0x7fffffff), math.random(0, 0xffff), math.random(0, 0xfff), math.random(0x8000, 0xbfff), math.random(0, 0xffffff), math.random(0, 0xffffff)) if braces == false then return g end return "{" .. g .. "}" end,
+  UrlEncode = function(_, s) return (tostring(s):gsub("[^%w%-_%.~]", function(c) return string.format("%%%02X", c:byte()) end)) end,
+  GetAsync = function() error("Eggverse scripts can't reach the internet", 2) end, PostAsync = function() error("Eggverse scripts can't reach the internet", 2) end,
+  RequestAsync = function() error("Eggverse scripts can't reach the internet", 2) end }
+-- DataStoreService: saved on each player's device for their own player (Eggverse has no shared save yet)
+local function store(name)
+  name = tostring(name or "store")
+  local function key(k) return (name .. "/" .. tostring(k)):sub(1, 64) end
+  local o = {}
+  function o.GetAsync(_, k) local v = data.get(G.players.me, key(k)) if type(v) == "string" and v:sub(1, 5) == "json:" then return jdec(v:sub(6)) end return v end
+  function o.SetAsync(_, k, v) if type(v) == "table" then v = "json:" .. jenc(v) end data.set(G.players.me, key(k), v) end
+  function o.UpdateAsync(self, k, fn) local nv = fn(self:GetAsync(k)) if nv ~= nil then self:SetAsync(k, nv) end return nv end
+  function o.IncrementAsync(self, k, n) local v = (tonumber(self:GetAsync(k)) or 0) + (tonumber(n) or 1) self:SetAsync(k, v) return v end
+  function o.RemoveAsync(self, k) local v = self:GetAsync(k) data.set(G.players.me, key(k), nil) return v end
+  return o
+end
+local DSS = { GetDataStore = function(_, n, scope) return store(tostring(n) .. (scope and ("." .. tostring(scope)) or "")) end, GetGlobalDataStore = function() return store("global") end,
+  GetOrderedDataStore = function(_, n) return store("ordered." .. tostring(n)) end }
+-- Teams
+local teamCache = {}
+teamObj = function(nm)
+  local c = teamCache[nm] if c then return c end
+  local col = "#a3a2a5" for _, t in ipairs(teams.list()) do if t.name == nm then col = t.color end end
+  c = setmetatable({ Name = nm, TeamColor = { Name = nm, Color = hexC(col), __hex = col }, ClassName = "Team" }, { __index = function(_, k)
+    if k == "GetPlayers" then return function() local r = {} for _, pl in ipairs(G.players.list()) do if pl.team == nm then r[#r + 1] = wrapPlayer(pl) end end return r end
+    elseif k == "IsA" then return function(_, n) return n == "Team" end end end })
+  teamCache[nm] = c return c
+end
+local TeamsS = setmetatable({}, { __index = function(_, k)
+  if k == "GetTeams" or k == "GetChildren" then return function() local r = {} for _, t in ipairs(teams.list()) do r[#r + 1] = teamObj(t.name) end return r end
+  elseif k == "FindFirstChild" or k == "WaitForChild" then return function(_, n) for _, t in ipairs(teams.list()) do if t.name == n then return teamObj(n) end end return nil end
+  elseif k == "Name" or k == "ClassName" then return "Teams" end
+  for _, t in ipairs(teams.list()) do if t.name == k then return teamObj(k) end end return nil end })
+-- Lighting: the time of day picks the sky
+local light = { ClockTime = 14, Brightness = 2, TimeOfDay = "14:00:00" }
+local Lighting = setmetatable({}, { __index = function(_, k) if k == "GetMinutesAfterMidnight" then return function() return light.ClockTime * 60 end elseif k == "SetMinutesAfterMidnight" then return function(_, m) light.ClockTime = (tonumber(m) or 0) / 60 % 24 sky((light.ClockTime < 6 or light.ClockTime > 18.5) and "night" or "day") end end return light[k] end,
+  __newindex = function(_, k, v) light[k] = v
+    if k == "ClockTime" or k == "TimeOfDay" then local h = k == "ClockTime" and tonumber(v) or tonumber(tostring(v):match("^(%d+)")) or 14 light.ClockTime = h % 24
+      sky((light.ClockTime < 6 or light.ClockTime > 18.5) and "night" or (light.ClockTime < 8 or light.ClockTime > 17) and "warm" or "day") end end })
+-- everything in Eggverse is free: passes count as owned, purchases just say so
+local Market = { UserOwnsGamePassAsync = function() return true end, PlayerOwnsAsset = function() return true end, PlayerOwnsBundle = function() return true end,
+  PromptPurchase = function() ui.toast("Everything in Eggverse is free", "No purchase needed") end, PromptGamePassPurchase = function() ui.toast("Everything in Eggverse is free", "You already have it") end,
+  PromptProductPurchase = function() ui.toast("Everything in Eggverse is free", "No purchase needed") end, GetProductInfo = function(_, id) return { Name = tostring(id), PriceInRobux = 0, IsForSale = false } end,
+  PromptGamePassPurchaseFinished = rsig(newSignal()), PromptProductPurchaseFinished = rsig(newSignal()) }
+local Badges = { AwardBadge = function(_, uid, id) ui.toast("Badge earned!", tostring(id)) return true end, UserHasBadgeAsync = function() return false end, GetBadgeInfoAsync = function(_, id) return { Name = tostring(id), IsEnabled = true } end }
+local tags = {}
+local Collection = { AddTag = function(_, o, t) tags[t] = tags[t] or {} tags[t][o] = true end, RemoveTag = function(_, o, t) if tags[t] then tags[t][o] = nil end end,
+  HasTag = function(_, o, t) return tags[t] ~= nil and tags[t][o] == true end, GetTagged = function(_, t) local r = {} for o in pairs(tags[t] or {}) do r[#r + 1] = o end return r end,
+  GetTags = function(_, o) local r = {} for t, l in pairs(tags) do if l[o] then r[#r + 1] = t end end return r end,
+  GetInstanceAddedSignal = function() return rsig(newSignal()) end, GetInstanceRemovedSignal = function() return rsig(newSignal()) end }
+local SoundS = { PlayLocalSound = function(_, s) if s and s.Play then s:Play() end end, RespectFilteringEnabled = true }
+local StarterGui = container("StarterGui") rawset(StarterGui, "SetCore", function() end) rawset(StarterGui, "SetCoreGuiEnabled", function() end) rawset(StarterGui, "GetCore", function() return nil end)
+local Chat = { Chat = function(_, part, msg) end, FilterStringForBroadcast = function(_, s) return s end }
+local TextS = { FilterStringAsync = function(_, s) return { GetNonChatStringForBroadcastAsync = function() return s end, GetChatForUserAsync = function() return s end } end }
+local services = { Players = PlayersS, Workspace = ws, RunService = RunS, Debris = Debris,
+  ReplicatedStorage = container("ReplicatedStorage"), ReplicatedFirst = container("ReplicatedFirst"), ServerStorage = container("ServerStorage"), ServerScriptService = container("ServerScriptService"),
+  StarterPack = container("StarterPack"), StarterPlayer = container("StarterPlayer"), StarterGui = StarterGui, Lighting = Lighting, SoundService = SoundS,
+  TweenService = TweenS, UserInputService = UIS, ContextActionService = CAS, HttpService = Http, DataStoreService = DSS, Teams = TeamsS,
+  MarketplaceService = Market, BadgeService = Badges, CollectionService = Collection, Chat = Chat, TextService = TextS, TextChatService = container("TextChatService") }
 R.game = setmetatable({ heartbeat = game.heartbeat }, { __index = function(_, k)
   if k == "GetService" or k == "FindService" then return function(_, n) local s = services[n] if not s then unsupported("game:GetService(\"" .. tostring(n) .. "\")") end return s end
   elseif k == "Workspace" then return ws elseif k == "Name" then return "Eggverse" end
@@ -172,11 +403,17 @@ R.Instance = { new = function(cls, parent)
     o = wrapPart(world.create({ name = cls, size = vec(4, 1, 2), position = vec(0, 10, 0), visible = false }), cls) rawset(o, "__hidden", true)
   elseif cls == "Message" or cls == "Hint" then o = message(cls)
   elseif cls == "Sound" then o = soundObj()
-  elseif cls == "Folder" or cls == "Model" or cls == "IntValue" or cls == "NumberValue" or cls == "StringValue" or cls == "BoolValue" then o = valueObj(cls)
+  elseif cls == "Folder" or cls == "Model" or cls == "IntValue" or cls == "NumberValue" or cls == "StringValue" or cls == "BoolValue" or cls == "ObjectValue" or cls == "Vector3Value" or cls == "Color3Value" or cls == "CFrameValue" or cls == "Configuration" then o = valueObj(cls)
+  elseif cls == "RemoteEvent" or cls == "RemoteFunction" or cls == "BindableEvent" or cls == "BindableFunction" or cls == "UnreliableRemoteEvent" then o = remote(cls == "UnreliableRemoteEvent" and "RemoteEvent" or cls)
   else unsupported("Instance.new(\"" .. tostring(cls) .. "\")") end
   if parent ~= nil then o.Parent = parent end
   return o
 end }
+R.RaycastParams = { new = function() return { FilterDescendantsInstances = {}, FilterType = "Exclude" } end }
+R.Ray = { new = function(o, d) return { Origin = toV(o), Direction = toV(d) } end }
+R.UDim2 = { new = function(a, b, c, d) return { X = { Scale = a, Offset = b }, Y = { Scale = c, Offset = d } } end, fromScale = function(a, b) return { X = { Scale = a, Offset = 0 }, Y = { Scale = b, Offset = 0 } } end, fromOffset = function(a, b) return { X = { Scale = 0, Offset = a }, Y = { Scale = 0, Offset = b } } end }
+R.NumberRange = { new = function(a, b) return { Min = a, Max = b or a } end }
+R.wait = function(s) return wait(s or 0.03) end R.spawn = function(f) spawn(f) end R.delay = function(s, f) delay(s, f) end
 R.task = { wait = function(s) return wait(s or 0.03) end, spawn = function(f, ...) spawn(f, ...) end, defer = function(f, ...) spawn(f, ...) end, delay = function(s, f, ...) delay(s, f, ...) end }
 R.tick = time
 R.os = { time = function() return math.floor(time()) end, clock = time }

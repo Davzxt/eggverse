@@ -168,3 +168,18 @@ body.touch .help .only-touch{display:block!important}
 #btnExec .ico{color:#3fd13f}
 #luaimg{position:fixed;left:50%;top:45%;transform:translate(-50%,-50%);max-width:60vw;max-height:50vh;z-index:30;pointer-events:none;border:3px solid #fff;box-shadow:0 6px 30px rgba(0,0,0,.5)}
 @media (max-width:620px){#exec .exmain{flex-direction:column;height:auto}#exec .exed{height:180px}#exec .exside{width:auto;max-height:110px}}
+
+/* game menu tabs, crosshair, fps */
+.mtabs{display:flex;background:#d7dde8;border-bottom:1px solid #9aa6bb}
+.mtabs button{flex:1;padding:7px 4px;border:0;border-right:1px solid #b5bfd0;background:transparent;font:700 13px Arial,sans-serif;color:#24324d;cursor:pointer}
+.mtabs button.on{background:#fff}
+.mnote{margin:0;font:13px/1.45 Arial,sans-serif;color:#24324d}
+.mpeople{display:flex;flex-direction:column;gap:4px;max-height:260px;overflow:auto}
+.mpeople button{text-align:left;padding:7px 9px;border:1px solid #b5bfd0;border-radius:3px;background:#f4f6fa;font:700 13px Arial,sans-serif;cursor:pointer}
+#cross{position:fixed;left:50%;top:50%;width:22px;height:22px;margin:-11px 0 0 -11px;pointer-events:none;z-index:6}
+#cross:before,#cross:after{content:"";position:absolute;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.65)}
+#cross:before{left:10px;top:0;width:2px;height:22px}
+#cross:after{top:10px;left:0;width:22px;height:2px}
+#fps{position:fixed;right:8px;bottom:8px;z-index:6;padding:2px 6px;background:rgba(0,0,0,.55);color:#9f9;font:700 12px Consolas,monospace;border-radius:3px;pointer-events:none}
+body.nonames #tags .nm{display:none}
+body.nochat #chat{display:none}
