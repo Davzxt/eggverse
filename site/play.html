@@ -23,15 +23,17 @@
     <button class="hbtn only-desk" id="btnLock" title="Lock mouse (Shift)"><span class="ico">⌖</span><span class="lbl">Lock Mouse</span><em>SHIFT</em></button>
   </div>
   <div id="status" hidden></div>
+  <div id="luaui" hidden></div>
   <div id="players" class="dpanel">
-    <div class="phead"><span>Player</span><span>Crumbs</span></div>
+    <div class="phead"><span>Player</span><span id="phStat">Crumbs</span></div>
     <div id="plist"></div>
   </div>
   <button class="hbtn only-touch" id="btnPlayers" title="Players"><span class="ico">☰</span></button>
 
   <div id="chat" class="dpanel">
     <div id="log" aria-live="polite"></div>
-    <input id="msg" maxlength="100" placeholder="To chat click here or press the &quot;/&quot; key" autocomplete="off" enterkeyhint="send">
+    <div id="safe" class="dpanel" hidden></div>
+    <input id="msg" maxlength="120" placeholder="To chat click here or press the &quot;/&quot; key" autocomplete="off" enterkeyhint="send">
   </div>
   <button class="hbtn only-touch" id="btnChat" title="Chat"><span class="ico">💬</span></button>
 
@@ -53,6 +55,7 @@
   </div>
 </div>
 
+<div id="pmenu" class="dpanel" hidden></div>
 <div id="tags"></div>
 <div id="toast"></div>
 
@@ -91,11 +94,14 @@
 
 <noscript><p style="padding:20px;color:#fff">Eggverse needs JavaScript to run.</p></noscript>
 <script src="/js/config.js"></script>
+<script src="/js/filter.js"></script>
 <script src="/js/shell.js"></script>
 <script src="/js/store.js"></script>
 <script src="/js/eggo.js"></script>
 <script src="/js/nests.js"></script>
 <script src="/js/net.js"></script>
+<script src="/js/usernest.js"></script>
+<script src="/js/lua.js"></script>
 <script src="/js/game.js"></script>
 <script src="/js/pwa.js"></script>
 </body>

@@ -1,0 +1,51 @@
+/* Nests made in Eggverse Studio: turns saved Nest data into something the game can play,
+ * and loads it from this device (drafts) or from the game server (published). */
+(function (G) {
+  'use strict';
+  var KEY = 'eggverse_studio_v1';
+  function hex(h) { return G.ShellEngine.hex(h); }
+  function projects() { try { return JSON.parse(localStorage.getItem(KEY) || '{"projects":{}}'); } catch (e) { return { projects: {} }; } }
+  function saveProjects(o) { try { localStorage.setItem(KEY, JSON.stringify(o)); return true; } catch (e) { return false; } }
+  function boxesOf(data) {
+    return (data.parts || []).map(function (p, i) {
+      var b = { x: p.x, y: p.y, z: p.z, w: p.w, h: p.h, d: p.d, c: hex(p.c), hexc: p.c, pid: i + 1, name: p.name || 'Part' };
+      ['spawn', 'kill', 'win', 'lava', 'water', 'smooth'].forEach(function (k) { if (p[k]) b[k] = 1; });
+      if (p.checkpoint) b.checkpoint = p.checkpoint;
+      if (p.noCollide) b.ghost = 1;
+      if (p.invisible) { b.hidden = 1; b.invis = 1; }
+      if (p.lava) b.kill = 1;
+      return b;
+    });
+  }
+  function bounds(boxes) {
+    var lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+    boxes.forEach(function (b) { if (b.w > 300 || b.d > 300) return; lo = [Math.min(lo[0], b.x), Math.min(lo[1], b.y), Math.min(lo[2], b.z)]; hi = [Math.max(hi[0], b.x + b.w), Math.max(hi[1], b.y + b.h), Math.max(hi[2], b.z + b.d)]; });
+    if (lo[0] > hi[0]) { lo = [-20, 0, -20]; hi = [20, 10, 20]; }
+    return { lo: lo, hi: hi, c: [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2], r: Math.max(20, Math.hypot(hi[0] - lo[0], hi[2] - lo[2]) / 2) };
+  }
+  function toNest(id, meta, data) {
+    var S = G.EggNests.SKIES, set = data.settings || {};
+    var boxes0 = boxesOf(data), bb = bounds(boxes0);
+    return {
+      id: id, user: true, name: meta.title || 'Untitled Nest', blurb: meta.desc || 'A Nest made with Eggverse Studio.', color: meta.color || '#1fa39a', tag: meta.tag || 'Other', owner: meta.owner || null,
+      tools: (set.tools || []).filter(function (t) { return ['build', 'paint', 'delete'].indexOf(t) >= 0; }), sky: S[set.sky] || S.day, scripts: data.scripts || [],
+      shot: { eye: [bb.c[0] + bb.r * 1.1, bb.hi[1] + bb.r * .6, bb.c[2] + bb.r * 1.3], target: bb.c },
+      build: function () {
+        var boxes = boxesOf(data), sp = boxes.filter(function (b) { return b.spawn; })[0];
+        var spawn = sp ? [sp.x + sp.w / 2, sp.y + sp.h, sp.z + sp.d / 2] : [0, 2, 0];
+        return { boxes: boxes, spawn: spawn };
+      }
+    };
+  }
+  function load(id) {
+    if (/^local:/.test(id)) {
+      var p = projects().projects[id.slice(6)];
+      if (!p) return Promise.reject(new Error('This Studio project is not on this device'));
+      return Promise.resolve(toNest(id, { title: p.title, desc: p.desc, color: p.color, tag: p.tag, owner: 'you' }, p.data));
+    }
+    var m = /^u-([a-f0-9]{10})$/.exec(id);
+    if (!m) return Promise.reject(new Error('Unknown Nest'));
+    return G.EggStore.api('/nest?id=' + m[1]).then(function (j) { var n = j.nest; return toNest(id, { title: n.title, desc: n.desc, color: n.color, tag: n.tag, owner: n.owner }, n.data); });
+  }
+  G.EggUserNests = { load: load, toNest: toNest, boxesOf: boxesOf, bounds: bounds, projects: projects, saveProjects: saveProjects, KEY: KEY };
+})(window);

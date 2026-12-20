@@ -7,7 +7,7 @@
   if (standalone) document.body.classList.add('app');
   var esc = function (s) { return String(s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); };
 
-  var NAV = [['home', '/', 'Home', '🏠'], ['games', '/games.html', 'Games', '🎮'], ['catalog', '/catalog.html', 'Catalog', '🛍️'], ['character', '/character.html', 'My Eggo', '🥚'], ['download', '/download.html', 'Get App', '📲'], ['about', '/about.html', 'Help', '❔']];
+  var NAV = [['home', '/', 'Home', '🏠'], ['games', '/games.html', 'Games', '🎮'], ['catalog', '/catalog.html', 'Catalog', '🛍️'], ['character', '/character.html', 'My Eggo', '🥚'], ['studio', '/studio.html', 'Create', '🛠️'], ['profile', '/profile.html', 'Profile', '👤'], ['download', '/download.html', 'Get App', '📲'], ['about', '/about.html', 'Help', '❔']];
 
   var top = document.getElementById('hdr');
   if (top) {
@@ -39,7 +39,7 @@
     if (cr) cr.textContent = 'Crumbs: ' + p.crumbs;
     if (!el) return;
     el.innerHTML = '<span class="av"' + (portraitUrl ? ' style="background-image:url(' + portraitUrl + ')"' : '') + '></span><span><b>' + esc(p.name) + '</b><span class="cr">' + p.crumbs + ' Crumbs</span><br>' +
-      (Store.online() ? (Store.loggedIn() ? '<a href="#" id="lnkOut">Log out</a>' : '<a href="#" id="lnkIn">Log in</a> · <a href="#" id="lnkReg">Sign up</a>') : '<a href="/character.html">Edit Eggo</a>') + '</span>';
+      (Store.online() ? (Store.loggedIn() ? '<a href="/profile.html">Profile</a>' + (p.friendRequests ? '<span class="pill">' + p.friendRequests + '</span>' : '') + (Store.isStaff() ? ' · <a href="/mod.html">Moderation</a>' : '') + ' · <a href="#" id="lnkOut">Log out</a>' : '<a href="#" id="lnkIn">Log in</a> · <a href="#" id="lnkReg">Sign up</a>') : '<a href="/character.html">Edit Eggo</a>') + '</span>';
     var a = document.getElementById('lnkIn'), r = document.getElementById('lnkReg'), o = document.getElementById('lnkOut');
     if (a) a.onclick = function (e) { e.preventDefault(); loginModal('login'); };
     if (r) r.onclick = function (e) { e.preventDefault(); loginModal('register'); };
@@ -47,7 +47,44 @@
   }
   Store.onChange(renderAcct);
   renderAcct();
-  Store.refresh();
+  Store.refresh().then(function (p) {
+    if (p.ban) { showBan(p.ban); delete p.ban; Store.save(); }
+    showNotices(); daily();
+  });
+
+  /* ban message, notices (badges, warnings, mutes) and the daily reward */
+  function showBan(b) {
+    var m = document.createElement('div'); m.className = 'modal';
+    m.innerHTML = '<div class="banwall" role="alertdialog"><h2>Your account is banned</h2><p><b>Reason:</b> ' + esc(b.reason) + '</p><p>' + (b.until ? 'You can play again after <b>' + esc(new Date(b.until).toLocaleString()) + '</b>.' : 'This ban does not end.') + '</p><p>You were logged out. You can still play as a guest with Safe Chat. Please read the <a href="/about.html#rules">Community Rules</a>.</p><button class="btn grey">OK</button></div>';
+    m.querySelector('button').onclick = function () { m.remove(); };
+    document.body.appendChild(m);
+  }
+  function showNotices() {
+    var p = Store.get(), list = (p.notices || []).filter(function (n) { return !n.seen; });
+    if (!list.length || /play\.html/.test(location.pathname)) return;
+    var box = document.createElement('div'); box.className = 'notices';
+    list.slice(-4).forEach(function (n) {
+      var el = document.createElement('div'); el.className = 'notice ' + (n.type === 'badge' ? 'badge' : n.type === 'warn' || n.type === 'mute' ? 'warn' : '');
+      el.innerHTML = '<div><b>' + (n.type === 'badge' ? 'New badge!' : n.type === 'warn' ? 'Warning' : n.type === 'mute' ? 'Muted' : n.type === 'friend' ? 'Friends' : 'Eggverse') + '</b>' + esc(n.text) + '</div><button aria-label="Close">×</button>';
+      el.querySelector('button').onclick = function () { el.remove(); if (!box.children.length) box.remove(); };
+      box.appendChild(el);
+    });
+    document.body.appendChild(box);
+    Store.seenNotices();
+  }
+  function daily() {
+    var p = Store.get();
+    if (p.streak && p.streak.day === Store.today()) return;
+    if (Store.online() && !Store.loggedIn()) return; // guests on the server don't keep streaks
+    Store.daily().then(function (r) {
+      if (!r || !r.amount) return;
+      var box = document.querySelector('.notices') || document.body.appendChild(Object.assign(document.createElement('div'), { className: 'notices' }));
+      var el = document.createElement('div'); el.className = 'notice badge';
+      el.innerHTML = '<div><b>Daily reward: +' + r.amount + ' Crumbs</b>Day ' + r.streak + ' in a row. Come back tomorrow for more!' + (r.streak < 7 ? ' Day 7 gives the Starry Eyes face.' : '') + '</div><button aria-label="Close">×</button>';
+      el.querySelector('button').onclick = function () { el.remove(); };
+      box.appendChild(el); renderAcct(); showNotices();
+    }).catch(function () {});
+  }
 
   /* login / sign up dialog (only when a game server is configured) */
   function loginModal(mode) {
@@ -55,6 +92,7 @@
     m.innerHTML = '<div class="mwin" role="dialog" aria-modal="true" style="max-width:360px"><div class="ph"><span>' + (mode === 'login' ? 'Log In' : 'Create Account') + '</span><button aria-label="Close">×</button></div>' +
       '<form class="in login" style="width:auto"><label for="lu">Username</label><input id="lu" autocomplete="username" maxlength="20" required>' +
       '<label for="lp">Password</label><input id="lp" type="password" autocomplete="' + (mode === 'login' ? 'current' : 'new') + '-password" minlength="8" required>' +
+      (mode === 'login' ? '' : '<label style="display:flex;gap:6px;align-items:center;font-weight:400"><input type="checkbox" id="lsafe"> Safe Chat only (recommended for kids under 13)</label><label style="display:flex;gap:6px;align-items:flex-start;font-weight:400"><input type="checkbox" id="lrules" required> I will follow the <a href="/about.html#rules" target="_blank">Community Rules</a> and never share personal info.</label>') +
       '<p class="err" id="lerr"></p><button class="btn blue big" type="submit">' + (mode === 'login' ? 'Log In' : 'Sign Up') + '</button>' +
       '<p class="note">' + (mode === 'login' ? 'New here? <a href="#" data-sw>Create an account</a>' : 'Your current Eggo look comes with you. Already have an account? <a href="#" data-sw>Log in</a>') + '</p></form></div>';
     document.body.appendChild(m);
@@ -66,11 +104,34 @@
       e.preventDefault();
       var u = m.querySelector('#lu').value.trim(), p = m.querySelector('#lp').value;
       m.querySelector('#lerr').textContent = '';
-      (mode === 'login' ? Store.login(u, p) : Store.register(u, p)).then(function () { close(); location.reload(); })
-        .catch(function (err) { m.querySelector('#lerr').textContent = err.message === 'offline' ? 'The game server is offline.' : err.message; });
+      (mode === 'login' ? Store.login(u, p) : Store.register(u, p, m.querySelector('#lsafe') && m.querySelector('#lsafe').checked)).then(function () { close(); location.reload(); })
+        .catch(function (err) {
+          var msg = err.message === 'offline' ? 'The game server is offline.' : err.message;
+          if (err.data && err.data.ban) msg = 'This account is banned' + (err.data.ban.until ? ' until ' + new Date(err.data.ban.until).toLocaleString() : '') + '. Reason: ' + err.data.ban.reason;
+          m.querySelector('#lerr').textContent = msg;
+        });
     };
   }
-  window.EggSite = { loginModal: loginModal, esc: esc, standalone: standalone };
+  window.EggSite = { loginModal: loginModal, esc: esc, standalone: standalone, reportModal: reportModal };
+
+  /* report a user or a Nest (server only) */
+  function reportModal(o) { // o = { name } or { nest, title }
+    if (!Store.loggedIn()) { loginModal('login'); return; }
+    var cats = [['bullying', 'Bullying or being mean'], ['swearing', 'Swearing'], ['dating', 'Dating or flirting'], ['personal-info', 'Asking for or sharing personal info'], ['scam', 'Scam or trade trick'], ['inappropriate-name', 'Bad username'], ['inappropriate-avatar', 'Bad avatar'], ['inappropriate-nest', 'Bad Nest or script'], ['self-harm', 'Someone may be in danger'], ['other', 'Something else']];
+    var m = document.createElement('div'); m.className = 'modal';
+    m.innerHTML = '<div class="mwin" role="dialog" aria-modal="true" style="max-width:400px"><div class="ph"><span>Report ' + esc(o.name || o.title || '') + '</span><button aria-label="Close">×</button></div><form class="in"><label for="rc">What happened?</label><select id="rc" style="width:100%;height:28px">' +
+      cats.map(function (c) { return '<option value="' + c[0] + '">' + c[1] + '</option>'; }).join('') + '</select><label for="rn2" style="display:block;margin-top:8px">Tell us more (optional)</label><textarea id="rn2" maxlength="300" rows="3" style="width:100%"></textarea>' +
+      '<p class="note">Moderators see this report and what happened. The person you report is not told who reported them.</p><p class="err" id="rerr"></p><button class="btn red" type="submit">Send Report</button></form></div>';
+    document.body.appendChild(m);
+    var close = function () { m.remove(); };
+    m.querySelector('.ph button').onclick = close;
+    m.querySelector('form').onsubmit = function (e) {
+      e.preventDefault();
+      Store.report({ name: o.name, nest: o.nest, category: m.querySelector('#rc').value, note: m.querySelector('#rn2').value })
+        .then(function () { m.querySelector('form').innerHTML = '<p><b>Thank you!</b> Moderators will look at it.</p>'; setTimeout(close, 1800); })
+        .catch(function (err) { m.querySelector('#rerr').textContent = err.message; });
+    };
+  }
 
   /* banner: a small 3D scene rendered once by the Shell Engine (cached for the session) */
   var banner = document.getElementById('banner');

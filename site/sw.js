@@ -1,9 +1,10 @@
 /* Eggverse service worker: offline play and fast start. Bump VERSION on every deploy. */
-var VERSION = 'eggverse-0.2.0-4';
-var CORE = ['/', '/index.html', '/games.html', '/catalog.html', '/character.html', '/download.html', '/about.html', '/play.html', '/404.html',
-  '/css/site.css', '/css/play.css', '/data/catalog.json', '/manifest.webmanifest',
+var VERSION = 'eggverse-0.3.0-1';
+var CORE = ['/', '/index.html', '/games.html', '/catalog.html', '/character.html', '/download.html', '/about.html', '/play.html', '/404.html', '/studio.html', '/profile.html', '/mod.html', '/docs.html',
+  '/css/site.css', '/css/play.css', '/css/studio.css', '/data/catalog.json', '/manifest.webmanifest',
   '/js/config.js', '/js/shell.js', '/js/store.js', '/js/eggo.js', '/js/nests.js', '/js/net.js', '/js/game.js', '/js/site.js', '/js/pwa.js',
   '/js/home.js', '/js/games.js', '/js/catalog.js', '/js/character.js', '/js/download.js',
+  '/js/filter.js', '/js/usernest.js', '/js/lua.js', '/js/lua-core.js', '/js/lua-worker.js', '/js/studio.js', '/js/studio-templates.js', '/js/profile.js', '/js/mod.js', '/vendor/fengari-web.js',
   '/icons/icon-192.png', '/icons/icon-512.png', '/icons/maskable-512.png', '/icons/apple-touch-icon.png', '/icons/favicon-32.png'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(VERSION).then(function (c) { return c.addAll(CORE); }).then(function () { return self.skipWaiting(); }));

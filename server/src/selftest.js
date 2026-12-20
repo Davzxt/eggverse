@@ -81,7 +81,12 @@ server.on('listening', async () => {
   const nid = r.body.nest.id;
   r = await post('/nests/publish', { title: 'Bad Nest', data: Object.assign({}, nestData, { scripts: [{ name: 'x', source: 'ui.toast("add me on discord")' }] }) }, ptok); ok(r.status === 400, 'script text is filtered');
   r = await fetch(base + '/api/nests').then((x) => x.json()); ok(r.nests.length === 1, 'list Nests');
-  const c3 = await client('u-' + nid, { token: ptok }); ok(c3.me.name === 'PalEgg', 'join a published Nest'); c3.ws.close();
+  r = await post('/nests/vote', { id: nid, vote: 1 }, ptok); ok(r.status === 400, 'must play before rating');
+  const c3 = await client('u-' + nid, { token: ptok }); ok(c3.me.name === 'PalEgg', 'join a published Nest');
+  r = await post('/nests/vote', { id: nid, vote: 1 }, ptok); ok(r.body.nest.likes === 1, 'like a Nest');
+  r = await post('/nests/fav', { id: nid, on: true }, ptok); ok(r.body.nest.fav === true, 'favorite a Nest');
+  r = await fetch(base + '/api/nests?sort=favorites', { headers: { Authorization: 'Bearer ' + ptok } }).then((x) => x.json()); ok(r.nests.length === 1, 'favorites list');
+  c3.ws.close();
   ok(b.msgs.some((m) => m.t === 'S' && m.l[0].p[0] === 1), 'positions relayed');
   a.ws.close(); await wait(200); ok(b.msgs.some((m) => m.t === 'leave'), 'leave relayed');
   b.ws.close();

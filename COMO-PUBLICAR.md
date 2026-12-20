@@ -39,10 +39,36 @@ Faça commit e a Vercel publica de novo.
 **Por que https?** O site na Vercel é https, e navegadores bloqueiam conexão de jogo sem criptografia (ws://) a partir de um site https.
 
 - O endereço `trycloudflare.com` muda quando o túnel reinicia. Para um endereço fixo e grátis: use um domínio seu no Cloudflare com um *named tunnel*, ou aponte um domínio para o IP da VPS e use o Caddy (`caddy reverse-proxy --from jogo.seudominio.com --to :8080`), que faz o https sozinho.
-- Para testar se está no ar: `curl http://127.0.0.1:8080/health` na VPS.
+- Para testar se está no ar: `curl http://127.0.0.1:8787/api/status` na VPS.
 - Logs: `server/data/server.log`. Banco de dados: `server/data/eggverse.db` (faça backup dessa pasta).
 - `SERVE_SITE=1` no `.env` faz a VPS servir o site também, se um dia quiser sair da Vercel.
 
+
+## 3. Atualizar a VPS e criar a sua conta de dono
+
+Quando sair uma versão nova, na VPS:
+
+```bash
+cd ~/eggverse && git pull && cd server && npm install --omit=dev
+pkill -f "node src/server.js"; nohup node src/server.js >> data/server.log 2>&1 &
+```
+
+(Se o repo for privado, o `git pull` pede login do GitHub; use um token de acesso pessoal como senha.)
+
+Para criar a conta oficial **Eggverse** com o papel de dono (owner), rode na própria VPS:
+
+```bash
+cd ~/eggverse/server && node src/admin.js create-owner Eggverse
+```
+
+Ele pede a senha ali mesmo (não aparece na tela e não passa por nenhum chat). Esse comando só funciona dentro da VPS: ele usa a chave secreta `server/data/admin.key`, que o servidor cria sozinho. Outros comandos:
+
+- `node src/admin.js promote NOME mod` (ou `admin`) dá cargo de moderador;
+- `node src/admin.js demote NOME` tira o cargo;
+- `node src/admin.js reset-password NOME` troca a senha de alguém;
+- `node src/admin.js unban NOME` desbane.
+
+Com a conta de dono logada no site, aparece o link **Moderation** (`/mod.html`): fila de denúncias com o trecho do chat, avisos, mutes, kicks, bans, histórico e cargos.
 
 ## 4. App no celular (PWA)
 

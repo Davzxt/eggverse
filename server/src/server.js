@@ -207,11 +207,11 @@ async function api(req, res, route, origin, query) {
   const G = req.method === 'GET';
   if (G && route === '/status') return send(res, 200, { ok: true, version: VERSION, online: onlineCounts(), users: db.userCount() }, origin);
   if (G && route === '/stock') { const o = {}; for (const it of catalog.items) if (it.limited) o[it.id] = { sold: stockSold(it.id), stock: it.limited.stock }; return send(res, 200, { stock: o, today: today() }, origin); }
-  if (G && route === '/nests') return send(res, 200, { nests: listNests(query) }, origin);
+  if (G && route === '/nests') return send(res, 200, { nests: listNests(query, userFromAuth(req)) }, origin);
   if (G && route === '/nest') {
     const n = db.kvGet('nests', String(query.get('id') || '')); const v = userFromAuth(req);
     if (!n || (n.hidden && !(v && (v.id === n.owner || isStaff(v))))) return send(res, 404, { error: 'Nest not found' }, origin);
-    return send(res, 200, { nest: Object.assign(nestSummary(n), { data: n.data }) }, origin);
+    return send(res, 200, { nest: Object.assign(nestSummary(n, v), { data: n.data }) }, origin);
   }
   if (G && route === '/user') {
     const u = db.userByName(String(query.get('name') || '')); if (!u) return send(res, 404, { error: 'No such user' }, origin);
@@ -328,6 +328,15 @@ async function api(req, res, route, origin, query) {
   }
   if (route === '/friend' || route === '/friend/decline' || route === '/unfriend' || route === '/block' || route === '/unblock') return social(req, res, route, origin, u, body);
   if (route === '/nests/publish') return publishNest(res, origin, u, body);
+  if (route === '/nests/vote' || route === '/nests/fav') {
+    const n = db.kvGet('nests', String(body.id || '')); if (!n || n.hidden) return send(res, 404, { error: 'Nest not found' }, origin);
+    if (limited('vote:' + u.id, 60, 60e3)) return send(res, 429, { error: 'Slow down' }, origin);
+    if (route === '/nests/vote') {
+      if (!(x(u).visited || []).includes(n.id)) return send(res, 400, { error: 'Play the Nest before you rate it' }, origin);
+      n.votes = n.votes || {}; const v = +body.vote; if (v === 1 || v === -1) n.votes[u.id] = v; else delete n.votes[u.id]; db.kvSet('nests', n.id, n);
+    } else { const f = e.favs || (e.favs = []); const i = f.indexOf(n.id); if (body.on && i < 0) { f.push(n.id); if (f.length > 200) f.shift(); } if (!body.on && i >= 0) f.splice(i, 1); db.saveUser(u); }
+    return send(res, 200, { nest: nestSummary(n, u) }, origin);
+  }
   if (route === '/nests/delete') {
     const n = db.kvGet('nests', String(body.id || '')); if (!n) return send(res, 404, { error: 'Nest not found' }, origin);
     if (n.owner !== u.id && !isStaff(u)) return send(res, 403, { error: 'Not your Nest' }, origin);
@@ -364,12 +373,17 @@ function social(req, res, route, origin, u, body) {
 }
 
 /* ---------------- published Nests (Eggverse Studio) ---------------- */
-function nestSummary(n) { return { id: n.id, title: n.title, desc: n.desc, owner: n.ownerName, created: n.created, updated: n.updated, plays: n.plays || 0, color: n.color, tag: n.tag, hidden: !!n.hidden, online: (onlineCounts()['u-' + n.id] || 0) }; }
-function listNests(q) {
-  const s = String(q.get('q') || '').toLowerCase(), by = String(q.get('by') || '');
-  let l = db.kvAll('nests').map((r) => r.val).filter((n) => !n.hidden && (!by || n.ownerName.toLowerCase() === by.toLowerCase()) && (!s || (n.title + ' ' + n.desc).toLowerCase().includes(s)));
-  l.sort(q.get('sort') === 'new' ? (a, b) => b.updated - a.updated : (a, b) => (b.plays || 0) - (a.plays || 0) || b.updated - a.updated);
-  return l.slice(0, 60).map(nestSummary);
+function votesOf(n) { let up = 0, down = 0; for (const k in n.votes || {}) { if (n.votes[k] > 0) up++; else if (n.votes[k] < 0) down++; } return { up, down }; }
+function nestSummary(n, viewer) { const v = votesOf(n); return { id: n.id, title: n.title, desc: n.desc, owner: n.ownerName, created: n.created, updated: n.updated, plays: n.plays || 0, color: n.color, tag: n.tag, hidden: !!n.hidden, online: (onlineCounts()['u-' + n.id] || 0), likes: v.up, dislikes: v.down, myVote: viewer && n.votes ? n.votes[viewer.id] || 0 : 0, fav: viewer ? x(viewer).favs && x(viewer).favs.includes(n.id) : false }; }
+function listNests(q, viewer) {
+  const s = String(q.get('q') || '').toLowerCase(), by = String(q.get('by') || ''), sort = String(q.get('sort') || 'popular'), favs = sort === 'favorites' && viewer ? x(viewer).favs || [] : null;
+  let l = db.kvAll('nests').map((r) => r.val).filter((n) => !n.hidden && (!by || n.ownerName.toLowerCase() === by.toLowerCase()) && (!s || (n.title + ' ' + n.desc + ' ' + n.tag).toLowerCase().includes(s)) && (!favs || favs.includes(n.id)));
+  const score = (n) => { const v = votesOf(n); return (v.up + 1) / (v.up + v.down + 2); };
+  if (sort === 'new') l.sort((a, b) => b.updated - a.updated);
+  else if (sort === 'top') l.sort((a, b) => score(b) - score(a) || (b.plays || 0) - (a.plays || 0));
+  else if (sort === 'online') l.sort((a, b) => (onlineCounts()['u-' + b.id] || 0) - (onlineCounts()['u-' + a.id] || 0) || (b.plays || 0) - (a.plays || 0));
+  else l.sort((a, b) => (b.plays || 0) - (a.plays || 0) || b.updated - a.updated);
+  return l.slice(0, 60).map((n) => nestSummary(n, viewer));
 }
 // String literals in Lua source (to run them through the chat filter)
 const LUA_STR = /"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\[(=*)\[[\s\S]*?\]\1\]/g;
@@ -602,7 +616,7 @@ function onConnect(ws, nest, ip) {
       }
       const c = clutchFor(nest, allow.max), id = 'p' + (nextPid++);
       let name, owned, avatar, crumbs, e = null;
-      if (u) { e = x(u); name = u.name; owned = u.owned; avatar = cleanAvatar(u.avatar && u.avatar.colors ? u.avatar : m.avatar, owned); crumbs = u.crumbs; bump(u, 'plays'); checkBadges(u); db.saveUser(u); }
+      if (u) { e = x(u); name = u.name; owned = u.owned; avatar = cleanAvatar(u.avatar && u.avatar.colors ? u.avatar : m.avatar, owned); crumbs = u.crumbs; bump(u, 'plays'); if (allow.user) { const vis = e.visited || (e.visited = []); const nid = nest.slice(2); if (!vis.includes(nid)) { vis.push(nid); if (vis.length > 500) vis.shift(); } } checkBadges(u); db.saveUser(u); }
       else { name = /^guest_\d{5,7}$/.test(m.name) ? m.name : 'guest_' + (10000 + Math.floor(Math.random() * 9989999)); owned = FREE; avatar = cleanAvatar(m.avatar, owned); crumbs = null; }
       for (const q of c.players.values()) if (q.name === name) name = name + '_' + id; // no duplicates in a room
       p = { id, ws, c, ip, userId: u ? u.id : null, name, avatar, crumbs, guest: !u, role: e ? e.role : 'user', safeOnly: !u || !!(e && e.safeChat), blocks: new Set(e ? e.blocks : []),

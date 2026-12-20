@@ -19,6 +19,7 @@
     day: { top: hex('#3f7fd6'), horizon: hex('#cfe6fb'), cloud: .55, ambient: .55, fogNear: 140, fogFar: 460, ground: hex('#9cc7ef') },
     warm: { top: hex('#4a78c9'), horizon: hex('#ffd9a8'), cloud: .5, cloudColor: hex('#fff1e0'), ambient: .58, fogNear: 120, fogFar: 420, sun: [.7, .45, .3] },
     storm: { top: hex('#232a3d'), horizon: hex('#6b7487'), cloud: .9, cloudColor: hex('#8a93a6'), ambient: .5, fogNear: 90, fogFar: 330, ground: hex('#4a5060') },
+    night: { top: hex('#0b1030'), horizon: hex('#2a3566'), cloud: .3, cloudColor: hex('#3a4470'), ambient: .42, fogNear: 110, fogFar: 380, ground: hex('#1c2240'), sun: [.3, .8, .4] },
     lava: { top: hex('#2c3f73'), horizon: hex('#e5a07a'), cloud: .45, cloudColor: hex('#ffd2b8'), ambient: .56, fogNear: 120, fogFar: 420 }
   };
 

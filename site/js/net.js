@@ -24,6 +24,8 @@
         case 'toss': h.toss && h.toss(m); break;
         case 'edit': h.edit && h.edit(m); break;
         case 'avatar': h.avatar && h.avatar(m); break;
+        case 'kicked': h.kicked && h.kicked(m.text); break;
+        case 'ls': h.ls && h.ls(m); break;
       }
     };
     ws.onclose = function () { if (!closed) { closed = true; h.close && h.close(); } };
