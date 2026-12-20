@@ -1,5 +1,5 @@
 /* Eggverse Studio: build Nests with parts, write Lua scripts, play-test and publish. */
-(function () {
+window.EggUserNests.ready().then(function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
   var SE = window.ShellEngine, M = SE.M, hex = SE.hex, Store = window.EggStore, UN = window.EggUserNests, F = window.EggFilter, CFG = window.EGG_CONFIG || {};
@@ -14,6 +14,7 @@
   function pushUndo() { undoS.push(snapshot()); if (undoS.length > 80) undoS.shift(); redoS = []; markUnsaved(); }
   function restore(s) { var o = JSON.parse(s); parts = o.parts; proj.data.scripts = o.scripts; sel = null; refreshAll(); }
   function markUnsaved() { unsaved = true; $('saved').textContent = 'Not saved'; }
+  UN.onSaveError(function (e) { unsaved = true; $('saved').textContent = 'Not saved'; toast('Could not save: ' + ((e && e.name === 'QuotaExceededError') ? 'this device is out of space' : 'storage error')); });
   function save(quiet) {
     if (!proj) return false;
     proj.data.parts = parts; proj.updated = Date.now();
@@ -58,7 +59,7 @@
     r.onload = function () {
       try {
         var o = JSON.parse(r.result); if (!o || !o.data || !Array.isArray(o.data.parts)) throw new Error('not a .nest file');
-        o.data.parts = o.data.parts.filter(function (p) { return p && isFinite(p.x) && isFinite(p.y) && isFinite(p.z) && p.w > 0 && p.h > 0 && p.d > 0 && /^#[0-9a-f]{6}$/i.test(p.c); }).slice(0, 6000);
+        o.data.parts = o.data.parts.filter(function (p) { return p && isFinite(p.x) && isFinite(p.y) && isFinite(p.z) && p.w > 0 && p.h > 0 && p.d > 0 && /^#[0-9a-f]{6}$/i.test(p.c); }).slice(0, 50000);
         o.data.scripts = (o.data.scripts || []).filter(function (s) { return s && typeof s.source === 'string'; }).slice(0, 200).map(function (s) { var q = { name: String(s.name || 'Script').slice(0, 40), source: s.source.slice(0, 60000) }; if (s.cls) q.cls = s.cls; if (s.node != null) q.node = s.node; return q; });
         var p = { id: uid(), title: String(o.title || 'Imported Nest').slice(0, 40), desc: String(o.desc || '').slice(0, 300), tag: o.tag || 'Other', color: /^#[0-9a-f]{6}$/i.test(o.color) ? o.color : '#1fa39a', data: o.data, created: Date.now(), updated: Date.now() };
         store = UN.projects(); store.projects[p.id] = p; UN.saveProjects(store); openProject(p);
@@ -72,7 +73,7 @@
     if (!md.tree || !md.tree.length) return;
     var T = proj.data.tree || (proj.data.tree = []), map = {};
     function service(c) { for (var i = 0; i < T.length; i++) if (T[i].p === -1 && T[i].c === c) return i; T.push({ c: c, n: c, p: -1 }); return T.length - 1; }
-    if (T.length + md.tree.length > 15000) { out('The model\'s objects did not fit in the object tree (15,000 max): its scripts may not find them.', true); return; }
+    if (T.length + md.tree.length > 100000) { out('The model\'s objects did not fit in the object tree (100,000 max): its scripts may not find them.', true); return; }
     md.tree.forEach(function (n, i) {
       if (n.p === -1) { map[i] = service(n.c); return; }
       var q = JSON.parse(JSON.stringify(n)); q.p = map[n.p]; map[i] = T.length; T.push(q);
@@ -97,13 +98,13 @@
         var isModel = /\.rbxmx?$/i.test(f.name), base = f.name.replace(/\.[^.]+$/, '').slice(0, 40);
         if (isModel && proj) {
           pushUndo();
-          var room = 6000 - parts.length, add = res.data.parts.slice(0, Math.max(0, room)), t = cam.target;
+          var room = 50000 - parts.length, add = res.data.parts.slice(0, Math.max(0, room)), t = cam.target;
           add.forEach(function (p) { p.x += Math.round(t[0]); p.z += Math.round(t[2]); delete p.spawn; parts.push(p); });
           // a model added to an open project: its objects join the tree (Workspace and StarterPack)
           mergeTree(res.data, add);
           res.data.scripts.forEach(function (s) { if (proj.data.scripts.length < 200) proj.data.scripts.push(s); });
           dirtyStatic = true; renderExplorer(); renderScripts(); markUnsaved(); $('home').hidden = true;
-          out('Added model "' + base + '": ' + add.length + ' parts' + (add.length < res.data.parts.length ? ' (the Nest is full at 6000)' : '') + '.');
+          out('Added model "' + base + '": ' + add.length + ' parts' + (add.length < res.data.parts.length ? ' (the Nest is full at 50,000)' : '') + '.');
         } else {
           var p = { id: uid(), title: base || 'Imported Nest', desc: 'Imported from ' + f.name, tag: 'Other', color: '#1fa39a', data: res.data, created: Date.now(), updated: Date.now() };
           store = UN.projects(); store.projects[p.id] = p; UN.saveProjects(store); openProject(p);
@@ -204,7 +205,7 @@
     return { x: Math.round(c[0] - w / 2), y: Math.round(c[1] - hh / 2), z: Math.round(c[2] - d / 2), w: w, h: hh, d: d };
   }
   function addPart(h) {
-    if (parts.length >= 6000) { toast('6000 parts is the most a Nest can have'); return; }
+    if (parts.length >= 50000) { toast('50,000 parts is the most a Nest can have'); return; }
     var g = ghostAt(h); pushUndo();
     parts.push({ name: 'Part', x: g.x, y: g.y, z: g.z, w: g.w, h: g.h, d: g.d, c: color }); dirtyStatic = true; select(parts.length - 1);
   }
@@ -327,7 +328,11 @@
     proj.data.scripts.forEach(function (s) { var lits = s.source.match(/"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g) || []; lits.forEach(function (l) { if (CONTENT_ID.test(l.slice(1, -1))) return; if (F.check(l.slice(1, -1)).action === 'blocked') w.push('Script "' + s.name + '" has text that breaks the rules: ' + l.slice(0, 40)); }); });
     return w;
   }
-  $('bPlay').onclick = function () { commitScript(); if (!save(true)) return; check().forEach(function (m) { out(m, true); }); var win = window.open('/play.html?nest=local:' + proj.id, '_blank'); if (!win) location.href = '/play.html?nest=local:' + proj.id; };
+  $('bPlay').onclick = function () {
+    commitScript(); if (!save(true)) return; check().forEach(function (m) { out(m, true); });
+    var url = '/play.html?nest=local:' + proj.id, win = window.open('about:blank', '_blank'); // opened now (a click), filled once the save is written
+    UN.flush().then(function () { if (win) win.location.href = url; else location.href = url; });
+  };
   $('bPublish').onclick = function () {
     commitScript(); if (!save(true)) return;
     if (!CFG.server) { toast('Publishing needs the online server. You can still export a .nest file.'); return; }
@@ -352,4 +357,4 @@
   var open = new URLSearchParams(location.search).get('project');
   if (open && store.projects[open]) openProject(store.projects[open]);
   out('Eggverse Studio ready · Shell Engine ' + SE.version + ' · ' + (eng.mode === 'webgl' ? 'WebGL' : 'Canvas mode'));
-})();
+});

@@ -150,11 +150,34 @@
       });
     }
   }
+  /* spatial grid: physics only looks at the parts near the Eggo, so a Nest can have tens of thousands of parts.
+   * Moving parts and very big ones are always checked. Rebuilt when parts are added, removed or start moving. */
+  var GRID = 24, gridMap = null, gridAll = [], gridLen = -1, gridDirty = true, gridStamp = 0;
+  function buildGrid() {
+    gridMap = new Map(); gridAll = []; gridLen = boxes.length; gridDirty = false;
+    for (var k = 0; k < boxes.length; k++) {
+      var b = boxes[k];
+      if (b.dynamic || b.mover || b.w > GRID * 6 || b.d > GRID * 6) { gridAll.push(b); continue; }
+      var i0 = Math.floor(b.x / GRID), i1 = Math.floor((b.x + b.w) / GRID), j0 = Math.floor(b.z / GRID), j1 = Math.floor((b.z + b.d) / GRID);
+      for (var i = i0; i <= i1; i++) for (var j = j0; j <= j1; j++) { var key = i * 65536 + j, L = gridMap.get(key); if (!L) gridMap.set(key, L = []); L.push(b); }
+    }
+  }
+  // the parts whose footprint may touch the area x0..x1, z0..z1 (filled into out, which is returned)
+  function near(x0, z0, x1, z1, out) {
+    if (gridDirty || boxes.length !== gridLen) buildGrid();
+    out.length = 0; var st = ++gridStamp;
+    for (var k = 0; k < gridAll.length; k++) { gridAll[k]._g = st; out.push(gridAll[k]); }
+    var i0 = Math.floor(x0 / GRID), i1 = Math.floor(x1 / GRID), j0 = Math.floor(z0 / GRID), j1 = Math.floor(z1 / GRID);
+    if ((i1 - i0 + 1) * (j1 - j0 + 1) > 400) { out.length = 0; for (k = 0; k < boxes.length; k++) out.push(boxes[k]); return out; }
+    for (var i = i0; i <= i1; i++) for (var j = j0; j <= j1; j++) { var L = gridMap.get(i * 65536 + j); if (!L) continue; for (k = 0; k < L.length; k++) if (L[k]._g !== st) { L[k]._g = st; out.push(L[k]); } }
+    return out;
+  }
+  var nearA = [], nearB = [], nearC = [];
   var STEP = nest.user ? 2.1 : 1.05; // how high a ledge the Eggo walks up without jumping
   function moveAxis(a, i, dv) {
-    a.p[i] += dv; var bb = abox(a);
-    for (var k = 0; k < boxes.length; k++) {
-      var b = boxes[k]; if (!solid(b) || !overlap(bb, b)) continue;
+    a.p[i] += dv; var bb = abox(a), m = Math.abs(dv) + 1, cand = near(bb.x - m, bb.z - m, bb.x + bb.w + m, bb.z + bb.d + m, nearA);
+    for (var k = 0; k < cand.length; k++) {
+      var b = cand[k]; if (!solid(b) || !overlap(bb, b)) continue;
       if (i === 1) { if (dv < 0) { a.p[1] = b.y + b.h; a.ground = true; a.groundBox = b; } else a.p[1] = b.y - HH; a.v[1] = 0; }
       else if (i === 0) {
         // step up small ledges like classic games
@@ -173,8 +196,8 @@
     for (var k = 0; k < climbs.length; k++) if (!climbs[k].ghost && overlap(t, climbs[k])) return climbs[k];
     return null;
   }
-  function stepBlocked(a, b) { var t = { x: a.p[0] - HX, y: b.y + b.h + .01, z: a.p[2] - HX, w: HX * 2, h: HH, d: HX * 2 }; for (var k = 0; k < boxes.length; k++) if (boxes[k] !== b && solid(boxes[k]) && overlap(t, boxes[k])) return true; return false; }
-  function groundBelow(x, y, z) { var top = -1e9; for (var k = 0; k < boxes.length; k++) { var b = boxes[k]; if (!solid(b) && !b.water) continue; if (x > b.x - .5 && x < b.x + b.w + .5 && z > b.z - .5 && z < b.z + b.d + .5 && b.y + b.h <= y + .2 && b.y + b.h > top) top = b.y + b.h; } return top; }
+  function stepBlocked(a, b) { var t = { x: a.p[0] - HX, y: b.y + b.h + .01, z: a.p[2] - HX, w: HX * 2, h: HH, d: HX * 2 }, c = near(t.x - 1, t.z - 1, t.x + t.w + 1, t.z + t.d + 1, nearB); for (var k = 0; k < c.length; k++) if (c[k] !== b && solid(c[k]) && overlap(t, c[k])) return true; return false; }
+  function groundBelow(x, y, z) { var top = -1e9, c = near(x - 1, z - 1, x + 1, z + 1, nearC); for (var k = 0; k < c.length; k++) { var b = c[k]; if (!solid(b) && !b.water) continue; if (x > b.x - .5 && x < b.x + b.w + .5 && z > b.z - .5 && z < b.z + b.d + .5 && b.y + b.h <= y + .2 && b.y + b.h > top) top = b.y + b.h; } return top; }
 
   function stepActor(a, dt, ix, iz, jump) {
     if (a.dead) {
@@ -600,8 +623,9 @@
     // touches: kill, win, checkpoint
     if (!me.dead) {
       var bb = abox(me); bb.y -= .05; bb.h += .1; bb.x -= .02; bb.w += .04; bb.z -= .02; bb.d += .04;
-      for (var i = 0; i < boxes.length; i++) {
-        var b = boxes[i]; if (!overlap(bb, b)) continue;
+      var cand = near(bb.x - 1, bb.z - 1, bb.x + bb.w + 1, bb.z + bb.d + 1, nearA);
+      for (var i = 0; i < cand.length; i++) {
+        var b = cand[i]; if (!overlap(bb, b)) continue;
         if (b.kill) { if (b.water) crack(me, 'Eggs can\'t swim!'); else crack(me, 'Lava is hot!'); return; }
         if (b.checkpoint && spawn._cp !== b.checkpoint) { spawn = [b.x + b.w / 2, b.y + b.h, b.z + b.d / 2]; spawn._cp = b.checkpoint; sfx('coin'); toast('Checkpoint ' + b.checkpoint, 'Progress saved'); }
         if (b.win && !mode.won) {
@@ -833,7 +857,7 @@
       modeStep(dt); hazardsStep(dt);
       if (luaOn) { window.EggLua.tick(dt, now, actors); gearStep(dt); promptStep(); }
       shots.forEach(function (s) { if (!s.blast) s.v[1] -= 40 * dt; for (var i = 0; i < 3; i++) s.p[i] += s.v[i] * dt; s.t -= dt;
-        var hit = null; for (var k = 0; k < boxes.length && !hit; k++) { var b = boxes[k]; if (solid(b) && s.p[0] > b.x && s.p[0] < b.x + b.w && s.p[1] > b.y && s.p[1] < b.y + b.h && s.p[2] > b.z && s.p[2] < b.z + b.d) hit = b; }
+        var hit = null, sc = near(s.p[0] - 1, s.p[2] - 1, s.p[0] + 1, s.p[2] + 1, nearB); for (var k = 0; k < sc.length && !hit; k++) { var b = sc[k]; if (solid(b) && s.p[0] > b.x && s.p[0] < b.x + b.w && s.p[1] > b.y && s.p[1] < b.y + b.h && s.p[2] > b.z && s.p[2] < b.z + b.d) hit = b; }
         actors.forEach(function (a) { if (a !== s.by && !a.dead && Math.abs(a.p[0] - s.p[0]) < 1.4 && Math.abs(a.p[2] - s.p[2]) < 1.4 && s.p[1] > a.p[1] && s.p[1] < a.p[1] + HH + .5) { hit = true; if (s.blast && s.by === me) hurtOther(a, 15, 'blast'); if (a.bot && Math.random() < .6) { var r = ['hey!', 'lol', 'egg fight!', 'rude :P'][Math.random() * 4 | 0]; bubble(a, r); log(a.name, r); } } });
         if (hit) { s.t = 0; splat(s.p, s.c); if (s.by.isMe) sfx('crack'); } });
       shots = shots.filter(function (s) { return s.t > 0; });
@@ -843,7 +867,7 @@
     } else { camYaw += dt * .12; }
 
     if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('toast').classList.remove('on'); }
-    if (staticDirty) { eng.setStatic(boxes); staticDirty = false; }
+    if (staticDirty) { eng.setStatic(boxes); staticDirty = false; gridDirty = true; }
 
     // camera
     var focus = me ? me.p : spawn, tgt = [focus[0], Math.max(focus[1], -40) + 4.6, focus[2]];
@@ -851,7 +875,8 @@
     var dist = started ? camDist : 34;
     // pull camera in if a wall is between the egg and the camera
     var dir = [Math.cos(camPitch) * Math.sin(camYaw), Math.sin(camPitch), Math.cos(camPitch) * Math.cos(camYaw)];
-    var occl = SE.rayBoxes(tgt, dir, boxes.filter(function (b) { return solid(b) && b.h > 2 && !b.base; }), dist);
+    var ex = tgt[0] + dir[0] * dist, ez = tgt[2] + dir[2] * dist;
+    var occl = SE.rayBoxes(tgt, dir, near(Math.min(tgt[0], ex) - 1, Math.min(tgt[2], ez) - 1, Math.max(tgt[0], ex) + 1, Math.max(tgt[2], ez) + 1, nearC).filter(function (b) { return solid(b) && b.h > 2 && !b.base; }), dist);
     if (occl) dist = Math.max(3, occl.t - .8);
     cam.target = tgt; cam.eye = [tgt[0] + dir[0] * dist, tgt[1] + dir[1] * dist, tgt[2] + dir[2] * dist];
     if (cam.eye[1] < -3 && tgt[1] > 0) cam.eye[1] = -3;
@@ -966,7 +991,7 @@
       solidChanged: function (b) { if (b.obb) shapeUp(b); var i = obbs.indexOf(b); if (b.ghost && i >= 0) obbs.splice(i, 1); if (b.climb && climbs.indexOf(b) < 0) climbs.push(b); if (!b.climb) { var j = climbs.indexOf(b); if (j >= 0) climbs.splice(j, 1); } },
       removePart: function (b) { [boxes, dynParts, obbs, climbs].forEach(function (L) { var i = L.indexOf(b); if (i >= 0) L.splice(i, 1); }); delete byPid[b.pid]; },
       dirty: function () { staticDirty = true; },
-      addDynamic: function (b) { dynParts.push(b); },
+      addDynamic: function (b) { dynParts.push(b); gridDirty = true; },
       toast: function (t, sub) { if (t) toast(t, sub); },
       status: function (t) { status(t ? esc(t) : ''); },
       announce: luaAnnounce,

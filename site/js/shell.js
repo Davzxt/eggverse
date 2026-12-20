@@ -134,6 +134,17 @@
 
   /* parts with a shape or a rotation: b.shape (block, wedge, cwedge, ball, cyl), b.r (3x3 rotation, row by row)
      and b.s (real size). x, y, z, w, h, d stay the box around the part (used for picking and simple physics). */
+  // is any part of the box lo..hi inside the view (clip space test on its 8 corners)?
+  function boxVisible(VP, lo, hi) {
+    if (!lo || lo[0] > hi[0]) return true;
+    var out = [0, 0, 0, 0, 0, 0];
+    for (var i = 0; i < 8; i++) {
+      var x = i & 1 ? hi[0] : lo[0], y = i & 2 ? hi[1] : lo[1], z = i & 4 ? hi[2] : lo[2];
+      var cx = VP[0] * x + VP[4] * y + VP[8] * z + VP[12], cy = VP[1] * x + VP[5] * y + VP[9] * z + VP[13], cz = VP[2] * x + VP[6] * y + VP[10] * z + VP[14], cw = VP[3] * x + VP[7] * y + VP[11] * z + VP[15];
+      if (cx < -cw) out[0]++; if (cx > cw) out[1]++; if (cy < -cw) out[2]++; if (cy > cw) out[3]++; if (cz < -cw) out[4]++; if (cz > cw) out[5]++;
+    }
+    return out.indexOf(8) < 0;
+  }
   function shaped(b) { return !!((b.shape && b.shape !== 'block') || b.r); }
   function partMatrix(b) {
     var s = b.s || [b.w, b.h, b.d], r = b.r || [1, 0, 0, 0, 1, 0, 0, 0, 1];
@@ -292,20 +303,27 @@
     function freeChunks() { chunks.forEach(function (c) { gl.deleteBuffer(c.vb); gl.deleteBuffer(c.ib); }); chunks = []; }
     this.setStatic = function (boxes) {
       freeChunks();
-      var LIM = UINT ? 600000 : 65000, V = [], I = [], vc = 0;
-      function flush() { if (!vc) return; chunks.push({ vb: vbuf(new Float32Array(V)), ib: ibuf(I, UINT), n: I.length }); V = []; I = []; vc = 0; }
-      boxes.forEach(function (b) {
-        if (b.hidden || b.glassy) return;
-        var col = b.c;
-        if (shaped(b)) {
-          var tris = partTris(b); if (vc + tris.length * 3 > LIM) flush();
+      // parts are batched by region (cells of 96 studs), so each batch has a bounding box and batches
+      // outside the view are skipped: big worlds only draw what the camera sees
+      var LIM = UINT ? 200000 : 65000, V = [], I = [], vc = 0, lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9], cell = null;
+      function flush() { if (!vc) return; chunks.push({ vb: vbuf(new Float32Array(V)), ib: ibuf(I, UINT), n: I.length, lo: lo, hi: hi }); V = []; I = []; vc = 0; lo = [1e9, 1e9, 1e9]; hi = [-1e9, -1e9, -1e9]; }
+      function ck(b) { return (b.w > 300 || b.d > 300) ? 'big' : Math.floor((b.x + b.w / 2) / 96) + ',' + Math.floor((b.z + b.d / 2) / 96); }
+      var list = boxes.filter(function (b) { return !b.hidden && !b.glassy; }).map(function (b) { return { b: b, k: ck(b) }; });
+      list.sort(function (p, q) { return p.k < q.k ? -1 : p.k > q.k ? 1 : 0; });
+      list.forEach(function (e) {
+        var b = e.b;
+        if (e.k !== cell) { if (vc > 4000) flush(); cell = e.k; }
+        var col = b.c, tris = shaped(b) ? partTris(b) : null;
+        if (vc + (tris ? tris.length * 3 : 24) > LIM) flush();
+        var ex = tris ? Math.max(b.w, b.h, b.d) * .9 : 0; // a turned part can reach outside its box a little
+        lo = [Math.min(lo[0], b.x - ex), Math.min(lo[1], b.y - ex), Math.min(lo[2], b.z - ex)]; hi = [Math.max(hi[0], b.x + b.w + ex), Math.max(hi[1], b.y + b.h + ex), Math.max(hi[2], b.z + b.d + ex)];
+        if (tris) {
           tris.forEach(function (t) {
             for (var q = 0; q < 3; q++) { var p = t.p[q], n = t.n[q]; V.push(p[0], p[1], p[2], n[0], n[1], n[2], col[0], col[1], col[2], b.lava ? 3 : 0); }
             I.push(vc, vc + 1, vc + 2); vc += 3;
           });
           return;
         }
-        if (vc + 24 > LIM) flush();
         var cx = b.x + b.w / 2, cy = b.y + b.h / 2, cz = b.z + b.d / 2;
         FACES.forEach(function (f, fi) {
           var n = f[0], u = f[1], v = f[2];
@@ -361,6 +379,7 @@
       gl.uniform1f(u.uMode, 0); gl.uniform1f(u.uAlpha, 1); gl.uniform1f(u.uSpec, 0); gl.uniform1f(u.uGlow, 0); gl.uniform1f(u.uFace, -1);
       gl.enableVertexAttribArray(1); gl.enableVertexAttribArray(2); gl.enableVertexAttribArray(3);
       chunks.forEach(function (c) {
+        if (!boxVisible(VP, c.lo, c.hi)) return;
         gl.bindBuffer(gl.ARRAY_BUFFER, c.vb);
         gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 40, 0);
         gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 40, 12);

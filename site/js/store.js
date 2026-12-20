@@ -33,14 +33,24 @@
     return !!v;
   }
   var DOWN_MSG = 'Can\'t reach the game server right now. It may be restarting: try again in a minute. You can still play offline.';
+  // big bodies (a published game) are gzipped when the browser can: about 10 times smaller
+  function packBody(body) {
+    var txt = JSON.stringify(body);
+    if (txt.length < 200000 || typeof CompressionStream === 'undefined' || typeof Response === 'undefined') return Promise.resolve({ data: txt, z: false });
+    try { return new Response(new Blob([txt]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer().then(function (b) { return { data: b, z: true }; }, function () { return { data: txt, z: false }; }); }
+    catch (e) { return Promise.resolve({ data: txt, z: false }); }
+  }
   function api(path, body, tries) {
     if (!CFG.server) return Promise.reject(new Error('offline'));
+    if (body && typeof body === 'object' && !body.__packed) return packBody(body).then(function (pk) { return api(path, { __packed: pk }, tries); });
     tries = tries == null ? (body ? 1 : 2) : tries; // GETs retry twice, POSTs once (only when the request never reached the server)
-    var useRelay = relayOn();
-    return fetch((useRelay ? RELAY : CFG.server.replace(/\/$/, '')) + '/api' + path, {
+    var useRelay = relayOn(), pk = body && body.__packed;
+    var url = (useRelay ? RELAY : CFG.server.replace(/\/$/, '')) + '/api' + path;
+    if (pk && pk.z) url += (url.indexOf('?') < 0 ? '?' : '&') + 'z=1';
+    return fetch(url, {
       method: body ? 'POST' : 'GET', credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store',
       headers: Object.assign(body ? { 'Content-Type': 'application/json' } : {}, profile.token ? { Authorization: 'Bearer ' + profile.token } : {}),
-      body: body ? JSON.stringify(body) : undefined
+      body: pk ? pk.data : undefined
     }).then(function (r) {
       return r.json().catch(function () { var e = new Error(r.status >= 500 ? DOWN_MSG : 'HTTP ' + r.status); e.status = r.status; e.down = r.status >= 500; throw e; })
         .then(function (j) { if (!r.ok) { var e = new Error(j.error || ('HTTP ' + r.status)); e.status = r.status; e.data = j; throw e; } serverUp(true); return j; });

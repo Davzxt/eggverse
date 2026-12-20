@@ -4,8 +4,42 @@
   'use strict';
   var KEY = 'eggverse_studio_v1';
   function hex(h) { return G.ShellEngine.hex(h); }
-  function projects() { try { return JSON.parse(localStorage.getItem(KEY) || '{"projects":{}}'); } catch (e) { return { projects: {} }; } }
-  function saveProjects(o) { try { localStorage.setItem(KEY, JSON.stringify(o)); return true; } catch (e) { return false; } }
+  /* Studio projects live in IndexedDB (big games do not fit in the ~5 MB of localStorage). The data is kept in
+   * memory once ready() has loaded it; saving writes it back in the background. Old localStorage projects move over. */
+  var mem = null, readyP = null, dbP = null, onSaveError = null;
+  function lsRead() { try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { return null; } }
+  function db() {
+    if (dbP) return dbP;
+    dbP = new Promise(function (ok, no) {
+      if (!G.indexedDB) return no(new Error('no IndexedDB'));
+      var r = G.indexedDB.open('eggverse', 1);
+      r.onupgradeneeded = function () { r.result.createObjectStore('kv'); };
+      r.onsuccess = function () { ok(r.result); }; r.onerror = function () { no(r.error); };
+    });
+    return dbP;
+  }
+  function idbGet(k) { return db().then(function (d) { return new Promise(function (ok, no) { var q = d.transaction('kv').objectStore('kv').get(k); q.onsuccess = function () { ok(q.result); }; q.onerror = function () { no(q.error); }; }); }); }
+  function idbPut(k, v) { return db().then(function (d) { return new Promise(function (ok, no) { var t = d.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = function () { ok(); }; t.onerror = t.onabort = function () { no(t.error || new Error('save failed')); }; }); }); }
+  function ready() {
+    if (readyP) return readyP;
+    readyP = idbGet(KEY).then(function (v) {
+      var ls = lsRead();
+      mem = v || ls || { projects: {} };
+      if (!v && ls) return idbPut(KEY, mem).then(function () { try { localStorage.removeItem(KEY); } catch (e) {} });
+      if (v && ls) try { localStorage.removeItem(KEY); } catch (e) {}
+    }).catch(function () { mem = mem || lsRead() || { projects: {} }; useLS = true; });
+    return readyP;
+  }
+  var useLS = false, saving = Promise.resolve(), pending = false;
+  function projects() { return mem || lsRead() || { projects: {} }; }
+  function saveProjects(o) {
+    mem = o;
+    if (useLS) { try { localStorage.setItem(KEY, JSON.stringify(o)); return true; } catch (e) { return false; } }
+    pending = true;
+    saving = saving.then(function () { if (!pending) return; pending = false; return idbPut(KEY, mem); }).catch(function (e) { if (onSaveError) onSaveError(e); });
+    return true;
+  }
+  function flush() { return saving; }
   function boxesOf(data) {
     return (data.parts || []).map(function (p, i) {
       var b = { x: p.x, y: p.y, z: p.z, w: p.w, h: p.h, d: p.d, c: hex(p.c), hexc: p.c, pid: i + 1, name: p.name || 'Part' };
@@ -58,14 +92,14 @@
     };
   }
   function load(id) {
-    if (/^local:/.test(id)) {
+    if (/^local:/.test(id)) return ready().then(function () {
       var p = projects().projects[id.slice(6)];
-      if (!p) return Promise.reject(new Error('This Studio project is not on this device'));
-      return Promise.resolve(toNest(id, { title: p.title, desc: p.desc, color: p.color, tag: p.tag, owner: 'you' }, p.data));
-    }
+      if (!p) throw new Error('This Studio project is not on this device');
+      return toNest(id, { title: p.title, desc: p.desc, color: p.color, tag: p.tag, owner: 'you' }, p.data);
+    });
     var m = /^u-([a-f0-9]{10})$/.exec(id);
     if (!m) return Promise.reject(new Error('Unknown Nest'));
     return G.EggStore.api('/nest?id=' + m[1]).then(function (j) { var n = j.nest; return toNest(id, { title: n.title, desc: n.desc, color: n.color, tag: n.tag, owner: n.owner }, n.data); });
   }
-  G.EggUserNests = { load: load, toNest: toNest, boxesOf: boxesOf, bounds: bounds, projects: projects, saveProjects: saveProjects, KEY: KEY };
+  G.EggUserNests = { load: load, toNest: toNest, boxesOf: boxesOf, bounds: bounds, projects: projects, saveProjects: saveProjects, ready: ready, flush: flush, onSaveError: function (f) { onSaveError = f; }, KEY: KEY };
 })(window);
