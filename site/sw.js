@@ -1,5 +1,5 @@
 /* Eggverse service worker: offline play and fast start. Bump VERSION on every deploy. */
-var VERSION = 'eggverse-0.3.0-2';
+var VERSION = 'eggverse-0.3.1-1';
 var CORE = ['/', '/index.html', '/games.html', '/catalog.html', '/character.html', '/download.html', '/about.html', '/play.html', '/404.html', '/studio.html', '/profile.html', '/mod.html', '/docs.html',
   '/css/site.css', '/css/play.css', '/css/studio.css', '/data/catalog.json', '/manifest.webmanifest',
   '/js/config.js', '/js/shell.js', '/js/store.js', '/js/eggo.js', '/js/nests.js', '/js/net.js', '/js/game.js', '/js/site.js', '/js/pwa.js',
@@ -15,8 +15,8 @@ self.addEventListener('activate', function (e) {
 self.addEventListener('fetch', function (e) {
   var req = e.request, url = new URL(req.url);
   if (req.method !== 'GET' || url.origin !== location.origin || url.pathname.indexOf('/api/') === 0) return;
-  if (req.mode === 'navigate') {
-    // pages: network first so updates show up, cache when offline
+  if (req.mode === 'navigate' || url.pathname === '/js/config.js') {
+    // pages and config.js (it holds the game server address): network first, cache when offline
     e.respondWith(fetch(req).then(function (res) { var copy = res.clone(); caches.open(VERSION).then(function (c) { c.put(req, copy); }); return res; })
       .catch(function () { return caches.match(req, { ignoreSearch: true }).then(function (r) { return r || caches.match('/index.html'); }); }));
     return;

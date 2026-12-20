@@ -531,10 +531,12 @@
   /* ---------------- networking ---------------- */
   var net = null, kickedMsg = null;
   function showKicked(t) { var k = document.createElement('div'); k.className = 'modal'; k.innerHTML = '<div class="win"><div class="wtitle">Disconnected</div><div class="wbody"><p>' + esc(t) + '</p><a class="mbtn" href="/games.html">Leave</a></div></div>'; document.body.appendChild(k); }
+  var netTries = 0;
   function startNet() {
     if (!CFG.server || !window.EggNet || /^local:/.test(nest.id)) return false;
     net = window.EggNet.connect(CFG.server, nest.id, profile, {
       welcome: function (m) {
+        netTries = 0;
         log('Eggverse', 'Connected to server · ' + (m.players.length + 1) + ' in this Clutch', true);
         m.players.forEach(addRemote); (m.edits || []).forEach(applyEdit);
         if (m.you) { me.id = m.you.id; me.name = m.you.name; me.role = m.you.role; me.el.querySelector('.nm').textContent = me.name; setSafe(!!m.you.safeOnly); renderPlayers(); }
@@ -552,7 +554,14 @@
       toss: function (m) { var a = byId(m.id); if (a) toss(a, m.aim); },
       edit: function (m) { applyEdit(m.e); },
       avatar: function (m) { var a = byId(m.id); if (a) a.avatar = m.avatar; },
-      close: function () { if (kickedMsg) showKicked(kickedMsg); log('Eggverse', 'Disconnected from the server. Reload to rejoin.', true); actors.filter(function (a) { return a.remote; }).forEach(removeActor); net = null; }
+      close: function () {
+        actors.filter(function (a) { return a.remote; }).forEach(removeActor); net = null;
+        if (kickedMsg) { showKicked(kickedMsg); return; }
+        if (netTries >= 8) { log('Eggverse', 'Lost the server. Reload the page to try again.', true); return; }
+        var wait = Math.min(30, 2 * Math.pow(2, netTries++));
+        log('Eggverse', 'Disconnected from the server. Reconnecting in ' + wait + ' s…', true);
+        setTimeout(function () { if (!net) startNet(); }, wait * 1000);
+      }
     });
     return true;
   }
