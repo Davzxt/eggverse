@@ -14,6 +14,13 @@
       if (p.noCollide) b.ghost = 1;
       if (p.invisible) { b.hidden = 1; b.invis = 1; }
       if (p.lava) b.kill = 1;
+      if (p.shape && p.shape !== 'block') b.shape = p.shape;
+      if (p.r) b.r = p.r;
+      if (p.s) b.s = p.s;
+      if (G.ShellEngine.shaped(b)) b.obb = 1; // collides with its real shape, not the box around it
+      if (p.alpha != null && p.alpha < .97 && !p.invisible) { b.alpha = Math.max(.12, p.alpha); b.glassy = 1; }
+      if (p.yaw != null) b.yaw = p.yaw;
+      if (p.team) b.team = p.team;
       return b;
     });
   }
@@ -28,12 +35,22 @@
     var boxes0 = boxesOf(data), bb = bounds(boxes0);
     return {
       id: id, user: true, name: meta.title || 'Untitled Nest', blurb: meta.desc || 'A Nest made with Eggverse Studio.', color: meta.color || '#1fa39a', tag: meta.tag || 'Other', owner: meta.owner || null,
-      tools: (set.tools || []).filter(function (t) { return ['build', 'paint', 'delete'].indexOf(t) >= 0; }), sky: S[set.sky] || S.day, scripts: data.scripts || [],
+      tools: (set.tools || []).filter(function (t) { return ['build', 'paint', 'delete', 'sword', 'blaster'].indexOf(t) >= 0; }), sky: S[set.sky] || S.day, scripts: data.scripts || [],
       shot: { eye: [bb.c[0] + bb.r * 1.1, bb.hi[1] + bb.r * .6, bb.c[2] + bb.r * 1.3], target: bb.c },
+      teams: (set.teams || []).slice(0, 8),
       build: function () {
-        var boxes = boxesOf(data), sp = boxes.filter(function (b) { return b.spawn; })[0];
-        var spawn = sp ? [sp.x + sp.w / 2, sp.y + sp.h, sp.z + sp.d / 2] : [0, 2, 0];
-        return { boxes: boxes, spawn: spawn };
+        var boxes = boxesOf(data), spawns = boxes.filter(function (b) { return b.spawn; });
+        function at(b) { return { p: [b.x + b.w / 2, b.y + b.h + .05, b.z + b.d / 2], yaw: b.yaw != null ? b.yaw : null }; }
+        // a spawn for a team (or a neutral one): team spawns first, then neutral ones, then any
+        function pickSpawn(team) {
+          var list = team ? spawns.filter(function (b) { return b.team === team; }) : [];
+          if (!list.length) list = spawns.filter(function (b) { return !b.team; });
+          if (!list.length) list = spawns;
+          if (!list.length) return { p: [0, 2, 0], yaw: null };
+          return at(list[Math.floor(Math.random() * list.length)]);
+        }
+        var first = pickSpawn(null);
+        return { boxes: boxes, spawn: first.p, spawnYaw: first.yaw, pickSpawn: pickSpawn };
       }
     };
   }

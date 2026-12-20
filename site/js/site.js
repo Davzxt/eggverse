@@ -59,7 +59,12 @@
     }
     clearTimeout(downTimer); downTimer = setTimeout(function again() { Store.ping().then(function (ok) { if (!ok) downTimer = setTimeout(again, 15000); }); }, 15000);
   });
-  if (CFG.server) Store.ping();
+  if (CFG.server) Store.api('/status', null, 0).then(function (st) { // the banner the admins set, and maintenance notices
+    var t = st.maintenance ? 'Maintenance: ' + st.maintenance : st.motd; if (!t) return;
+    var bar = document.createElement('div'); bar.id = 'motd'; bar.setAttribute('role', 'status'); bar.textContent = t;
+    bar.style.cssText = 'background:' + (st.maintenance ? '#b3261b' : '#1b5fc6') + ';color:#fff;padding:7px 12px;text-align:center;font:700 13px Arial,sans-serif';
+    document.body.insertBefore(bar, document.body.firstChild);
+  }).catch(function () {});
   Store.refresh().then(function (p) {
     if (p.ban) { showBan(p.ban); delete p.ban; Store.save(); }
     showNotices(); daily();

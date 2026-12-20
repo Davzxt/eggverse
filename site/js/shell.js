@@ -119,7 +119,43 @@
     tri(C, D, E, [0,0,-1]); tri(C, E, F, [0,0,-1]); tri(B, C, F, [1,0,0]); tri(A, E, D, [-1,0,0]);
     return { P: P, N: N, I: I };
   }
-  var GEO = { cube: geoCube(), sphere: geoSphere(false), egg: geoSphere(true), cyl: geoCyl(false), cone: geoCyl(true), disc: geoDisc(), wedge: geoWedge() };
+  function geoCWedge() { // corner wedge: square base, peak above the (+x, -z) corner
+    var P = [], N = [], I = [];
+    function tri(a, b, c) {
+      var u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+      var n = M.norm([u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]), k = P.length / 3;
+      [a, b, c].forEach(function (p) { P.push(p[0], p[1], p[2]); N.push(n[0], n[1], n[2]); }); I.push(k, k + 1, k + 2);
+    }
+    var A = [-.5, -.5, .5], B = [.5, -.5, .5], C = [.5, -.5, -.5], D = [-.5, -.5, -.5], T = [.5, .5, -.5];
+    tri(D, C, B); tri(D, B, A); tri(B, C, T); tri(C, D, T); tri(A, B, T); tri(D, A, T);
+    return { P: P, N: N, I: I };
+  }
+  var GEO = { cube: geoCube(), sphere: geoSphere(false), egg: geoSphere(true), cyl: geoCyl(false), cone: geoCyl(true), disc: geoDisc(), wedge: geoWedge(), cwedge: geoCWedge() };
+
+  /* parts with a shape or a rotation: b.shape (block, wedge, cwedge, ball, cyl), b.r (3x3 rotation, row by row)
+     and b.s (real size). x, y, z, w, h, d stay the box around the part (used for picking and simple physics). */
+  function shaped(b) { return !!((b.shape && b.shape !== 'block') || b.r); }
+  function partMatrix(b) {
+    var s = b.s || [b.w, b.h, b.d], r = b.r || [1, 0, 0, 0, 1, 0, 0, 0, 1];
+    var R = [r[0], r[3], r[6], 0, r[1], r[4], r[7], 0, r[2], r[5], r[8], 0, 0, 0, 0, 1];
+    var base = M.chain(M.T(b.x + b.w / 2, b.y + b.h / 2, b.z + b.d / 2), R), mesh = 'cube', m;
+    if (b.shape === 'ball') { var k = Math.min(s[0], s[1], s[2]); m = M.chain(base, M.S(k, k, k)); mesh = 'sphere'; }
+    else if (b.shape === 'cyl') { var dd = Math.min(s[1], s[2]); m = M.chain(base, M.RZ(Math.PI / 2), M.S(dd, s[0], dd)); mesh = 'cyl'; }
+    else if (b.shape === 'wedge') { m = M.chain(base, M.S(s[0], s[1], s[2]), M.RY(Math.PI)); mesh = 'wedge'; }
+    else if (b.shape === 'cwedge') { m = M.chain(base, M.S(s[0], s[1], s[2])); mesh = 'cwedge'; }
+    else m = M.chain(base, M.S(s[0], s[1], s[2]));
+    return { m: m, mesh: mesh };
+  }
+  function partTris(b) { // world-space triangles of a shaped part: [{p: [a, b, c], n}]
+    var pm = partMatrix(b), g = GEO[pm.mesh], out = [], inv = M.inv(pm.m) || M.id();
+    function nrm(n) { return M.norm([inv[0] * n[0] + inv[1] * n[1] + inv[2] * n[2], inv[4] * n[0] + inv[5] * n[1] + inv[6] * n[2], inv[8] * n[0] + inv[9] * n[1] + inv[10] * n[2]]); }
+    for (var i = 0; i < g.I.length; i += 3) {
+      var ia = g.I[i], ib = g.I[i + 1], ic = g.I[i + 2];
+      var pa = M.pt(pm.m, [g.P[ia * 3], g.P[ia * 3 + 1], g.P[ia * 3 + 2]]), pb = M.pt(pm.m, [g.P[ib * 3], g.P[ib * 3 + 1], g.P[ib * 3 + 2]]), pc = M.pt(pm.m, [g.P[ic * 3], g.P[ic * 3 + 1], g.P[ic * 3 + 2]]);
+      out.push({ p: [pa, pb, pc], n: [nrm([g.N[ia * 3], g.N[ia * 3 + 1], g.N[ia * 3 + 2]]), nrm([g.N[ib * 3], g.N[ib * 3 + 1], g.N[ib * 3 + 2]]), nrm([g.N[ic * 3], g.N[ic * 3 + 1], g.N[ic * 3 + 2]])] });
+    }
+    return out;
+  }
 
   /* ---------------- procedural textures ---------------- */
   function studCanvas() {
@@ -256,28 +292,32 @@
     function freeChunks() { chunks.forEach(function (c) { gl.deleteBuffer(c.vb); gl.deleteBuffer(c.ib); }); chunks = []; }
     this.setStatic = function (boxes) {
       freeChunks();
-      var per = UINT ? 20000 : 2700;
-      for (var s = 0; s < boxes.length; s += per) {
-        var list = boxes.slice(s, s + per), V = new Float32Array(list.length * 24 * 10), I = [], vi = 0, vc = 0;
-        list.forEach(function (b) {
-          if (b.hidden) return;
-          var cx = b.x + b.w / 2, cy = b.y + b.h / 2, cz = b.z + b.d / 2, col = b.c;
-          FACES.forEach(function (f, fi) {
-            var n = f[0], u = f[1], v = f[2];
-            var st = b.lava ? 3 : (fi === 2 && !b.smooth ? (b.grid ? 2 : 1) : 0);
-            var k = 1;
-            QUAD.forEach(function (q) {
-              V[vi++] = cx + (n[0] * .5 + u[0] * q[0] * .5 + v[0] * q[1] * .5) * b.w;
-              V[vi++] = cy + (n[1] * .5 + u[1] * q[0] * .5 + v[1] * q[1] * .5) * b.h;
-              V[vi++] = cz + (n[2] * .5 + u[2] * q[0] * .5 + v[2] * q[1] * .5) * b.d;
-              V[vi++] = n[0]; V[vi++] = n[1]; V[vi++] = n[2];
-              V[vi++] = col[0] * k; V[vi++] = col[1] * k; V[vi++] = col[2] * k; V[vi++] = st;
-            });
-            I.push(vc, vc + 1, vc + 2, vc, vc + 2, vc + 3); vc += 4;
+      var LIM = UINT ? 600000 : 65000, V = [], I = [], vc = 0;
+      function flush() { if (!vc) return; chunks.push({ vb: vbuf(new Float32Array(V)), ib: ibuf(I, UINT), n: I.length }); V = []; I = []; vc = 0; }
+      boxes.forEach(function (b) {
+        if (b.hidden || b.glassy) return;
+        var col = b.c;
+        if (shaped(b)) {
+          var tris = partTris(b); if (vc + tris.length * 3 > LIM) flush();
+          tris.forEach(function (t) {
+            for (var q = 0; q < 3; q++) { var p = t.p[q], n = t.n[q]; V.push(p[0], p[1], p[2], n[0], n[1], n[2], col[0], col[1], col[2], b.lava ? 3 : 0); }
+            I.push(vc, vc + 1, vc + 2); vc += 3;
           });
+          return;
+        }
+        if (vc + 24 > LIM) flush();
+        var cx = b.x + b.w / 2, cy = b.y + b.h / 2, cz = b.z + b.d / 2;
+        FACES.forEach(function (f, fi) {
+          var n = f[0], u = f[1], v = f[2];
+          var st = b.lava ? 3 : (fi === 2 && !b.smooth ? (b.grid ? 2 : 1) : 0);
+          QUAD.forEach(function (q) {
+            V.push(cx + (n[0] * .5 + u[0] * q[0] * .5 + v[0] * q[1] * .5) * b.w, cy + (n[1] * .5 + u[1] * q[0] * .5 + v[1] * q[1] * .5) * b.h, cz + (n[2] * .5 + u[2] * q[0] * .5 + v[2] * q[1] * .5) * b.d,
+              n[0], n[1], n[2], col[0], col[1], col[2], st);
+          });
+          I.push(vc, vc + 1, vc + 2, vc, vc + 2, vc + 3); vc += 4;
         });
-        chunks.push({ vb: vbuf(V.subarray(0, vi)), ib: ibuf(I, UINT), n: I.length });
-      }
+      });
+      flush();
     };
 
     var sky = DEFAULT_SKY;
@@ -387,7 +427,14 @@
         }
       });
     }
-    this.setStatic = function (boxes) { faces = []; boxes.forEach(function (b) { if (!b.hidden) boxFaces(b, faces); }); };
+    this.setStatic = function (boxes) {
+      faces = [];
+      boxes.forEach(function (b) {
+        if (b.hidden || b.glassy) return;
+        if (shaped(b)) { partTris(b).forEach(function (t) { var n = M.norm([t.n[0][0] + t.n[1][0] + t.n[2][0], t.n[0][1] + t.n[1][1] + t.n[2][1], t.n[0][2] + t.n[1][2] + t.n[2][2]]); faces.push({ p: t.p, n: n, c: b.lava ? [1, .35, .05] : b.c, lava: b.lava }); }); return; }
+        boxFaces(b, faces);
+      });
+    };
     this.setSky = function (s) { sky = Object.assign({}, DEFAULT_SKY, s || {}); };
     this.resize = function (w, h) { canvas.width = w; canvas.height = h; };
     this.getVP = function () { return VP; };
@@ -497,5 +544,5 @@
     return best;
   }
 
-  G.ShellEngine = { version: '0.2.0', create: create, M: M, hex: hex, css: css, rayBoxes: rayBoxes, DEFAULT_SKY: DEFAULT_SKY };
+  G.ShellEngine = { version: '0.3.0', create: create, M: M, hex: hex, css: css, rayBoxes: rayBoxes, DEFAULT_SKY: DEFAULT_SKY, shaped: shaped, partMatrix: partMatrix };
 })(window);

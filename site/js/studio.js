@@ -102,7 +102,7 @@
   function resize() { var r = cv.getBoundingClientRect(), d = Math.min(1.5, window.devicePixelRatio || 1); eng.resize(Math.max(1, Math.round(r.width * d)), Math.max(1, Math.round(r.height * d))); }
   addEventListener('resize', resize);
   function camEye() { var cp = Math.cos(cam.pitch); return [cam.target[0] + Math.sin(cam.yaw) * cp * cam.dist, cam.target[1] + Math.sin(cam.pitch) * cam.dist, cam.target[2] + Math.cos(cam.yaw) * cp * cam.dist]; }
-  function boxes() { return parts.map(function (p, i) { var b = { x: p.x, y: p.y, z: p.z, w: p.w, h: p.h, d: p.d, c: hex(p.c), i: i }; if (p.lava) b.lava = 1; if (p.smooth || p.water) b.smooth = 1; if (p.invisible) b.hidden = 1; return b; }); }
+  function boxes() { return parts.map(function (p, i) { var b = { x: p.x, y: p.y, z: p.z, w: p.w, h: p.h, d: p.d, c: hex(p.c), i: i }; if (p.lava) b.lava = 1; if (p.smooth || p.water) b.smooth = 1; if (p.invisible) b.hidden = 1; if (p.shape && p.shape !== 'block') b.shape = p.shape; if (p.r) b.r = p.r; if (p.s) b.s = p.s; return b; }); }
   var cache = [];
   function rayAt(px, py) { var r = cv.getBoundingClientRect(); return eng.ray((px - r.left) / r.width * 2 - 1, -((py - r.top) / r.height * 2 - 1)); }
   function pick(px, py) { var r = rayAt(px, py); return SE.rayBoxes(r.o, r.d, cache, 2000); }
@@ -220,6 +220,7 @@
     $('props').innerHTML = '<label>Name<input data-k="name" maxlength="40" value="' + esc(p.name || 'Part') + '"></label>' +
       '<div class="tri"><b>Position</b>' + num('X', p.x) + num('Y', p.y) + num('Z', p.z) + '</div><div class="tri"><b>Size</b>' + num('W', p.w) + num('H', p.h) + num('D', p.d) + '</div>' +
       '<label>Color<input type="color" data-k="c" value="' + esc(p.c) + '"></label>' +
+      '<label>Shape<select data-k="shape">' + [['block', 'Block'], ['wedge', 'Wedge'], ['cwedge', 'Corner wedge'], ['ball', 'Ball'], ['cyl', 'Cylinder']].map(function (o) { return '<option value="' + o[0] + '"' + ((p.shape || 'block') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>' +
       FLAGS.map(function (f) { return '<label class="ck"><input type="checkbox" data-f="' + f[0] + '"' + (p[f[0]] ? ' checked' : '') + '> ' + f[1] + '</label>'; }).join('') +
       '<label>Checkpoint number (0 = none)<input type="number" min="0" max="999" data-k="checkpoint" value="' + (p.checkpoint || 0) + '"></label>' +
       '<p class="note">Scripts find this part with <code>world.find("' + esc(p.name || 'Part') + '")</code></p>';
@@ -231,8 +232,9 @@
       var k = el.dataset.k, v = el.value;
       if (k === 'name') { var r = F.check(v); if (r.action === 'blocked') { toast('That name is not allowed'); renderProps(); return; } p.name = v.slice(0, 40) || 'Part'; }
       else if (k === 'c') { p.c = v; color = v; renderPal(); }
+      else if (k === 'shape') { if (v === 'block') delete p.shape; else p.shape = v; }
       else if (k === 'checkpoint') { var c = Math.max(0, Math.floor(+v || 0)); if (c) p.checkpoint = c; else delete p.checkpoint; }
-      else { var map = { x: 'x', y: 'y', z: 'z', w: 'w', h: 'h', d: 'd' }, f = +v; if (!isFinite(f)) return; if ('whd'.indexOf(k) >= 0) f = Math.max(.1, Math.min(1024, f)); else f = Math.max(-4000, Math.min(4000, f)); p[map[k]] = round(f); }
+      else { var map = { x: 'x', y: 'y', z: 'z', w: 'w', h: 'h', d: 'd' }, f = +v; if (!isFinite(f)) return; if ('whd'.indexOf(k) >= 0) { f = Math.max(.1, Math.min(1024, f)); delete p.r; delete p.s; } else f = Math.max(-4000, Math.min(4000, f)); p[map[k]] = round(f); }
     }
     dirtyStatic = true; renderExplorer();
   });
@@ -263,7 +265,7 @@
   $('bSettings').onclick = function () {
     if (!proj) return; var f = $('setForm'), s = proj.data.settings || (proj.data.settings = {});
     f.title.value = proj.title || ''; f.desc.value = proj.desc || ''; f.tag.value = proj.tag || 'Other'; f.color.value = proj.color || '#1fa39a'; f.sky.value = s.sky || 'day'; f.maxPlayers.value = s.maxPlayers || 12;
-    ['build', 'paint', 'delete'].forEach(function (t) { f['t_' + t].checked = (s.tools || []).indexOf(t) >= 0; });
+    ['build', 'paint', 'delete', 'sword', 'blaster'].forEach(function (t) { f['t_' + t].checked = (s.tools || []).indexOf(t) >= 0; });
     $('settings').hidden = false;
   };
   $('setForm').onsubmit = function (e) {
@@ -271,7 +273,7 @@
     if (F.check(f.title.value).action !== 'ok') { toast('That title is not allowed'); return; }
     if (F.check(f.desc.value, { max: 300 }).action === 'blocked') { toast('The description breaks the Community Rules'); return; }
     proj.title = f.title.value.trim().slice(0, 40); proj.desc = f.desc.value.trim().slice(0, 300); proj.tag = f.tag.value; proj.color = f.color.value;
-    s.sky = f.sky.value; s.maxPlayers = Math.max(1, Math.min(24, +f.maxPlayers.value || 12)); s.tools = ['build', 'paint', 'delete'].filter(function (t) { return f['t_' + t].checked; });
+    s.sky = f.sky.value; s.maxPlayers = Math.max(1, Math.min(24, +f.maxPlayers.value || 12)); s.tools = ['build', 'paint', 'delete', 'sword', 'blaster'].filter(function (t) { return f['t_' + t].checked; });
     eng.setSky(window.EggNests.SKIES[s.sky]); $('settings').hidden = true; save(true); document.title = proj.title + ' · Eggverse Studio';
   };
   document.addEventListener('click', function (e) { if (e.target.closest('[data-close]')) e.target.closest('.modal').hidden = true; });

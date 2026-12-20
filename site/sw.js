@@ -1,5 +1,5 @@
 /* Eggverse service worker: offline play and fast start. Bump VERSION on every deploy. */
-var VERSION = 'eggverse-0.4.1-1';
+var VERSION = 'eggverse-0.5.0-1';
 var CORE = ['/', '/index.html', '/games.html', '/catalog.html', '/character.html', '/download.html', '/about.html', '/play.html', '/404.html', '/studio.html', '/profile.html', '/mod.html', '/docs.html', '/status.html', '/js/status.js',
   '/css/site.css', '/css/play.css', '/css/studio.css', '/data/catalog.json', '/manifest.webmanifest',
   '/js/config.js', '/js/shell.js', '/js/store.js', '/js/eggo.js', '/js/nests.js', '/js/net.js', '/js/game.js', '/js/site.js', '/js/pwa.js',

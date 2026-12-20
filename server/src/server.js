@@ -23,7 +23,7 @@ const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 const DB = require('./db');
 
-const VERSION = '0.4.0';
+const VERSION = '0.5.0';
 const PORT = +process.env.PORT || 8080;
 const HOST = process.env.HOST || '0.0.0.0';
 const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, '..', 'data'));
@@ -206,7 +206,7 @@ async function api(req, res, route, origin, query) {
   const ip = ipOf(req);
   if (limited('api:' + ip, 180, 60e3)) return send(res, 429, { error: 'Too many requests, slow down' }, origin);
   const G = req.method === 'GET';
-  if (G && route === '/status') return send(res, 200, { ok: true, version: VERSION, online: onlineCounts(), users: db.userCount() }, origin);
+  if (G && route === '/status') return send(res, 200, { ok: true, version: VERSION, online: onlineCounts(), users: db.userCount(), motd: motd() ? motd().text : undefined, maintenance: maintenance() ? maintenance().text : undefined }, origin);
   if (G && route === '/stock') { const o = {}; for (const it of catalog.items) if (it.limited) o[it.id] = { sold: stockSold(it.id), stock: it.limited.stock }; return send(res, 200, { stock: o, today: today() }, origin); }
   if (G && route === '/nests') return send(res, 200, { nests: listNests(query, userFromAuth(req)) }, origin);
   if (G && route === '/nest') {
@@ -408,6 +408,7 @@ function listNests(q, viewer) {
 }
 // String literals in Lua source (to run them through the chat filter)
 const LUA_STR = /"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\[(=*)\[[\s\S]*?\]\1\]/g;
+const GAME_TOOLS = ['build', 'paint', 'delete', 'sword', 'blaster'], BUILD_TOOLS = ['build', 'paint', 'delete'], COMBAT_TOOLS = ['sword', 'blaster'];
 function validateNest(d) {
   if (!d || typeof d !== 'object') return 'Missing Nest data';
   if (!Array.isArray(d.parts) || d.parts.length > 6000) return 'A Nest can have up to 6000 parts';
@@ -420,8 +421,15 @@ function validateNest(d) {
     const q = { name, x: p.x, y: p.y, z: p.z, w: p.w, h: p.h, d: p.d, c: p.c };
     for (const k of ['spawn', 'kill', 'win', 'noCollide', 'invisible', 'smooth', 'lava', 'water']) if (p[k]) q[k] = 1;
     if (n(p.checkpoint, 1000) && p.checkpoint > 0) q.checkpoint = Math.floor(p.checkpoint);
-    if (['block', 'wedge', 'ball', 'cyl'].includes(p.shape)) q.shape = p.shape;
+    if (['block', 'wedge', 'cwedge', 'ball', 'cyl'].includes(p.shape)) q.shape = p.shape;
     if (n(p.alpha, 1)) q.alpha = Math.max(0, Math.min(1, p.alpha));
+    // rotated parts: x..d is the box around the part, r its rotation (3x3, row by row), s its real size
+    if (Array.isArray(p.r) && p.r.length === 9 && p.r.every((v) => n(v, 1.001))) q.r = p.r.map((v) => Math.round(v * 1e4) / 1e4);
+    if (Array.isArray(p.s) && p.s.length === 3 && p.s.every((v) => n(v, 2048) && v > 0)) q.s = p.s.map((v) => Math.round(v * 1000) / 1000);
+    if (n(p.yaw, 7)) q.yaw = Math.round(p.yaw * 1000) / 1000;
+    if (typeof p.team === 'string' && /^#[0-9a-fA-F]{6}$/.test(p.team)) q.team = p.team;
+    if (p.glass) q.glass = 1;
+    if (p.neon) q.neon = 1;
     parts.push(q);
   }
   const scripts = [];
@@ -435,7 +443,16 @@ function validateNest(d) {
     scripts.push({ name: String(s.name || 'Script').slice(0, 40), source: src });
   }
   const set = d.settings && typeof d.settings === 'object' ? d.settings : {};
-  const settings = { sky: ['day', 'warm', 'storm', 'lava', 'night'].includes(set.sky) ? set.sky : 'day', maxPlayers: Math.max(1, Math.min(CLUTCH_SIZE, +set.maxPlayers || 12)), tools: Array.isArray(set.tools) ? set.tools.filter((t) => ['build', 'paint', 'delete'].includes(t)) : [] };
+  const settings = { sky: ['day', 'warm', 'storm', 'lava', 'night'].includes(set.sky) ? set.sky : 'day', maxPlayers: Math.max(1, Math.min(CLUTCH_SIZE, +set.maxPlayers || 12)), tools: Array.isArray(set.tools) ? set.tools.filter((t, i, a) => GAME_TOOLS.includes(t) && a.indexOf(t) === i) : [] };
+  if (Array.isArray(set.teams)) {
+    settings.teams = [];
+    for (const t of set.teams.slice(0, 8)) {
+      if (!t || !/^#[0-9a-fA-F]{6}$/.test(t.color)) continue;
+      const nm = F.check(String(t.name || 'Team').slice(0, 24));
+      if (nm.action === 'blocked') return 'A team name breaks the Community Rules';
+      settings.teams.push({ name: nm.text, color: t.color, auto: t.auto !== false });
+    }
+  }
   return { parts, scripts, settings };
 }
 function publishNest(res, origin, u, body) {
@@ -506,6 +523,12 @@ function uploadAsset(res, origin, u, body) {
   return send(res, 200, { asset: assetCard(a) }, origin);
 }
 
+/* extra blocked words the admins add in the Admin Panel (on top of the built-in filter) */
+function extraWords() { const w = db.kvGet('settings', 'words'); return Array.isArray(w) ? w : []; }
+function extraWordHit(text) { const t = ' ' + String(text).toLowerCase().replace(/[^a-z0-9\u00c0-\u024f]+/g, ' ') + ' ', squeezed = t.replace(/ /g, ''); return extraWords().some((w) => t.includes(' ' + w + ' ') || (w.length >= 5 && squeezed.includes(w))); }
+function maintenance() { const m = db.kvGet('settings', 'maintenance'); return m && m.on ? m : null; }
+function motd() { const m = db.kvGet('settings', 'motd'); return m && m.text && (!m.until || m.until > now()) ? m : null; }
+
 /* ---------------- moderation API (mods, admins, owner) ---------------- */
 function modGet(req, res, route, origin, query, u) {
   if (!u || !isStaff(u)) return send(res, 403, { error: 'Staff only' }, origin);
@@ -541,7 +564,63 @@ function modGet(req, res, route, origin, query, u) {
     const runs = db.kvAll('execlog').map((r) => r.val).sort((a, b) => b.at - a.at).slice(0, 100);
     return send(res, 200, { access: l, runs }, origin);
   }
+  if (route === '/mod/servers' && rank(u) >= 2) {
+    const l = []; for (const c of clutches.values()) if (c.players.size) l.push({ key: c.key, nest: c.nest, idx: c.idx, edits: c.edits.length, players: [...c.players.values()].map((p) => ({ id: p.id, name: p.name, role: p.role, guest: p.guest, exec: !!p.exec })) });
+    return send(res, 200, { servers: l, maintenance: maintenance(), motd: motd() }, origin);
+  }
+  if (route === '/mod/chat' && rank(u) >= 2) {
+    const l = []; for (const c of clutches.values()) for (const m of c.chat) l.push({ at: m.at, nest: c.nest, clutch: c.idx, name: m.name, text: m.text, action: m.action });
+    return send(res, 200, { chat: l.sort((a, b) => b.at - a.at).slice(0, 300) }, origin);
+  }
+  if (route === '/mod/settings' && rank(u) >= 2) return send(res, 200, { words: extraWords(), maintenance: maintenance(), motd: motd(), items: catalog.items.map((it) => ({ id: it.id, name: it.name, limited: !!it.limited })) }, origin);
   if (route === '/mod/staff') { const l = []; for (const r of db.kvAll('staff')) { const s = db.userById(+r.key); if (s && isStaff(s)) l.push({ name: s.name, role: role(s) }); } return send(res, 200, { staff: l }, origin); }
+  return send(res, 404, { error: 'Not found' }, origin);
+}
+function adminPost(req, res, route, origin, u, body) {
+  if (route === '/mod/broadcast') { // a message on every server right now
+    const r = F.check(String(body.text || '').slice(0, 160)); if (!r.text.trim() || r.action === 'blocked') return send(res, 400, { error: 'Write a message that follows the Community Rules' }, origin);
+    let n = 0; for (const c of clutches.values()) if (c.players.size) { broadcast(c, { t: 'announce', by: u.name, text: r.text }); n += c.players.size; }
+    modlog(u, 'broadcast', null, r.text); return send(res, 200, { ok: true, reached: n }, origin);
+  }
+  if (route === '/mod/motd') { // the banner on top of the website
+    const text = String(body.text || '').slice(0, 200).trim(), hours = Math.max(0, Math.min(24 * 30, +body.hours || 0));
+    if (!text) { db.kvDel('settings', 'motd'); modlog(u, 'motd', null, '(removed)'); return send(res, 200, { ok: true }, origin); }
+    const r = F.check(text, { max: 200 }); if (r.action === 'blocked') return send(res, 400, { error: 'That banner breaks the Community Rules' }, origin);
+    db.kvSet('settings', 'motd', { text: r.text, by: u.name, at: now(), until: hours ? now() + hours * 3600e3 : 0 }); modlog(u, 'motd', null, r.text); return send(res, 200, { ok: true }, origin);
+  }
+  if (route === '/mod/server') { // close one server, or all of them
+    const action = String(body.action || ''), reason = String(body.reason || 'The server was restarted by an admin.').slice(0, 160);
+    const list = body.key === '*' ? [...clutches.values()] : [clutches.get(String(body.key || ''))].filter(Boolean);
+    if (!list.length) return send(res, 404, { error: 'No such server' }, origin);
+    if (action !== 'close') return send(res, 400, { error: 'Unknown action' }, origin);
+    let n = 0; for (const c of list) for (const p of c.players.values()) { if (p.userId === u.id) continue; n++; sendTo(p, { t: 'kicked', text: reason }); setTimeout(() => p.ws.close(4001, 'server closed'), 200); }
+    modlog(u, 'server-close', null, (body.key === '*' ? 'all servers' : String(body.key)) + ' · ' + n + ' players · ' + reason); return send(res, 200, { ok: true, players: n }, origin);
+  }
+  if (route === '/mod/give') { // Crumbs or an item, for events and prizes
+    const t = db.userByName(String(body.name || '')); if (!t) return send(res, 404, { error: 'No such user' }, origin);
+    const crumbs = Math.max(-1e6, Math.min(1e6, Math.floor(+body.crumbs || 0))), item = String(body.item || '');
+    if (!crumbs && !item) return send(res, 400, { error: 'Give some Crumbs or an item' }, origin);
+    let it = null;
+    if (item) {
+      it = catalog.items.find((i) => i.id === item); if (!it) return send(res, 404, { error: 'No such item' }, origin);
+      if (it.limited && role(u) !== 'owner') return send(res, 403, { error: 'Only the owner can give Limiteds' }, origin);
+      if (t.owned.includes(it.id)) return send(res, 400, { error: t.name + ' already has it' }, origin);
+      t.owned.push(it.id);
+    }
+    if (crumbs) t.crumbs = Math.max(0, (t.crumbs || 0) + crumbs);
+    notice(t, 'badge', 'Gift from the Eggverse team: ' + [crumbs > 0 ? crumbs + ' Crumbs' : '', it ? it.name : ''].filter(Boolean).join(' and ') + '!'); db.saveUser(t);
+    modlog(u, 'give', t, [crumbs ? crumbs + ' Crumbs' : '', it ? it.name : ''].filter(Boolean).join(' + ')); return send(res, 200, { ok: true, crumbs: t.crumbs }, origin);
+  }
+  if (route === '/mod/words') {
+    const list = (Array.isArray(body.words) ? body.words : String(body.words || '').split(/[\n,]+/)).map((w) => String(w).toLowerCase().trim().replace(/[^a-z0-9\u00c0-\u024f]+/g, '')).filter((w) => w.length >= 2).slice(0, 500);
+    db.kvSet('settings', 'words', [...new Set(list)]); modlog(u, 'words', null, list.length + ' words'); return send(res, 200, { ok: true, words: extraWords() }, origin);
+  }
+  if (route === '/mod/maintenance') { // only staff can join while it's on
+    const on = !!body.on, text = String(body.text || 'Eggverse is getting an update. Come back in a few minutes!').slice(0, 160);
+    db.kvSet('settings', 'maintenance', { on, text, by: u.name, at: now() });
+    if (on && body.kick) for (const c of clutches.values()) for (const p of c.players.values()) if (!['mod', 'admin', 'owner'].includes(p.role)) { sendTo(p, { t: 'kicked', text }); setTimeout(() => p.ws.close(4001, 'maintenance'), 200); }
+    modlog(u, on ? 'maintenance-on' : 'maintenance-off', null, on ? text : ''); return send(res, 200, { ok: true }, origin);
+  }
   return send(res, 404, { error: 'Not found' }, origin);
 }
 function modPost(req, res, route, origin, u, body) {
@@ -580,6 +659,7 @@ function modPost(req, res, route, origin, u, body) {
     const owner = db.userById(n.owner); if (owner && a !== 'show') notice(owner, 'warn', 'Your Nest "' + n.title + '" was ' + (a === 'hide' ? 'taken down' : 'deleted') + ' by the moderators' + (reason ? ': ' + reason : '.')); if (owner && a !== 'show') db.saveUser(owner);
     modlog(u, 'nest-' + a, owner ? { name: owner.name } : null, n.title + ' (' + n.id + ')' + (reason ? ' · ' + reason : '')); return send(res, 200, { ok: true }, origin);
   }
+  if (rank(u) >= 2 && ['/mod/broadcast', '/mod/server', '/mod/give', '/mod/words', '/mod/maintenance', '/mod/motd'].includes(route)) return adminPost(req, res, route, origin, u, body);
   if (route !== '/mod/action') return send(res, 404, { error: 'Not found' }, origin);
   const t = db.userByName(String(body.name || '')); if (!t) return send(res, 404, { error: 'No such user' }, origin);
   if (t.id === u.id) return send(res, 400, { error: 'You can\'t moderate yourself' }, origin);
@@ -657,6 +737,7 @@ const server = http.createServer((req, res) => {
   if (url.startsWith('/api/')) {
     if (!originOk(origin)) return send(res, 403, { error: 'Origin not allowed' });
     const u = new URL(url, 'http://x');
+    if (u.pathname.startsWith('/api/rt/')) return rtHttp(req, res, u, origin).catch((e) => { log('rt error', e); send(res, 500, { error: 'Server error' }, origin); });
     return api(req, res, u.pathname.slice(4), origin, u.searchParams).catch((e) => { log('api error', e); send(res, 500, { error: 'Server error' }, origin); });
   }
   if (SERVE_SITE) return serveStatic(req, res, url);
@@ -695,6 +776,52 @@ server.on('upgrade', (req, socket, head) => {
   if (limited('ws:' + ip, 20, 60e3)) { socket.write('HTTP/1.1 429 Too Many Requests\r\n\r\n'); return socket.destroy(); }
   wss.handleUpgrade(req, socket, head, (ws) => onConnect(ws, url.searchParams.get('nest'), ip));
 });
+
+/* ---------------- real-time over plain HTTP ----------------
+   For browsers or networks where WebSockets don't get through (and for the site's own relay, which can't carry
+   WebSockets): the same messages as /ws, sent in small batches and received by long polling. */
+const EventEmitter = require('events');
+class PollSocket extends EventEmitter {
+  constructor(ip) { super(); this.id = crypto.randomBytes(16).toString('hex'); this.ip = ip; this.readyState = 1; this.q = []; this.waiter = null; this.seen = Date.now(); this.alive = true; }
+  send(str) { if (this.readyState !== 1) return; this.q.push(String(str)); if (this.q.length > 400) this.q.splice(0, this.q.length - 400); this.flush(); }
+  flush() { if (this.waiter && (this.q.length || this.readyState !== 1)) { const w = this.waiter; this.waiter = null; w(); } }
+  close() { if (this.readyState !== 1) return; this.readyState = 3; this.flush(); setTimeout(() => rtSockets.delete(this.id), 60e3).unref(); this.emit('close'); }
+  terminate() { this.close(); }
+  ping() {}
+}
+const rtSockets = new Map();
+setInterval(() => { const t = Date.now(); for (const s of rtSockets.values()) if (s.readyState === 1 && !s.waiter && t - s.seen > 40e3) s.close(); }, 10e3).unref();
+async function rtHttp(req, res, u, origin) {
+  const ip = ipOf(req), route = u.pathname.slice(7);
+  if (route === '/open' && req.method === 'POST') {
+    if (limited('ws:' + ip, 20, 60e3)) return send(res, 429, { error: 'Too many connections, slow down' }, origin);
+    const sock = new PollSocket(ip); rtSockets.set(sock.id, sock);
+    onConnect(sock, u.searchParams.get('nest'), ip);
+    return send(res, 200, { sid: sock.id }, origin);
+  }
+  const sock = rtSockets.get(String(u.searchParams.get('sid') || ''));
+  if (!sock) return send(res, 404, { error: 'closed' }, origin);
+  sock.seen = Date.now();
+  if (route === '/send' && req.method === 'POST') {
+    if (limited('rtsend:' + sock.id, 40, 1000)) return send(res, 429, { error: 'slow down' }, origin);
+    let body; try { body = await readBody(req, 48000); } catch (e) { return send(res, 400, { error: e.message }, origin); }
+    const list = Array.isArray(body && body.m) ? body.m.slice(0, 30) : [];
+    if (sock.readyState === 1) for (const m of list) sock.emit('message', typeof m === 'string' ? m : JSON.stringify(m));
+    return send(res, 200, { ok: true, closed: sock.readyState !== 1 }, origin);
+  }
+  if (route === '/poll' && req.method === 'GET') {
+    if (limited('rtpoll:' + sock.id, 20, 1000)) return send(res, 429, { error: 'slow down' }, origin);
+    if (sock.waiter) { const w = sock.waiter; sock.waiter = null; w(); } // one poll at a time
+    if (!sock.q.length && sock.readyState === 1) {
+      await new Promise((ok) => { const t = setTimeout(() => { if (sock.waiter === done) sock.waiter = null; ok(); }, 14e3); function done() { clearTimeout(t); ok(); } sock.waiter = done; req.on('close', () => { if (sock.waiter === done) { sock.waiter = null; clearTimeout(t); ok(); } }); });
+    }
+    sock.seen = Date.now();
+    const out = sock.q.splice(0, sock.q.length);
+    return send(res, 200, { m: out, closed: sock.readyState !== 1 }, origin);
+  }
+  if (route === '/close' && req.method === 'POST') { sock.close(); return send(res, 200, { ok: true }, origin); }
+  return send(res, 404, { error: 'Not found' }, origin);
+}
 
 /* ---------------- Admin Executor ----------------
  * People the owner trusts can run Lua in a game for everyone in their Clutch (or only for themselves).
@@ -764,6 +891,7 @@ function onConnect(ws, nest, ip) {
         if (cand && banState(cand)) { ws.send(JSON.stringify({ t: 'kicked', text: 'Your account is banned: ' + banState(cand).reason })); return ws.close(4003, 'banned'); }
         u = cand || null;
       }
+      const mt = maintenance(); if (mt && !(u && isStaff(u))) { ws.send(JSON.stringify({ t: 'kicked', text: mt.text })); return ws.close(4001, 'maintenance'); }
       const c = clutchFor(nest, allow.max), id = 'p' + (nextPid++);
       let name, owned, avatar, crumbs, e = null;
       if (u) { e = x(u); name = u.name; owned = u.owned; avatar = cleanAvatar(u.avatar && u.avatar.colors ? u.avatar : m.avatar, owned); crumbs = u.crumbs; bump(u, 'plays'); if (allow.user) { const vis = e.visited || (e.visited = []); const nid = nest.slice(2); if (!vis.includes(nid)) { vis.push(nid); if (vis.length > 500) vis.shift(); } } checkBadges(u); db.saveUser(u); }
@@ -783,7 +911,8 @@ function onConnect(ws, nest, ip) {
         if (!Array.isArray(m.p) || m.p.length !== 3) return;
         p.s.p = [num(m.p[0], 5000), num(m.p[1], 5000), num(m.p[2], 5000)];
         p.s.yaw = num(m.yaw, 100); p.s.walk = Math.max(0, Math.min(1, num(m.walk, 1))); p.s.air = !!m.air;
-        p.s.emote = ['wave', 'dance', 'cheer'].includes(m.emote) ? m.emote : null; p.dirty = true; break;
+        p.s.emote = ['wave', 'dance', 'cheer'].includes(m.emote) ? m.emote : null;
+        p.s.tm = Number.isInteger(m.tm) && m.tm >= 0 && m.tm < 8 ? m.tm : null; p.dirty = true; break;
       }
       case 'chat': return onChat(p, c, m);
       case 'report': {
@@ -796,7 +925,20 @@ function onConnect(ws, nest, ip) {
       case 'adminop': return onAdminOp(p, c, m);
       case 'emote': if (['wave', 'dance', 'cheer'].includes(m.e)) broadcast(c, { t: 'emote', id: p.id, e: m.e }, p, p); break;
       case 'crack': broadcast(c, { t: 'crack', id: p.id }, p, p); break;
-      case 'toss': if (Array.isArray(m.aim) && m.aim.length === 3 && !limited('toss:' + p.id, 4, 1000)) broadcast(c, { t: 'toss', id: p.id, aim: m.aim.map((v) => num(v, 5000)) }, p, p); break;
+      case 'toss': {
+        const blast = m.k === 'blast' && (allow.tools || []).includes('blaster');
+        if (Array.isArray(m.aim) && m.aim.length === 3 && !limited('toss:' + p.id, blast ? 6 : 4, 1000)) broadcast(c, { t: 'toss', id: p.id, aim: m.aim.map((v) => num(v, 5000)), k: blast ? 'blast' : undefined }, p, p);
+        break;
+      }
+      case 'hit': { // combat Nests only: each player keeps their own health, the server checks the hit could be real
+        const tools = allow.tools || [];
+        if (!tools.some((t) => COMBAT_TOOLS.includes(t)) || limited('hit:' + p.id, 6, 1000)) return;
+        const t = c.players.get(String(m.id || '')); if (!t || t === p || !t.s.p || !p.s.p) return;
+        const melee = m.k === 'sword', range = melee ? 14 : 400;
+        if ((melee && !tools.includes('sword')) || (!melee && !tools.includes('blaster'))) return;
+        const d = Math.hypot(t.s.p[0] - p.s.p[0], t.s.p[1] - p.s.p[1], t.s.p[2] - p.s.p[2]); if (d > range) return;
+        sendTo(t, { t: 'hit', by: p.id, name: p.name, n: melee ? 25 : 15, k: melee ? 'sword' : 'blast' }); break;
+      }
       case 'ls': { // leaderboard stats set by a Nest's Lua scripts (shown in the player list)
         if (!m.stats || typeof m.stats !== 'object' || limited('ls:' + p.id, 10, 1000)) return;
         const st = {}; let k = 0;
@@ -804,7 +946,7 @@ function onConnect(ws, nest, ip) {
         p.stats = st; broadcast(c, { t: 'ls', id: p.id, stats: st }, p); break;
       }
       case 'edit': {
-        const can = BUILD_NESTS.has(c.nest) || (allow.user && allow.tools && allow.tools.length);
+        const can = BUILD_NESTS.has(c.nest) || (allow.user && (allow.tools || []).some((t) => BUILD_TOOLS.includes(t)));
         if (!can || !m.e || limited('edit:' + p.id, 12, 1000)) return;
         const e = m.e, I = (v) => Number.isInteger(v) && Math.abs(v) <= 2000;
         let clean = null;
@@ -836,7 +978,8 @@ function onChat(p, c, m) {
   if (p.userId) { const u = db.userById(p.userId); const e = u && x(u); if (e && e.mutedUntil > t) return sendTo(p, { t: 'sys', text: 'You are muted for ' + Math.ceil((e.mutedUntil - t) / 60e3) + ' more minute(s).' }); }
   else if (p.mutedUntil > t) return sendTo(p, { t: 'sys', text: 'You are muted for a few minutes.' });
   if (p.safeOnly && !F.SAFE_ALL.includes(raw)) return sendTo(p, { t: 'sys', text: p.guest ? 'Guests can only use Safe Chat. Sign up to type your own messages.' : 'Safe Chat is on. Turn it off in Settings to type.' });
-  const r = F.check(raw);
+  let r = F.check(raw);
+  if (r.action !== 'blocked' && extraWordHit(raw)) r = { action: 'blocked', reason: 'words', text: raw };
   c.chat.push({ at: t, id: p.id, userId: p.userId, name: p.name, text: raw, action: r.action }); if (c.chat.length > 80) c.chat.splice(0, c.chat.length - 80);
   if (r.action === 'blocked') {
     sendTo(p, { t: 'sys', text: F.REASONS[r.reason] || 'That message was not sent.' });
@@ -850,7 +993,7 @@ function onChat(p, c, m) {
 // 10 Hz state broadcast per clutch
 setInterval(() => {
   for (const c of clutches.values()) {
-    const l = []; for (const p of c.players.values()) if (p.dirty) { p.dirty = false; l.push({ id: p.id, p: p.s.p, yaw: p.s.yaw, walk: p.s.walk, air: p.s.air, emote: p.s.emote }); }
+    const l = []; for (const p of c.players.values()) if (p.dirty) { p.dirty = false; l.push({ id: p.id, p: p.s.p, yaw: p.s.yaw, walk: p.s.walk, air: p.s.air, emote: p.s.emote, tm: p.s.tm }); }
     if (l.length) broadcast(c, { t: 'S', l });
   }
 }, 100).unref();

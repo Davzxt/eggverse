@@ -1,6 +1,8 @@
 /* Eggverse importer for place and model files (.rbxl/.rbxm binary, .rbxlx/.rbxmx XML) that you made yourself.
  * It reads the file on your device (nothing is uploaded) and turns it into an Eggverse Studio project:
- *  - parts and models in Workspace become Eggverse parts (rotated parts become their bounding box),
+ *  - parts and models in Workspace become Eggverse parts, with their shape (block, wedge, corner wedge, ball,
+ *    cylinder) and rotation; meshes, unions and trusses become boxes of the same size,
+ *  - SpawnLocations keep their place and facing, Teams and Tools become Eggverse teams and tools,
  *  - scripts are kept as comments so you can rewrite them with the Eggverse Lua API,
  *  - sounds, textures, decals, meshes' artwork and terrain are not imported (they are separate assets).
  * EggRbx.convert(arrayBuffer, name) -> { data: { parts, scripts, settings }, report: [lines] }
@@ -51,7 +53,8 @@
     var Z = [X[1] * Y[2] - X[2] * Y[1], X[2] * Y[0] - X[0] * Y[2], X[0] * Y[1] - X[1] * Y[0]];
     return [X[0], Y[0], Z[0], X[1], Y[1], Z[1], X[2], Y[2], Z[2]]; // row-major R00..R22
   }
-  var WANT = { Name: 1, CFrame: 1, size: 1, Size: 1, Color3uint8: 1, BrickColor: 1, Color: 1, Transparency: 1, CanCollide: 1, shape: 1, Shape: 1, Source: 1, Disabled: 1, Enabled: 1 };
+  var WANT = { Name: 1, CFrame: 1, size: 1, Size: 1, Color3uint8: 1, BrickColor: 1, Color: 1, Transparency: 1, CanCollide: 1, shape: 1, Shape: 1, Source: 1, Disabled: 1, Enabled: 1,
+    TopSurface: 1, Material: 1, Neutral: 1, TeamColor: 1, AutoAssignable: 1 };
   function parseBinary(u8) {
     var r = new Reader(u8);
     r.o = 32;
@@ -139,6 +142,13 @@
   var BRICK = { 1: 'f2f3f3', 2: 'a1a5a2', 5: 'd7c59a', 18: 'cc8e69', 21: 'c4281c', 23: '0d69ac', 24: 'f5cd30', 26: '1b2a35', 28: '287f47', 37: '4b974b', 38: 'a05f35', 45: 'b4d2e4', 101: 'da867a', 102: '6e99ca', 104: '6b327c', 105: 'e29b40', 106: 'da8541', 107: '008f9c', 119: 'a4bd47', 125: 'eab892', 135: '74869d', 141: '27462d', 151: '789082', 153: '957977', 192: '694028', 194: 'a3a2a5', 199: '635f62', 208: 'e5e4df', 217: '7c5c46', 226: 'fdea8d',
     1001: 'f8f8f8', 1002: 'cdcdcd', 1003: '111111', 1004: 'ff0000', 1005: 'ffb000', 1006: 'b480ff', 1007: 'a34b4b', 1008: 'c1be42', 1009: 'ffff00', 1010: '0000ff', 1011: '002060', 1012: '2154b9', 1013: '04afec', 1014: 'aa5500', 1015: 'aa00aa', 1016: 'ff66cc', 1017: 'ffaf00', 1018: '12eed4', 1019: '00ffff', 1020: '00ff00', 1021: '3a7d15', 1022: '7f8e64', 1023: '8c5b9f', 1024: 'afddff', 1025: 'ffc9c9', 1026: 'b1a7ff', 1027: '9ff3e9', 1028: 'ccffcc', 1029: 'ffffcc', 1030: 'ffcc99', 1031: '6225d1', 1032: 'ff00bf' };
   function h2(n) { n = Math.max(0, Math.min(255, Math.round(n))); return (n < 16 ? '0' : '') + n.toString(16); }
+  function brickHex(n) { return '#' + (BRICK[n] || 'a3a2a5'); }
+  function toolKind(name) {
+    var n = String(name || '').toLowerCase();
+    if (/sword|knife|blade|katana|dagger|axe|bat|hammer|scythe|spear|saber|sabre/.test(n)) return 'sword';
+    if (/gun|blaster|pistol|rifle|laser|shotgun|bow|launcher|cannon|revolver|smg|sniper|zapper|slingshot/.test(n)) return 'blaster';
+    return null;
+  }
   function colorOf(p) {
     if (p.Color3uint8) return '#' + h2(p.Color3uint8.r8) + h2(p.Color3uint8.g8) + h2(p.Color3uint8.b8);
     if (p.Color && p.Color.r !== undefined) return '#' + h2(p.Color.r * 255) + h2(p.Color.g * 255) + h2(p.Color.b * 255);
@@ -146,7 +156,7 @@
     return '#a3a2a5';
   }
   var SKIP_PARTS = { NegateOperation: 1, Terrain: 1 };
-  var ASSETS = { Sound: 'sounds', Decal: 'decals', Texture: 'textures', SurfaceAppearance: 'surface looks', ParticleEmitter: 'particle effects', Animation: 'animations', Sky: 'skies', ImageLabel: 'images', ImageButton: 'images', SpecialMesh: 'special meshes', Tool: 'tools' };
+  var ASSETS = { Sound: 'sounds', Decal: 'decals', Texture: 'textures', SurfaceAppearance: 'surface looks', ParticleEmitter: 'particle effects', Animation: 'animations', Sky: 'skies', ImageLabel: 'images', ImageButton: 'images', SpecialMesh: 'special meshes' };
   var SCRIPTS = { Script: 1, LocalScript: 1, ModuleScript: 1 };
   function convert(buf, fileName) {
     var inst = parseAny(buf);
@@ -154,7 +164,14 @@
     ids.forEach(function (id) { var pa = String(inst[id].parent); (children[pa] = children[pa] || []).push(id); });
     var ws = ids.filter(function (id) { return inst[id].cls === 'Workspace'; })[0];
     function path(id) { var n = [], k = id, g = 0; while (k !== undefined && k !== '-1' && inst[k] && g++ < 30) { n.unshift(inst[k].props.Name || inst[k].cls); k = String(inst[k].parent); } return n.join('.'); }
-    var parts = [], scripts = [], counts = { tilted: 0, approx: 0, out: 0, clamped: 0, dropped: 0, scriptsSkipped: 0, terrain: 0 }, assets = {};
+    var parts = [], scripts = [], counts = { tilted: 0, approx: 0, out: 0, clamped: 0, dropped: 0, scriptsSkipped: 0, terrain: 0, tools: 0 }, assets = {};
+    var teams = [], tools = {}, toolNames = [];
+    ids.forEach(function (tid) {
+      var t = inst[tid];
+      if (t.cls === 'Team' && teams.length < 8) teams.push({ name: String(t.props.Name || 'Team').slice(0, 24), color: brickHex(t.props.TeamColor), auto: t.props.AutoAssignable !== false });
+      if (t.cls === 'Tool' || t.cls === 'HopperBin') { counts.tools++; var k = toolKind(t.props.Name); if (k) tools[k] = 1; if (toolNames.length < 12) toolNames.push(String(t.props.Name || 'Tool')); }
+    });
+    function inTool(id) { var k = String(inst[id].parent), g = 0; while (inst[k] && g++ < 40) { if (inst[k].cls === 'Tool' || inst[k].cls === 'Accessory' || inst[k].cls === 'Accoutrement') return true; k = String(inst[k].parent); } return false; }
     // parts: everything under Workspace that has a position and a size
     var model = !ws, stack = ws ? [ws] : (children['-1'] || []).slice(); // a model file (.rbxm) has no Workspace: take everything in it
     while (stack.length) {
@@ -162,15 +179,17 @@
       (children[String(id)] || []).forEach(function (c) { stack.push(c); });
       if (!o || id === ws) continue;
       if (o.cls === 'Terrain') { counts.terrain = 1; continue; }
-      if (o.cls === 'Camera' || SKIP_PARTS[o.cls]) continue;
+      if (o.cls === 'Camera' || SKIP_PARTS[o.cls] || o.cls === 'Tool' || o.cls === 'Accessory') continue;
       var pr = o.props, cf = pr.CFrame, sz = pr.size || pr.Size;
       if (!cf || !sz || !Array.isArray(sz)) continue;
+      if (inTool(id)) continue; // the parts of a tool are what you hold, not part of the map
       var R = cf.r, P = cf.p, hx = Math.abs(sz[0]) / 2, hy = Math.abs(sz[1]) / 2, hz = Math.abs(sz[2]) / 2;
       var ex = Math.abs(R[0]) * hx + Math.abs(R[1]) * hy + Math.abs(R[2]) * hz,
         ey = Math.abs(R[3]) * hx + Math.abs(R[4]) * hy + Math.abs(R[5]) * hz,
         ez = Math.abs(R[6]) * hx + Math.abs(R[7]) * hy + Math.abs(R[8]) * hz;
-      if (R.some(function (v) { var a = Math.abs(v); return a > 1e-3 && Math.abs(a - 1) > 1e-3; })) counts.tilted++;
-      if (o.cls === 'MeshPart' || o.cls === 'UnionOperation' || o.cls === 'TrussPart' || o.cls === 'CornerWedgePart') counts.approx++;
+      var isId = Math.abs(R[0] - 1) < 1e-4 && Math.abs(R[4] - 1) < 1e-4 && Math.abs(R[8] - 1) < 1e-4;
+      if (!isId) counts.tilted++;
+      if (o.cls === 'MeshPart' || o.cls === 'UnionOperation' || o.cls === 'TrussPart') counts.approx++;
       var w = Math.max(.05, ex * 2), h = Math.max(.05, ey * 2), d = Math.max(.05, ez * 2);
       if (w > SIZE || h > SIZE || d > SIZE) { counts.clamped++; w = Math.min(w, SIZE); h = Math.min(h, SIZE); d = Math.min(d, SIZE); }
       var x = P[0] - w / 2, y = P[1] - h / 2, z = P[2] - d / 2;
@@ -180,10 +199,23 @@
       var tr = +pr.Transparency || 0;
       if (tr >= .98) q.invisible = 1; else if (tr > .05) q.alpha = Math.round((1 - tr) * 100) / 100;
       if (pr.CanCollide === false) q.noCollide = 1;
-      if (o.cls === 'SpawnLocation') q.spawn = 1;
+      if (o.cls === 'SpawnLocation' && pr.Enabled !== false) {
+        q.spawn = 1;
+        if (pr.Neutral === false && pr.TeamColor !== undefined) q.team = brickHex(pr.TeamColor);
+        var lx = -R[2], lz = -R[8]; if (Math.hypot(lx, lz) > .1) q.yaw = r3(Math.atan2(lx, lz)); // face where the spawn faces
+      }
       if (o.cls === 'WedgePart') q.shape = 'wedge';
+      else if (o.cls === 'CornerWedgePart') q.shape = 'cwedge';
       var shp = pr.shape !== undefined ? pr.shape : pr.Shape;
-      if (o.cls === 'Part' && shp === 0) q.shape = 'ball'; else if (o.cls === 'Part' && shp === 2) q.shape = 'cyl';
+      if (o.cls === 'Part' || o.cls === 'SpawnLocation') { if (shp === 0) q.shape = 'ball'; else if (shp === 2) q.shape = 'cyl'; else if (shp === 3) q.shape = 'wedge'; else if (shp === 4) q.shape = 'cwedge'; }
+      if (!isId || q.shape) {
+        if (!isId) q.r = R.map(function (v) { return Math.round(v * 1e4) / 1e4; });
+        q.s = [r3(Math.max(.05, Math.min(SIZE, Math.abs(sz[0])))), r3(Math.max(.05, Math.min(SIZE, Math.abs(sz[1])))), r3(Math.max(.05, Math.min(SIZE, Math.abs(sz[2]))))];
+      }
+      if (pr.TopSurface !== 3) q.smooth = 1; // only studded tops get studs
+      if (pr.Material === 1568 && !q.alpha && !q.invisible) q.alpha = .6; // glass
+      if (pr.Material === 288) q.neon = 1;
+      if (pr.Material === 1584 && !q.invisible) q.alpha = Math.min(q.alpha || 1, .4); // force field
       q._v = w * h * d;
       parts.push(q);
     }
@@ -217,8 +249,11 @@
     report.push('Imported ' + parts.length + ' parts and ' + scripts.length + ' scripts from ' + fileName + '.');
     if (model) report.push('This is a model file: it was moved to the middle (or next to where your camera looks, when added to an open project).');
     if (!model && !parts.some(function (p) { return p.spawn; })) report.push('No SpawnLocation was found: Eggos start in the middle. Tick "Spawn" on a part to choose.');
-    if (counts.tilted) report.push(counts.tilted + ' tilted parts became upright boxes that cover the same space.');
-    if (counts.approx) report.push(counts.approx + ' meshes, unions or trusses became simple boxes.');
+    if (counts.tilted) report.push(counts.tilted + ' parts kept their rotation.');
+    if (counts.approx) report.push(counts.approx + ' meshes, unions or trusses became boxes of the same size (their 3D models are separate assets).');
+    var spN = parts.filter(function (p) { return p.spawn; }).length; if (spN) report.push(spN + ' spawn point' + (spN > 1 ? 's' : '') + ' kept, facing the same way.');
+    if (teams.length) report.push(teams.length + ' teams: ' + teams.map(function (t) { return t.name; }).join(', ') + '.');
+    if (counts.tools) report.push(counts.tools + ' tools found (' + toolNames.join(', ') + ').' + (Object.keys(tools).length ? ' Players get the Eggverse ' + Object.keys(tools).map(function (k) { return k === 'sword' ? 'Sword' : 'Blaster'; }).join(' and ') + ' instead.' : ' They need scripts: Eggverse has a Sword and a Blaster you can turn on in Settings.'));
     if (counts.clamped) report.push(counts.clamped + ' parts were bigger than 1024 studs and were cut down.');
     if (counts.out) report.push(counts.out + ' parts were too far away (more than 4000 studs) and were left out.');
     if (counts.dropped) report.push(counts.dropped + ' smaller parts were left out: a Nest can have 6000 parts.');
@@ -227,7 +262,8 @@
     if (scripts.length) report.push('Scripts were kept as comments: rewrite them with the Eggverse API, then remove the --[==[ ]==] marks.');
     var al = Object.keys(assets).map(function (k) { return assets[k] + ' ' + k; });
     if (al.length) report.push('Not imported (separate assets): ' + al.join(', ') + '.');
-    return { data: { parts: parts, scripts: scripts, settings: { sky: 'day', maxPlayers: 12, tools: [] } }, report: report };
+    var st = { sky: 'day', maxPlayers: 12, tools: Object.keys(tools) }; if (teams.length) st.teams = teams;
+    return { data: { parts: parts, scripts: scripts, settings: st }, report: report };
   }
   function parseAny(buf) {
     var u8 = new Uint8Array(buf), head = utf8(u8.subarray(0, 8));

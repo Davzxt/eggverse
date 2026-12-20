@@ -19,7 +19,6 @@
 <div id="hud" hidden>
   <div id="topleft">
     <button class="hbtn" id="btnMenu" title="Menu (Esc)"><span class="ico">≡</span><span class="lbl">Menu</span></button>
-    <button class="hbtn" id="btnLeave" title="Leave"><span class="ico">◂</span><span class="lbl">Leave</span></button>
     <button class="hbtn only-desk" id="btnLock" title="Lock mouse (Shift)"><span class="ico">⌖</span><span class="lbl">Lock Mouse</span><em>SHIFT</em></button>
     <button class="hbtn" id="btnExec" title="Admin Executor" hidden><span class="ico">⚡</span><span class="lbl">Executor</span></button>
   </div>
@@ -89,18 +88,41 @@
 <div id="menu" class="modal" hidden>
   <div class="win">
     <div class="wtitle">Game Menu</div>
-    <div class="wbody">
+    <div class="mtabs" role="tablist"><button data-mt="game" class="on">Game</button><button data-mt="settings">Settings</button><button data-mt="people">Players</button><button data-mt="help">Help</button></div>
+    <div class="wbody" data-mp="game">
       <button class="mbtn" data-act="resume">Resume Game</button>
       <button class="mbtn" data-act="reset">Reset Eggo</button>
-      <div class="mrow"><label for="optQ">Graphics</label><select id="optQ"><option value="auto">Auto</option><option value="high">High</option><option value="low">Low (faster)</option></select></div>
-      <div class="mrow"><label for="optS">Sound</label><select id="optS"><option value="on">On</option><option value="off">Off</option></select></div>
-      <div class="mrow"><label for="optCam">Camera speed</label><input id="optCam" type="range" min="0.4" max="2" step="0.1" value="1"></div>
-      <button class="mbtn" data-act="help">Controls</button>
+      <button class="mbtn" data-act="shot">Take a Screenshot</button>
+      <button class="mbtn" data-act="full">Full Screen</button>
+      <button class="mbtn" data-act="report">Report Abuse</button>
       <button class="mbtn red" data-act="leave">Leave Game</button>
       <p class="mfoot" id="engineInfo"></p>
     </div>
+    <div class="wbody" data-mp="settings" hidden>
+      <div class="mrow"><label for="optQ">Graphics</label><select id="optQ"><option value="auto">Auto</option><option value="high">High</option><option value="low">Low (faster)</option></select></div>
+      <div class="mrow"><label for="optS">Sound</label><select id="optS"><option value="on">On</option><option value="off">Off</option></select></div>
+      <div class="mrow"><label for="optVol">Volume</label><input id="optVol" type="range" min="0" max="1" step="0.05" value="1"></div>
+      <div class="mrow"><label for="optCam">Camera speed</label><input id="optCam" type="range" min="0.4" max="2" step="0.1" value="1"></div>
+      <div class="mrow"><label for="optFov">Field of view</label><input id="optFov" type="range" min="50" max="100" step="1" value="60"></div>
+      <div class="mrow"><label for="optInv">Invert camera</label><input id="optInv" type="checkbox"></div>
+      <div class="mrow"><label for="optNames">Show names</label><input id="optNames" type="checkbox" checked></div>
+      <div class="mrow"><label for="optChat">Show chat</label><input id="optChat" type="checkbox" checked></div>
+      <div class="mrow"><label for="optCross">Crosshair in shift lock</label><input id="optCross" type="checkbox" checked></div>
+      <div class="mrow"><label for="optFps">Show FPS</label><input id="optFps" type="checkbox"></div>
+    </div>
+    <div class="wbody" data-mp="people" hidden>
+      <p class="mnote">Pick a player to report, mute or add as a friend.</p>
+      <div id="mpeople" class="mpeople"></div>
+    </div>
+    <div class="wbody" data-mp="help" hidden>
+      <p class="mnote only-desk"><b>WASD</b> move · <b>Space</b> jump · <b>Right-drag</b> turn camera · <b>Wheel</b> zoom · <b>Shift</b> shift lock · <b>Q / E</b> turn camera · <b>1-9</b> tools · <b>/</b> chat · <b>Esc</b> this menu</p>
+      <p class="mnote only-touch">Left thumb moves · right thumb turns the camera · pinch zooms · tap a tool, then tap the world.</p>
+      <p class="mnote">Chat stays friendly: the filter hides personal info and bad words. Use Report Abuse if someone breaks the rules.</p>
+    </div>
   </div>
 </div>
+<div id="cross" hidden></div>
+<div id="fps" hidden></div>
 
 <div id="loading" class="modal">
   <div class="win load">

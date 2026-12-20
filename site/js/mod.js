@@ -71,6 +71,53 @@
         '<h2 class="ph">Playing now by Nest</h2><table class="mt"><tr><th>Nest</th><th>Players</th></tr>' + (Object.keys(j.onlineByNest).filter(function (k) { return j.onlineByNest[k]; }).map(function (k) { return '<tr><td>' + esc(k) + '</td><td>' + j.onlineByNest[k] + '</td></tr>'; }).join('') || '<tr><td colspan="2">Nobody is playing right now.</td></tr>') + '</table>';
     }).catch(err);
   }
+  /* ---- live servers: who is where, close a server or all of them ---- */
+  function serversTab() {
+    Store.api('/mod/servers').then(function (j) {
+      main.innerHTML = '<h2 class="ph">Live servers</h2>' + (j.maintenance ? '<div class="box"><div class="in"><b>Maintenance mode is on:</b> ' + esc(j.maintenance.text) + '</div></div>' : '') +
+        '<p><button class="btn grey" id="srvAll">Close all servers</button> <button class="btn grey" id="srvRe">Refresh</button></p>' +
+        (j.servers.length ? j.servers.map(function (c) {
+          return '<div class="box"><div class="in"><b>' + esc(c.nest) + '</b> · server ' + (c.idx + 1) + ' · ' + c.players.length + ' playing · ' + c.edits + ' builds <button class="btn grey" data-close-srv="' + esc(c.key) + '" style="float:right">Close server</button><br>' +
+            c.players.map(function (p) { return '<a href="#" data-user="' + esc(p.name) + '" class="role-' + esc(p.role || 'user') + '">' + esc(p.name) + '</a>' + (p.guest ? ' (guest)' : '') + (p.exec ? ' ⚡' : ''); }).join(' · ') + '</div></div>';
+        }).join('') : '<p>Nobody is playing right now.</p>');
+      $('srvRe').onclick = serversTab;
+      $('srvAll').onclick = function () { var r = prompt('Close every server? Players see this reason:', 'Eggverse is restarting for an update. Come back in a minute!'); if (r == null) return; Store.api('/mod/server', { key: '*', action: 'close', reason: r }).then(function (k) { alert(k.players + ' players were sent out.'); serversTab(); }).catch(err); };
+      Array.prototype.forEach.call(main.querySelectorAll('[data-close-srv]'), function (b) { b.onclick = function () { var r = prompt('Reason players will see:', 'This server was restarted by an admin.'); if (r == null) return; Store.api('/mod/server', { key: b.dataset.closeSrv, action: 'close', reason: r }).then(serversTab).catch(err); }; });
+    }).catch(err);
+  }
+  /* ---- chat log from every server (blocked messages included) ---- */
+  function chatTab() {
+    Store.api('/mod/chat').then(function (j) {
+      main.innerHTML = '<h2 class="ph">Chat log</h2><p>The last messages on every server, newest first. Red ones were blocked by the filter. <button class="btn grey" id="chRe">Refresh</button></p><table class="mt"><tr><th>When</th><th>Where</th><th>Who</th><th>Message</th></tr>' +
+        j.chat.map(function (m) { return '<tr' + (m.action === 'blocked' ? ' style="color:#b3261b"' : '') + '><td>' + new Date(m.at).toLocaleTimeString() + '</td><td>' + esc(m.nest) + ' #' + (m.clutch + 1) + '</td><td><a href="#" data-user="' + esc(m.name) + '">' + esc(m.name) + '</a></td><td>' + esc(m.text) + '</td></tr>'; }).join('') + '</table>';
+      $('chRe').onclick = chatTab;
+    }).catch(err);
+  }
+  /* ---- broadcast, site banner, gifts ---- */
+  function toolsTab() {
+    Store.api('/mod/settings').then(function (j) {
+      main.innerHTML = '<h2 class="ph">Broadcast &amp; tools</h2>' +
+        '<div class="box"><div class="in"><b>Message to every server</b><br><input id="bcT" maxlength="160" style="width:100%" placeholder="Shows on everyone\'s screen right now"> <button class="btn green" id="bcGo">Send</button> <span id="bcM"></span></div></div>' +
+        '<div class="box"><div class="in"><b>Website banner</b>' + (j.motd ? ' (now: ' + esc(j.motd.text) + ')' : '') + '<br><input id="mdT" maxlength="200" style="width:100%" placeholder="Leave empty to remove the banner" value="' + esc(j.motd ? j.motd.text : '') + '"> for <input id="mdH" type="number" min="0" max="720" value="0" style="width:70px"> hours (0 = until removed) <button class="btn green" id="mdGo">Save</button> <span id="mdM"></span></div></div>' +
+        '<div class="box"><div class="in"><b>Give a gift</b> (events, contest prizes)<br>User <input id="gvN" placeholder="name"> Crumbs <input id="gvC" type="number" value="0" style="width:90px"> Item <select id="gvI"><option value="">none</option>' + j.items.map(function (it) { return '<option value="' + esc(it.id) + '">' + esc(it.name) + (it.limited ? ' (Limited)' : '') + '</option>'; }).join('') + '</select> <button class="btn green" id="gvGo">Give</button> <span id="gvM"></span></div></div>';
+      $('bcGo').onclick = function () { Store.api('/mod/broadcast', { text: $('bcT').value }).then(function (k) { $('bcM').textContent = 'Sent to ' + k.reached + ' players.'; $('bcT').value = ''; }).catch(function (x) { $('bcM').textContent = x.message; }); };
+      $('mdGo').onclick = function () { Store.api('/mod/motd', { text: $('mdT').value, hours: +$('mdH').value }).then(function () { $('mdM').textContent = 'Saved.'; }).catch(function (x) { $('mdM').textContent = x.message; }); };
+      $('gvGo').onclick = function () { Store.api('/mod/give', { name: $('gvN').value.trim(), crumbs: +$('gvC').value, item: $('gvI').value }).then(function (k) { $('gvM').textContent = 'Done. They now have ' + k.crumbs + ' Crumbs.'; }).catch(function (x) { $('gvM').textContent = x.message; }); };
+    }).catch(err);
+  }
+  /* ---- extra blocked words and maintenance mode ---- */
+  function safetyTab() {
+    Store.api('/mod/settings').then(function (j) {
+      var m = j.maintenance;
+      main.innerHTML = '<h2 class="ph">Safety settings</h2>' +
+        '<div class="box"><div class="in"><b>Extra blocked words</b> (one per line). They are blocked in chat on top of the built-in filter.<br><textarea id="wdT" rows="8" style="width:100%">' + esc(j.words.join('\n')) + '</textarea><br><button class="btn green" id="wdGo">Save words</button> <span id="wdM"></span></div></div>' +
+        '<div class="box"><div class="in"><b>Maintenance mode</b>: only staff can join while it is on. ' + (m ? '<b style="color:#b3261b">It is on.</b>' : 'It is off.') + '<br><input id="mtT" maxlength="160" style="width:100%" value="' + esc(m ? m.text : 'Eggverse is getting an update. Come back in a few minutes!') + '"><br><label><input type="checkbox" id="mtK"> Also send out everyone who is playing now</label><br>' +
+        '<button class="btn green" id="mtOn">Turn on</button> <button class="btn grey" id="mtOff">Turn off</button> <span id="mtM"></span></div></div>';
+      $('wdGo').onclick = function () { Store.api('/mod/words', { words: $('wdT').value }).then(function (k) { $('wdM').textContent = 'Saved ' + k.words.length + ' words.'; }).catch(function (x) { $('wdM').textContent = x.message; }); };
+      $('mtOn').onclick = function () { Store.api('/mod/maintenance', { on: true, text: $('mtT').value, kick: $('mtK').checked }).then(safetyTab).catch(function (x) { $('mtM').textContent = x.message; }); };
+      $('mtOff').onclick = function () { Store.api('/mod/maintenance', { on: false }).then(safetyTab).catch(function (x) { $('mtM').textContent = x.message; }); };
+    }).catch(err);
+  }
   var upage = 0;
   function users(q) {
     Store.api('/mod/users?page=' + upage + (q ? '&q=' + encodeURIComponent(q) : '')).then(function (j) {
@@ -118,7 +165,7 @@
     }).catch(err);
   }
   main.addEventListener('click', function (e) { var b = e.target.closest('[data-adel]'); if (!b) return; if (!confirm('Delete this asset?')) return; Store.api('/assets/delete', { id: b.dataset.adel }).then(assetsTab).catch(function (x) { alert(x.message); }); });
-  function load() { if (tab === 'open' || tab === 'closed') reports(tab); else if (tab === 'log') modLog(); else if (tab === 'dash') dash(); else if (tab === 'users') users(); else if (tab === 'nests') nests(); else if (tab === 'exec') execTab(); else if (tab === 'assets') assetsTab(); else staff(); }
+  function load() { if (tab === 'open' || tab === 'closed') reports(tab); else if (tab === 'log') modLog(); else if (tab === 'dash') dash(); else if (tab === 'users') users(); else if (tab === 'nests') nests(); else if (tab === 'exec') execTab(); else if (tab === 'assets') assetsTab(); else if (tab === 'servers') serversTab(); else if (tab === 'chat') chatTab(); else if (tab === 'tools') toolsTab(); else if (tab === 'safety') safetyTab(); else staff(); }
   $('mtabs').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; tab = b.dataset.t; Array.prototype.forEach.call($('mtabs').querySelectorAll('button'), function (x) { x.classList.toggle('on', x === b); }); load(); };
   $('mgo').onclick = function () { var n = $('mq').value.trim(); if (n) lookup(n); };
   $('mq').onkeydown = function (e) { if (e.key === 'Enter') $('mgo').click(); };

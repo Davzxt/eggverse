@@ -16,7 +16,7 @@
   if (touch && matchMedia && matchMedia('(pointer:fine)').matches && navigator.maxTouchPoints === 0) touch = false;
   if (touch) document.body.classList.add('touch');
 
-  var settings = { q: 'auto', sound: 'on', cam: 1 };
+  var settings = { q: 'auto', sound: 'on', cam: 1, vol: 1, fov: 60, invert: false, names: true, chat: true, cross: true, fps: false };
   try { Object.assign(settings, JSON.parse(localStorage.getItem('eggverse_settings') || '{}')); } catch (e) {}
   function saveSettings() { try { localStorage.setItem('eggverse_settings', JSON.stringify(settings)); } catch (e) {} }
 
@@ -40,6 +40,7 @@
   /* ---------------- world ---------------- */
   var world = nest.build(), boxes = world.boxes, spawn = world.spawn.slice(), movers = boxes.filter(function (b) { return b.mover; });
   movers.forEach(function (b) { b.hidden = true; });
+  var glassy = boxes.filter(function (b) { return b.glassy; });
   var PLACE_KEY = 'eggverse_place_' + nest.id;
   if (nest.tools.indexOf('build') >= 0 && !CFG.server) {
     try { (JSON.parse(localStorage.getItem(PLACE_KEY) || '[]')).forEach(function (q) { boxes.push({ x: q[0], y: q[1], z: q[2], w: q[3], h: q[4], d: q[5], c: hex(q[6]), user: 1, hexc: q[6] }); }); } catch (e) {}
@@ -53,9 +54,11 @@
 
   /* ---------------- audio (tiny retro synth) ---------------- */
   var ac = null;
+  var masterGain = null;
+  function master() { if (!masterGain) { masterGain = ac.createGain(); masterGain.connect(ac.destination); } masterGain.gain.value = settings.vol; return masterGain; }
   function sfx(type) {
     if (!ac || settings.sound === 'off') return;
-    var t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain(); o.connect(g); g.connect(ac.destination);
+    var t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain(); o.connect(g); g.connect(master());
     function env(a, d) { g.gain.setValueAtTime(a, t); g.gain.exponentialRampToValueAtTime(.001, t + d); o.start(t); o.stop(t + d + .02); }
     if (type === 'jump') { o.type = 'square'; o.frequency.setValueAtTime(240, t); o.frequency.exponentialRampToValueAtTime(600, t + .12); env(.05, .15); }
     else if (type === 'place') { o.type = 'triangle'; o.frequency.setValueAtTime(520, t); env(.09, .08); }
@@ -67,7 +70,7 @@
     else {
       o.disconnect(); var n = ac.createBufferSource(), b = ac.createBuffer(1, ac.sampleRate * .25 | 0, ac.sampleRate), d = b.getChannelData(0);
       for (var i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3);
-      n.buffer = b; var g2 = ac.createGain(); g2.gain.value = .2; n.connect(g2); g2.connect(ac.destination); n.start(t);
+      n.buffer = b; var g2 = ac.createGain(); g2.gain.value = .2; n.connect(g2); g2.connect(master()); n.start(t);
     }
   }
 
@@ -88,7 +91,7 @@
     var h = '';
     actors.slice().sort(function (a, b) { return (b.isMe - a.isMe) || a.name.localeCompare(b.name); }).forEach(function (a) {
       var st = a.isMe ? (window.EggLua && window.EggLua.myStats()) : a.stats, sv = st ? Object.keys(st).map(function (k) { return st[k]; }).join(' · ') : null;
-      h += '<div data-id="' + esc(a.id) + '" class="' + (a.isMe ? 'me' : a.bot ? 'bot' : 'rp') + '"><span class="role-' + esc(a.role || 'user') + '">' + (a.role === 'owner' ? '✔ ' : a.role === 'mod' || a.role === 'admin' ? '★ ' : '') + esc(a.name) + (a.bot ? ' (bot)' : '') + '</span><span>' + (sv != null ? esc(sv) : a.isMe ? profile.crumbs : (a.crumbs == null ? '' : a.crumbs)) + '</span></div>';
+      h += '<div data-id="' + esc(a.id) + '" class="' + (a.isMe ? 'me' : a.bot ? 'bot' : 'rp') + '"' + (a.team ? ' style="border-left:4px solid ' + esc(a.team.color) + '" title="' + esc(a.team.name) + '"' : '') + '><span class="role-' + esc(a.role || 'user') + '">' + (a.role === 'owner' ? '✔ ' : a.role === 'mod' || a.role === 'admin' ? '★ ' : '') + esc(a.name) + (a.bot ? ' (bot)' : '') + '</span><span>' + (sv != null ? esc(sv) : a.isMe ? profile.crumbs : (a.crumbs == null ? '' : a.crumbs)) + '</span></div>';
     });
     $('plist').innerHTML = h;
     var ms = window.EggLua && window.EggLua.myStats(); $('phStat').textContent = ms && Object.keys(ms).length ? Object.keys(ms).join(' · ') : 'Crumbs';
@@ -98,7 +101,53 @@
   /* ---------------- physics ---------------- */
   function overlap(a, b) { return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y && a.z < b.z + b.d && a.z + a.d > b.z; }
   function abox(a) { return { x: a.p[0] - HX, y: a.p[1], z: a.p[2] - HX, w: HX * 2, h: HH, d: HX * 2 }; }
-  function solid(b) { return !b.kill && !b.noPick && !b.ghost; }
+  function solid(b) { return !b.kill && !b.noPick && !b.ghost && !b.obb; }
+  /* parts with a real shape or a tilt: the Eggo (three balls stacked) is pushed out of the part's true shape */
+  var obbs = boxes.filter(function (b) { return b.obb && !b.ghost && !b.kill; });
+  function obbInfo(b) {
+    if (b._o) return b._o;
+    var r = b.r || [1, 0, 0, 0, 1, 0, 0, 0, 1], s = b.s || [b.w, b.h, b.d];
+    var e = [s[0] / 2, s[1] / 2, s[2] / 2];
+    if (b.shape === 'ball') { var k = Math.min(s[0], s[1], s[2]) / 2; e = [k, k, k]; }
+    else if (b.shape === 'cyl') { var dd = Math.min(s[1], s[2]) / 2; e = [s[0] / 2, dd, dd]; }
+    return (b._o = { r: r, e: e, c: [b.x + b.w / 2, b.y + b.h / 2, b.z + b.d / 2], ball: b.shape === 'ball', wedge: b.shape === 'wedge' || b.shape === 'cwedge' });
+  }
+  // closest point of the part to the local point p, and whether p is inside
+  function closestLocal(o, p) {
+    var e = o.e, q = [Math.max(-e[0], Math.min(e[0], p[0])), Math.max(-e[1], Math.min(e[1], p[1])), Math.max(-e[2], Math.min(e[2], p[2]))];
+    if (o.ball) { var L = Math.hypot(p[0], p[1], p[2]) || 1e-6, rr = e[0]; return L <= rr ? { q: p.slice(), inside: true, n: [p[0] / L, p[1] / L, p[2] / L], depth: rr - L } : { q: [p[0] / L * rr, p[1] / L * rr, p[2] / L * rr] }; }
+    if (o.wedge) { // slope: y / ey = z / ez (high at +z); solid side is below it
+      var nl = Math.hypot(e[2], e[1]), n = [0, e[2] / nl, -e[1] / nl], f = function (v) { return (v[1] * e[2] - v[2] * e[1]) / nl; };
+      for (var it = 0; it < 3; it++) { var fq = f(q); if (fq <= 0) break; q = [q[0], q[1] - n[1] * fq, q[2] - n[2] * fq]; q = [Math.max(-e[0], Math.min(e[0], q[0])), Math.max(-e[1], Math.min(e[1], q[1])), Math.max(-e[2], Math.min(e[2], q[2]))]; }
+      var ins = Math.abs(p[0]) <= e[0] && Math.abs(p[1]) <= e[1] && Math.abs(p[2]) <= e[2] && f(p) <= 0;
+      if (ins) { var best = { n: n, depth: -f(p) }; [[1, 0, 0], [-1, 0, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]].forEach(function (a) { var dpt = e[a[0] ? 0 : a[1] ? 1 : 2] - (a[0] * p[0] + a[1] * p[1] + a[2] * p[2]); if (dpt < best.depth) best = { n: a, depth: dpt }; }); return { q: p.slice(), inside: true, n: best.n, depth: best.depth }; }
+      return { q: q };
+    }
+    if (Math.abs(p[0]) <= e[0] && Math.abs(p[1]) <= e[1] && Math.abs(p[2]) <= e[2]) {
+      var bi = 0, bd = 1e9; for (var i = 0; i < 3; i++) { var dd = e[i] - Math.abs(p[i]); if (dd < bd) { bd = dd; bi = i; } }
+      var nn = [0, 0, 0]; nn[bi] = p[bi] >= 0 ? 1 : -1; return { q: p.slice(), inside: true, n: nn, depth: bd };
+    }
+    return { q: q };
+  }
+  function pushOutObb(a) {
+    if (!obbs.length) return;
+    var R = HX, lo = a.p[1], hi = a.p[1] + HH;
+    for (var k = 0; k < obbs.length; k++) {
+      var b = obbs[k];
+      if (a.p[0] + R < b.x || a.p[0] - R > b.x + b.w || a.p[2] + R < b.z || a.p[2] - R > b.z + b.d || hi < b.y || lo > b.y + b.h) continue;
+      var o = obbInfo(b), r = o.r;
+      [R, HH / 2, HH - R].forEach(function (oy) {
+        var w = [a.p[0] - o.c[0], a.p[1] + oy - o.c[1], a.p[2] - o.c[2]];
+        var l = [r[0] * w[0] + r[3] * w[1] + r[6] * w[2], r[1] * w[0] + r[4] * w[1] + r[7] * w[2], r[2] * w[0] + r[5] * w[1] + r[8] * w[2]]; // R^T w
+        var c = closestLocal(o, l), nL, depth;
+        if (c.inside) { nL = c.n; depth = c.depth + R; }
+        else { var dv = [l[0] - c.q[0], l[1] - c.q[1], l[2] - c.q[2]], dist = Math.hypot(dv[0], dv[1], dv[2]); if (dist >= R || dist < 1e-6) return; nL = [dv[0] / dist, dv[1] / dist, dv[2] / dist]; depth = R - dist; }
+        var n = [r[0] * nL[0] + r[1] * nL[1] + r[2] * nL[2], r[3] * nL[0] + r[4] * nL[1] + r[5] * nL[2], r[6] * nL[0] + r[7] * nL[1] + r[8] * nL[2]];
+        if (n[1] > .55) { a.p[1] += Math.min(depth / n[1], 2); if (a.v[1] < 0) a.v[1] = 0; a.ground = true; a.groundBox = b; } // stand on slopes without sliding
+        else { a.p[0] += n[0] * depth; a.p[2] += n[2] * depth; if (n[1] < -.55) { a.p[1] += n[1] * depth; if (a.v[1] > 0) a.v[1] = 0; } }
+      });
+    }
+  }
   function moveAxis(a, i, dv) {
     a.p[i] += dv; var bb = abox(a);
     for (var k = 0; k < boxes.length; k++) {
@@ -139,12 +188,19 @@
     // ride movers
     if (a.ground && a.groundBox && a.groundBox.mover) { a.p[0] += a.groundBox.mdx || 0; }
     a.ground = false; a.groundBox = null;
-    moveAxis(a, 0, a.v[0] * dt); moveAxis(a, 2, a.v[2] * dt); moveAxis(a, 1, a.v[1] * dt);
+    moveAxis(a, 0, a.v[0] * dt); moveAxis(a, 2, a.v[2] * dt);
+    if (obbs.length) { // small vertical steps so a fast fall can't pass through a slope or a ball
+      var dy = a.v[1] * dt, n = Math.max(1, Math.min(20, Math.ceil(Math.abs(dy) / .5)));
+      pushOutObb(a); for (var si = 0; si < n; si++) { moveAxis(a, 1, a.v[1] * dt / n); pushOutObb(a); }
+    } else moveAxis(a, 1, a.v[1] * dt);
     a.air = !a.ground;
     if (a.p[1] < -60) crack(a, 'You fell off the world!');
   }
   function respawnActor(a) {
-    a.p = (a.isMe ? spawn : world.spawn).slice(); a.p[0] += (Math.random() - .5) * 4; a.p[2] += (Math.random() - .5) * 4;
+    var sp = null;
+    if (world.pickSpawn && !(a.isMe && spawn._cp) && !(a.isMe && spawn._lua)) sp = world.pickSpawn(a.team ? a.team.color : null);
+    if (sp) { a.p = sp.p.slice(); if (sp.yaw != null) { a.yaw = sp.yaw; if (a.isMe) camYaw = sp.yaw - Math.PI; } }
+    else { a.p = (a.isMe ? spawn : world.spawn).slice(); a.p[0] += (Math.random() - .5) * 4; a.p[2] += (Math.random() - .5) * 4; }
     a.v = [0, 0, 0]; a.dead = 0; a.pieces = null; a.hp = 100;
     if (a.isMe) updateHealth();
   }
@@ -163,7 +219,7 @@
   var tool = 0, toolList = [], color = 2, brick = 1, undo = [], hover = null;
   var PAL = [['White', '#f2f0e6'], ['Yolk', '#f5a623'], ['Red', '#c4281c'], ['Yellow', '#f5cd30'], ['Green', '#4b974b'], ['Blue', '#0d69ac'], ['Lavender', '#8b6fc9'], ['Brown', '#a0703c'], ['Stone', '#a3a2a5'], ['Charcoal', '#2b2b2e'], ['Pink', '#ff7fb0'], ['Teal', '#1fa39a']];
   var BRICKS = [[2, 1, 2, '2×2'], [4, 1, 2, '4×2'], [4, 1, 4, '4×4'], [8, 1, 2, '8×2'], [2, 3, 2, 'Tall']];
-  var TOOLDEF = { walk: ['Walk', '🚶'], build: ['Build', '🧱'], paint: ['Paint', '🎨'], delete: ['Delete', '✖'], toss: ['Egg Toss', '🥚'] };
+  var TOOLDEF = { walk: ['Walk', '🚶'], build: ['Build', '🧱'], paint: ['Paint', '🎨'], delete: ['Delete', '✖'], toss: ['Egg Toss', '🥚'], sword: ['Sword', '🗡️'], blaster: ['Blaster', '💥'] };
   toolList = ['walk'].concat(nest.tools).concat(['toss']);
   $('hotbar').innerHTML = toolList.map(function (k, i) { return '<button class="slot" data-t="' + i + '" aria-pressed="' + (i === 0) + '" title="' + TOOLDEF[k][0] + ' (' + (i + 1) + ')"><i>' + (i + 1) + '</i><span class="gi">' + TOOLDEF[k][1] + '</span>' + TOOLDEF[k][0] + '</button>'; }).join('');
   $('palette').innerHTML = PAL.map(function (p, k) { return '<button data-c="' + k + '" title="' + p[0] + '" aria-label="' + p[0] + '" aria-pressed="' + (k === color) + '" style="background:' + p[1] + '"></button>'; }).join('') +
@@ -194,6 +250,7 @@
       return;
     }
     var af = document.activeElement; if (af && /^(TEXTAREA|INPUT|SELECT)$/.test(af.tagName)) return; // typing in the Admin Executor or another field
+    if (luaOn && !e.repeat && started) window.EggLua.key(luaKey(e), true);
     if (e.key === 'Escape') { if (!$('menu').hidden) closeMenu(); else openMenu(); return; }
     if (!$('menu').hidden) return;
     if (e.key === '/' || e.key === 'Enter') { e.preventDefault(); $('msg').focus(); return; }
@@ -205,7 +262,8 @@
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].indexOf(e.code) >= 0) e.preventDefault();
     keys[e.code] = true;
   });
-  addEventListener('keyup', function (e) { keys[e.code] = false; });
+  function luaKey(e) { return /^Key[A-Z]$/.test(e.code) ? e.code.slice(3) : /^Digit\d$/.test(e.code) ? e.code.slice(5) : e.code; } // E, Q, 1, Space, ShiftLeft…
+  addEventListener('keyup', function (e) { keys[e.code] = false; if (luaOn && started) window.EggLua.key(luaKey(e), false); });
   addEventListener('blur', function () { for (var k in keys) keys[k] = false; });
   function clampDist(d) { return Math.max(4, Math.min(80, d)); }
 
@@ -215,9 +273,9 @@
     if (document.pointerLockElement === cv) { document.exitPointerLock(); return; }
     if (cv.requestPointerLock) cv.requestPointerLock();
   }
-  document.addEventListener('pointerlockchange', function () { shiftLock = document.pointerLockElement === cv; $('btnLock').classList.toggle('on', shiftLock); });
+  document.addEventListener('pointerlockchange', function () { shiftLock = document.pointerLockElement === cv; $('btnLock').classList.toggle('on', shiftLock); $('cross').hidden = !(shiftLock && settings.cross); });
   $('btnLock').onclick = toggleLock;
-  document.addEventListener('mousemove', function (e) { if (shiftLock) { camYaw -= e.movementX * .004 * settings.cam; camPitch = clampPitch(camPitch + e.movementY * .0035 * settings.cam); } });
+  document.addEventListener('mousemove', function (e) { if (shiftLock) { camYaw -= e.movementX * .004 * settings.cam; camPitch = clampPitch(camPitch + e.movementY * .0035 * settings.cam * (settings.invert ? -1 : 1)); } });
   function clampPitch(p) { return Math.max(-.35, Math.min(1.4, p)); }
 
   // pointers on the canvas: drag to look, tap/click to use tool, pinch to zoom
@@ -238,7 +296,7 @@
     if (ids.length === 2 && pinch) { var a = ptrs[ids[0]], b = ptrs[ids[1]]; camDist = clampDist(pinch.dist * pinch.d / Math.max(20, Math.hypot(a.x - b.x, a.y - b.y))); return; }
     if (shiftLock) return;
     var look = q.type !== 'mouse' || q.b === 2 || toolName() === 'walk' || toolName() === 'toss';
-    if (q.moved && look) { var k = q.type === 'mouse' ? .006 : .008; camYaw -= dx * k * settings.cam; camPitch = clampPitch(camPitch + dy * k * .85 * settings.cam); }
+    if (q.moved && look) { var k = q.type === 'mouse' ? .006 : .008; camYaw -= dx * k * settings.cam; camPitch = clampPitch(camPitch + dy * k * .85 * settings.cam * (settings.invert ? -1 : 1)); }
   });
   function ptrUp(e) {
     var q = ptrs[e.pointerId]; if (!q) return; delete ptrs[e.pointerId];
@@ -268,6 +326,8 @@
   function useTool(px, py) {
     var k = toolName();
     if (k === 'walk' || !me || me.dead) return;
+    if (k === 'sword') { swing(); return; }
+    if (k === 'blaster') { if (now - lastBlast < .25) return; lastBlast = now; var rb = rayFrom(px, py), hb = SE.rayBoxes(rb.o, rb.d, boxes, 600), aimB = hb ? hb.p : [rb.o[0] + rb.d[0] * 300, rb.o[1] + rb.d[1] * 300, rb.o[2] + rb.d[2] * 300]; toss(me, aimB, 'blast'); if (net) net.send({ t: 'toss', aim: aimB, k: 'blast' }); return; }
     if (k === 'toss') { var r = rayFrom(px, py), h = SE.rayBoxes(r.o, r.d, boxes, 600), aim = h ? h.p : [r.o[0] + r.d[0] * 80, r.o[1] + r.d[1] * 80, r.o[2] + r.d[2] * 80]; toss(me, aim); if (net) net.send({ t: 'toss', aim: aim }); return; }
     var hit = pick(px, py); if (!hit) return;
     if (k === 'build') {
@@ -305,11 +365,28 @@
 
   // egg toss projectiles + splats
   var shots = [], bits = [];
-  function toss(a, aim) {
+  var lastBlast = -9, lastSwing = -9;
+  function toss(a, aim, kind) {
     var c = Math.cos(a.yaw), s = Math.sin(a.yaw), from = [a.p[0] + 1.5 * c, a.p[1] + 4.6, a.p[2] - 1.5 * s];
-    var d = [aim[0] - from[0], aim[1] - from[1], aim[2] - from[2]], L = Math.hypot(d[0], d[1], d[2]) || 1, sp = 60;
-    shots.push({ p: from, v: [d[0] / L * sp, d[1] / L * sp + 6, d[2] / L * sp], t: 3, by: a, c: hex(['#ff7fb0', '#3b9be0', '#f5cd30', '#4bd18a'][Math.random() * 4 | 0]) });
+    var d = [aim[0] - from[0], aim[1] - from[1], aim[2] - from[2]], L = Math.hypot(d[0], d[1], d[2]) || 1, blast = kind === 'blast', sp = blast ? 160 : 60;
+    shots.push({ p: from, v: [d[0] / L * sp, d[1] / L * sp + (blast ? 0 : 6), d[2] / L * sp], t: blast ? 2 : 3, by: a, blast: blast, c: blast ? [1, .85, .2] : hex(['#ff7fb0', '#3b9be0', '#f5cd30', '#4bd18a'][Math.random() * 4 | 0]) });
     a.emote = null; if (a.isMe) sfx('toss');
+  }
+  // combat tools: you only ever hurt others through the server (it checks the distance); bots are hurt here
+  function hurtOther(a, n, k) {
+    if (a.isMe || a.dead) return;
+    if (a.remote) { if (net) net.send({ t: 'hit', id: a.id, k: k }); }
+    else damage(a, n, 'Hit by ' + me.name);
+  }
+  function swing() {
+    if (now - lastSwing < .45) return; lastSwing = now;
+    me.emote = 'cheer'; me.emoteT = 0; sfx('toss');
+    var fx = Math.sin(me.yaw), fz = Math.cos(me.yaw);
+    actors.forEach(function (a) {
+      if (a === me || a.dead) return;
+      var dx = a.p[0] - me.p[0], dz = a.p[2] - me.p[2], dist = Math.hypot(dx, dz);
+      if (dist < 7 && Math.abs(a.p[1] - me.p[1]) < 5 && (dx * fx + dz * fz) / (dist || 1) > .2) { hurtOther(a, 25, 'sword'); splat([a.p[0], a.p[1] + 3, a.p[2]], [1, 1, 1]); }
+    });
   }
   function splat(p, c) { for (var i = 0; i < 10; i++) bits.push({ p: p.slice(), v: [(Math.random() - .5) * 18, Math.random() * 14, (Math.random() - .5) * 18], t: .8 + Math.random() * .4, c: Math.random() < .5 ? c : [1, .9, .3] }); }
 
@@ -507,8 +584,25 @@
   function openMenu() { $('menu').hidden = false; if (document.pointerLockElement) document.exitPointerLock(); }
   function closeMenu() { $('menu').hidden = true; cv.focus(); }
   $('btnMenu').onclick = openMenu;
-  $('btnLeave').onclick = function () { location.href = '/games.html'; };
   $('optQ').value = settings.q; $('optS').value = settings.sound; $('optCam').value = settings.cam;
+  function applyView() { cam.fov = settings.fov * Math.PI / 180; document.body.classList.toggle('nonames', !settings.names); document.body.classList.toggle('nochat', !settings.chat); $('fps').hidden = !settings.fps; $('cross').hidden = !(shiftLock && settings.cross); }
+  [['optVol', 'vol', 'v'], ['optFov', 'fov', 'v'], ['optInv', 'invert', 'c'], ['optNames', 'names', 'c'], ['optChat', 'chat', 'c'], ['optCross', 'cross', 'c'], ['optFps', 'fps', 'c']].forEach(function (o) {
+    var el = $(o[0]); if (o[2] === 'c') el.checked = !!settings[o[1]]; else el.value = settings[o[1]];
+    el[o[2] === 'c' ? 'onchange' : 'oninput'] = function () { settings[o[1]] = o[2] === 'c' ? el.checked : +el.value; saveSettings(); applyView(); if (masterGain) masterGain.gain.value = settings.vol; };
+  });
+  applyView();
+  $('menu').querySelector('.mtabs').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-mt]'); if (!b) return;
+    Array.prototype.forEach.call(this.children, function (x) { x.classList.toggle('on', x === b); });
+    Array.prototype.forEach.call($('menu').querySelectorAll('[data-mp]'), function (p) { p.hidden = p.dataset.mp !== b.dataset.mt; });
+    if (b.dataset.mt === 'people') renderMenuPeople();
+  });
+  function renderMenuPeople() {
+    var others = actors.filter(function (a) { return !a.isMe; });
+    $('mpeople').innerHTML = others.length ? others.map(function (a) { return '<button data-pid="' + esc(a.id) + '">' + esc(a.name) + (a.bot ? ' (bot)' : '') + (a.team ? ' · ' + esc(a.team.name) : '') + '</button>'; }).join('') : '<p class="mnote">Nobody else is here right now.</p>';
+  }
+  $('mpeople').addEventListener('click', function (e) { var b = e.target.closest('[data-pid]'); if (!b) return; closeMenu(); var row = $('plist').querySelector('[data-id="' + b.dataset.pid + '"]'); if (row) { $('players').classList.remove('closed'); row.click(); } });
+  var fpsN = 0, fpsT = 0, wantShot = false;
   $('optQ').onchange = function () { settings.q = this.value; saveSettings(); resize(); };
   $('optS').onchange = function () { settings.sound = this.value; saveSettings(); };
   $('optCam').oninput = function () { settings.cam = +this.value; saveSettings(); };
@@ -518,7 +612,9 @@
     if (a === 'resume') closeMenu();
     if (a === 'reset') { closeMenu(); crack(me, 'Reset'); }
     if (a === 'leave') location.href = '/games.html';
-    if (a === 'help') { closeMenu(); toast('Controls', touch ? 'Left thumb moves · right thumb turns · pinch zooms' : 'WASD move · Space jump · right-drag camera · Shift lock'); }
+    if (a === 'full') { closeMenu(); $('btnFull').click(); }
+    if (a === 'report') { var pb = $('menu').querySelector('[data-mt="people"]'); if (pb) pb.click(); }
+    if (a === 'shot') { closeMenu(); wantShot = true; }
   });
   $('btnZoomIn').onclick = function () { camDist = clampDist(camDist * .8); };
   $('btnZoomOut').onclick = function () { camDist = clampDist(camDist * 1.25); };
@@ -545,7 +641,7 @@
       },
       join: function (p) { addRemote(p); log('Eggverse', p.name + ' joined', true); },
       leave: function (id) { var a = byId(id); if (a) { log('Eggverse', a.name + ' left', true); if (window.EggLua) window.EggLua.playerRemoved(a); removeActor(a); } },
-      state: function (list) { list.forEach(function (s) { var a = byId(s.id); if (!a) return; a.tp = s.p; a.tyaw = s.yaw; a.walk = s.walk; a.air = s.air; if (s.emote !== undefined) a.emote = s.emote; }); },
+      state: function (list) { list.forEach(function (s) { var a = byId(s.id); if (!a) return; a.tp = s.p; a.tyaw = s.yaw; a.walk = s.walk; a.air = s.air; if (s.emote !== undefined) a.emote = s.emote; var tm = s.tm != null && teams[s.tm] ? teams[s.tm] : null; if (tm !== (a.team || null)) setTeam(a, tm); }); },
       chat: function (m) { var a = byId(m.id); if (a && a.muted) return; var n = a ? a.name : m.name; log(n, m.text); if (a) bubble(a, m.text); if (a && window.EggLua) window.EggLua.chat(a, m.text); },
       kicked: function (text) { kickedMsg = text; },
       ls: function (m) { var a = byId(m.id); if (a) { a.stats = m.stats; renderPlayers(); } },
@@ -555,7 +651,8 @@
       execaccess: function (m) { setExec(!!m.on); log('Eggverse', m.on ? 'You now have Admin Executor access.' : 'Your Admin Executor access was removed.', true); },
       emote: function (m) { var a = byId(m.id); if (a) a.emote = m.e; },
       crack: function (m) { var a = byId(m.id); if (a) crack(a); },
-      toss: function (m) { var a = byId(m.id); if (a) toss(a, m.aim); },
+      toss: function (m) { var a = byId(m.id); if (a) toss(a, m.aim, m.k); },
+      hit: function (m) { if (me && !me.dead) damage(me, Math.max(0, Math.min(35, +m.n || 0)), (m.k === 'sword' ? 'Slashed by ' : 'Blasted by ') + (m.name || 'someone')); },
       edit: function (m) { applyEdit(m.e); },
       avatar: function (m) { var a = byId(m.id); if (a) a.avatar = m.avatar; },
       close: function () {
@@ -569,6 +666,8 @@
     });
     return true;
   }
+  var teams = nest.teams || [];
+  function setTeam(a, t) { a.team = t || null; var nm = a.el && a.el.querySelector('.nm'); if (nm) nm.style.color = t ? t.color : ''; renderPlayers(); if (window.EggLua && window.EggLua.teamChanged) window.EggLua.teamChanged(a); }
   function byId(id) { for (var i = 0; i < actors.length; i++) if (actors[i].id === id && !actors[i].isMe) return actors[i]; return null; }
   function addRemote(p) { if (byId(p.id)) return; var a = makeActor({ id: p.id, name: p.name, avatar: p.avatar, remote: true, p: p.p || spawn, crumbs: p.crumbs, role: p.role, guest: p.guest }); a.tp = a.p.slice(); if (window.EggLua) window.EggLua.playerAdded(a); }
   var sendT = 0;
@@ -578,6 +677,7 @@
   function shadowItem(a) { var gy = groundBelow(a.p[0], a.p[1] + .5, a.p[2]); if (gy < -1e8 || a.p[1] - gy > 40) return null; var k = Math.max(.3, 1 - (a.p[1] - gy) / 30); return { mesh: 'disc', m: M.chain(M.T(a.p[0], gy + .06, a.p[2]), M.S(3.2 * k, 1, 2.4 * k)), c: [0, 0, 0], alpha: .28 * k }; }
   function frame(t) {
     var dt = Math.min(.05, Math.max(0, (t - last) / 1000)); last = t; now += dt;
+    if (settings.fps) { fpsN++; fpsT += dt; if (fpsT >= .5) { $('fps').textContent = Math.round(fpsN / fpsT) + ' FPS'; fpsN = 0; fpsT = 0; } }
     if (started && me) {
       var ix = 0, iz = 0;
       if (!typing() && $('menu').hidden) { if (keys.KeyW || keys.ArrowUp) iz += 1; if (keys.KeyS || keys.ArrowDown) iz -= 1; if (keys.KeyA || keys.ArrowLeft) ix -= 1; if (keys.KeyD || keys.ArrowRight) ix += 1; }
@@ -599,14 +699,14 @@
       });
       modeStep(dt); hazardsStep(dt);
       if (luaOn) window.EggLua.tick(dt, now, actors);
-      shots.forEach(function (s) { s.v[1] -= 40 * dt; for (var i = 0; i < 3; i++) s.p[i] += s.v[i] * dt; s.t -= dt;
+      shots.forEach(function (s) { if (!s.blast) s.v[1] -= 40 * dt; for (var i = 0; i < 3; i++) s.p[i] += s.v[i] * dt; s.t -= dt;
         var hit = null; for (var k = 0; k < boxes.length && !hit; k++) { var b = boxes[k]; if (solid(b) && s.p[0] > b.x && s.p[0] < b.x + b.w && s.p[1] > b.y && s.p[1] < b.y + b.h && s.p[2] > b.z && s.p[2] < b.z + b.d) hit = b; }
-        actors.forEach(function (a) { if (a !== s.by && !a.dead && Math.abs(a.p[0] - s.p[0]) < 1.4 && Math.abs(a.p[2] - s.p[2]) < 1.4 && s.p[1] > a.p[1] && s.p[1] < a.p[1] + HH + .5) { hit = true; if (a.bot && Math.random() < .6) { var r = ['hey!', 'lol', 'egg fight!', 'rude :P'][Math.random() * 4 | 0]; bubble(a, r); log(a.name, r); } } });
+        actors.forEach(function (a) { if (a !== s.by && !a.dead && Math.abs(a.p[0] - s.p[0]) < 1.4 && Math.abs(a.p[2] - s.p[2]) < 1.4 && s.p[1] > a.p[1] && s.p[1] < a.p[1] + HH + .5) { hit = true; if (s.blast && s.by === me) hurtOther(a, 15, 'blast'); if (a.bot && Math.random() < .6) { var r = ['hey!', 'lol', 'egg fight!', 'rude :P'][Math.random() * 4 | 0]; bubble(a, r); log(a.name, r); } } });
         if (hit) { s.t = 0; splat(s.p, s.c); if (s.by.isMe) sfx('crack'); } });
       shots = shots.filter(function (s) { return s.t > 0; });
       bits.forEach(function (b) { b.v[1] -= 40 * dt; for (var i = 0; i < 3; i++) b.p[i] += b.v[i] * dt; b.t -= dt; var gy = groundBelow(b.p[0], b.p[1] + .5, b.p[2]); if (b.p[1] < gy + .15) { b.p[1] = gy + .15; b.v = [b.v[0] * .5, 0, b.v[2] * .5]; } });
       bits = bits.filter(function (b) { return b.t > 0; });
-      if (net) { sendT -= dt; if (sendT <= 0) { sendT = .1; net.send({ t: 's', p: me.p.map(function (v) { return Math.round(v * 100) / 100; }), yaw: Math.round(me.yaw * 100) / 100, walk: Math.round(me.walk * 10) / 10, air: me.air, emote: me.emote }); } }
+      if (net) { sendT -= dt; if (sendT <= 0) { sendT = .1; net.send({ t: 's', p: me.p.map(function (v) { return Math.round(v * 100) / 100; }), yaw: Math.round(me.yaw * 100) / 100, walk: Math.round(me.walk * 10) / 10, air: me.air, emote: me.emote, tm: me.team ? teams.indexOf(me.team) : null }); } }
     } else { camYaw += dt * .12; }
 
     if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('toast').classList.remove('on'); }
@@ -631,6 +731,7 @@
       list.push.apply(list, Eggo.build(a.avatar, catalog, actorState(a, now)));
       var sh = shadowItem(a); if (sh) list.push(sh);
     });
+    glassy.forEach(function (b) { var pm = SE.partMatrix(b); list.push({ mesh: pm.mesh, m: pm.m, c: b.c, alpha: b.alpha }); });
     dynParts.forEach(function (b) { if (!b.invis) list.push({ mesh: 'cube', m: M.chain(M.T(b.x + b.w / 2, b.y + b.h / 2, b.z + b.d / 2), M.S(b.w, b.h, b.d)), c: b.c, stud: !b.smooth }); });
     movers.forEach(function (b) { list.push({ mesh: 'cube', m: M.chain(M.T(b.x + b.w / 2, b.y + b.h / 2, b.z + b.d / 2), M.S(b.w, b.h, b.d)), c: b.c, stud: true }); });
     if (mode.eggs) mode.eggs.forEach(function (e) { if (e.got) return; var bob = Math.sin(now * 2 + e.p[0]) * .25; list.push({ mesh: 'egg', egg: true, face: -1, pat: e.pat, patC: e.patC, m: M.chain(M.T(e.p[0], e.p[1] + bob, e.p[2]), M.RY(now * 1.5 + e.p[2]), M.S(1.2, 1.4, 1.2)), c: e.c, glow: .15 + .1 * Math.sin(now * 4) }); });
@@ -641,6 +742,7 @@
     if (world.signs) world.signs.forEach(function (s) { /* drawn as DOM tag */ });
 
     eng.render(cam, list, now);
+    if (wantShot) { wantShot = false; try { var link = document.createElement('a'); link.download = 'eggverse-' + Date.now() + '.png'; link.href = cv.toDataURL('image/png'); link.click(); toast('Screenshot saved', ''); } catch (er) { toast('Screenshot failed', ''); } }
     placeTags();
     requestAnimationFrame(frame);
   }
@@ -673,7 +775,7 @@
   Store.refresh().then(function () { profile = Store.get(); return Store.catalog(); }).then(function (c) {
     catalog = c; bar.style.width = '75%';
     me = makeActor({ id: 'me', name: profile.name, avatar: profile.avatar, isMe: true, p: spawn });
-    me.yaw = Math.PI;
+    me.yaw = world.spawnYaw != null ? world.spawnYaw : Math.PI;
     try { $('loadPic').style.backgroundImage = 'url(' + Eggo.snapshot({ w: 400, h: 150, boxes: boxes.filter(function (b) { return !b.hidden; }), sky: nest.sky, cam: { eye: [spawn[0] + 30, spawn[1] + 22, spawn[2] + 40], target: [spawn[0], spawn[1] + 2, spawn[2]], fov: 1 }, list: Eggo.build(profile.avatar, catalog, { p: spawn, yaw: .6, t: 1, emote: 'wave' }) }) + ')'; } catch (e) {}
     bar.style.width = '100%';
     $('loadMsg').textContent = (eng.mode === 'webgl' ? '' : 'Compatibility mode (no WebGL): simpler graphics. ') + (CFG.server ? 'Online · server ready' : 'Offline world · practice bots');
@@ -684,7 +786,13 @@
     try { var A = window.AudioContext || window.webkitAudioContext; if (A) ac = new A(); } catch (e) {}
     $('loading').remove(); $('hud').hidden = false; started = true; cv.focus();
     Store.visit(nest.id);
-    camYaw = nest.camYaw || 0;
+    camYaw = world.spawnYaw != null ? world.spawnYaw - Math.PI : (nest.camYaw || 0);
+    if (teams.length) { // join a team that takes new players, then start on its spawn
+      var auto = teams.filter(function (t) { return t.auto !== false; }); if (!auto.length) auto = teams;
+      setTeam(me, auto[Math.floor(Math.random() * auto.length)]);
+      if (world.pickSpawn) respawnActor(me);
+      toast('Team ' + me.team.name, 'You joined the ' + me.team.name + ' team');
+    }
     log('Eggverse', 'Welcome to ' + nest.name + ', ' + profile.name + '!', true);
     Store.played();
     startLua();
@@ -724,7 +832,10 @@
       actorById: function (id) { if (id === 'me') return me; for (var i = 0; i < actors.length; i++) if (String(actors[i].id) === id) return actors[i]; return null; },
       damage: function (a, n) { damage(a, Math.max(0, Math.min(1000, +n || 0)), 'Ouch!'); },
       kill: function (a) { crack(a, 'Respawning…'); },
-      setSpawn: function (p) { spawn = p; },
+      setSpawn: function (p) { spawn = p; spawn._lua = 1; },
+      teams: teams,
+      setTeam: function (id, name) { var a = id === 'me' || (me && String(me.luaId || me.id) === id) ? me : null; if (!a) return; var t = teams.filter(function (x) { return x.name === name; })[0]; if (t) { setTeam(a, t); toast('Team ' + t.name, ''); } },
+      setSky: function (k) { var S = window.EggNests.SKIES; if (S[k]) eng.setSky(S[k]); },
       save: function (k, v) { if (v === null || v === undefined) delete saved[k]; else saved[k] = v; try { localStorage.setItem(saveKey, JSON.stringify(saved)); } catch (e) {} },
       stats: function (id, st) { if (id === 'me') { renderPlayers(); if (net) net.send({ t: 'ls', stats: st }); } },
       log: function (text, err) { if (execOn && !$('exec').hidden) execOut(text, err); if (err || dev) log(err ? 'Script error' : 'Script', text, true); if (window.console) console[err ? 'warn' : 'log']('[Lua] ' + text); }
@@ -836,7 +947,7 @@
   $('exAnnGo').onclick = function () { var t = $('exAnn').value.trim(); if (t && net) { net.send({ t: 'adminop', op: 'announce', text: t }); $('exAnn').value = ''; } };
   function sendExec(scope) {
     var src = $('exCode').value; if (!src.trim()) return;
-    if (!net) { execOut('The Executor needs the online server.', true); return; }
+    if (!net) { execOut(/^local:/.test(nest.id) ? 'Studio tests run only on this device. Publish the Nest to use the Executor in it.' : !CFG.server ? 'The Executor needs the online server.' : 'Not connected to the game server yet: wait a few seconds and try again.', true); return; }
     net.send({ t: 'exec', source: src, scope: scope });
   }
   $('exRun').onclick = function () { sendExec('all'); };
@@ -853,7 +964,7 @@
   // assets used by scripts: sounds and images from this server's asset library
   var audioCache = {};
   function assetUrl(id) { return (Store.viaRelay() ? '/gs' : CFG.server.replace(/\/$/, '')) + '/api/asset/raw?id=' + encodeURIComponent(id); }
-  function playAsset(id, vol) { if (!CFG.server || !/^ast_[a-f0-9]{10}$/.test(id)) return; try { var a = audioCache[id] || (audioCache[id] = new Audio(assetUrl(id))); var c = a.cloneNode(); c.volume = Math.max(0, Math.min(1, +vol || 1)); c.play().catch(function () {}); } catch (e) {} }
+  function playAsset(id, vol) { if (!CFG.server || !/^ast_[a-f0-9]{10}$/.test(id)) return; try { var a = audioCache[id] || (audioCache[id] = new Audio(assetUrl(id))); var c = a.cloneNode(); c.volume = settings.sound === 'off' ? 0 : Math.max(0, Math.min(1, (+vol || 1) * settings.vol)); c.play().catch(function () {}); } catch (e) {} }
   function showImage(id, secs) { if (!CFG.server) return; var im = $('luaimg'); if (!im) { im = document.createElement('img'); im.id = 'luaimg'; im.alt = ''; document.body.appendChild(im); } im.src = assetUrl(id); im.hidden = false; clearTimeout(im._t); im._t = setTimeout(function () { im.hidden = true; }, Math.max(.5, Math.min(30, secs || 4)) * 1000); }
   if (Store.get().exec) setExec(true); // confirmed again by the server when you join
 
