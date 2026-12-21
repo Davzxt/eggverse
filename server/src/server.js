@@ -24,7 +24,7 @@ const zlib = require('zlib');
 const { WebSocketServer } = require('ws');
 const DB = require('./db');
 
-const VERSION = '0.10.2';
+const VERSION = '0.11.0';
 const PORT = +process.env.PORT || 8080;
 const HOST = process.env.HOST || '0.0.0.0';
 const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, '..', 'data'));
@@ -474,6 +474,7 @@ function validateNest(d) {
     if (typeof p.team === 'string' && /^#[0-9a-fA-F]{6}$/.test(p.team)) q.team = p.team;
     if (p.glass) q.glass = 1;
     if (p.neon) q.neon = 1;
+    if (Number.isInteger(p.mt) && p.mt >= 4 && p.mt <= 10) q.mt = p.mt;
     if (p.climb) q.climb = 1;
     if (Number.isInteger(p.k) && p.k >= 0) q.k = p.k;
     parts.push(q);
@@ -543,7 +544,13 @@ function validateNest(d) {
         for (const k of ['act', 'obj']) if (typeof src[k] === 'string' && F.check(src[k]).action !== 'blocked') a[k] = src[k].slice(0, 40);
         for (const k of ['sid', 'aid']) if (typeof src[k] === 'string') a[k] = src[k].slice(0, 120);
         if (typeof src.tip === 'string' && F.check(src.tip).action !== 'blocked') a.tip = src.tip.slice(0, 60);
-        if (typeof src.tex === 'string' && /^ast_[a-f0-9]{10}$/.test(src.tex)) a.tex = src.tex;
+        // pictures and mesh looks: content ids, answered by the creator's own files (data.assets below)
+        for (const k of ['pic', 'tex']) if (typeof src[k] === 'string') a[k] = src[k].slice(0, 256);
+        if (Number.isInteger(src.face) && src.face >= 0 && src.face <= 5) a.face = src.face;
+        if (n(src.al, 1)) a.al = src.al;
+        if (typeof src.c === 'string' && HEX.test(src.c)) a.c = src.c;
+        if (Array.isArray(src.sc) && src.sc.length === 3 && src.sc.every((v) => n(v, 1e4))) a.sc = src.sc;
+        if (Array.isArray(src.tile) && src.tile.length === 4 && src.tile.every((v) => n(v, 1e4)) && src.tile[0] > 0 && src.tile[1] > 0) a.tile = src.tile;
         if (src.rc === 'server' || src.rc === 'client') a.rc = src.rc;
         if (Array.isArray(src.grip) && src.grip.length === 12 && src.grip.every((v) => n(v, 1e4))) a.grip = src.grip;
         if (src.gui && typeof src.gui === 'object') { // screen GUI properties (see site/js/rbx-import.js)
@@ -567,7 +574,7 @@ function validateNest(d) {
   const anims = [];
   if (Array.isArray(d.anims)) {
     let keys = 0;
-    for (const an of d.anims.slice(0, 40)) {
+    for (const an of d.anims.slice(0, 200)) {
       if (!an || typeof an.tracks !== 'object') continue;
       const tr = {};
       for (const j of ['torso', 'head', 'larm', 'rarm', 'lleg', 'rleg']) {
@@ -581,6 +588,9 @@ function validateNest(d) {
   // sounds: your own uploaded audio (Eggverse asset ids) for the sounds of an imported game
   const sounds = {};
   if (d.sounds && typeof d.sounds === 'object') { let k = 0; for (const key of Object.keys(d.sounds)) { if (++k > 300) break; const v = d.sounds[key]; if (typeof v === 'string' && /^ast_[a-f0-9]{10}$/.test(v)) sounds[String(key).slice(0, 120)] = v; } }
+  // the creator's own files for the game's content ids (see site/js/assets.js and assetdelivery.js)
+  const assets = {};
+  if (d.assets && typeof d.assets === 'object') for (const [k, v] of Object.entries(d.assets).slice(0, 5000)) if (/^rbxassetid:\/\/\d{1,20}$/.test(k) && Number.isInteger(v) && v > 0 && v < 1e12) assets[k] = v;
   const set = d.settings && typeof d.settings === 'object' ? d.settings : {};
   const settings = { sky: ['day', 'warm', 'storm', 'lava', 'night'].includes(set.sky) ? set.sky : 'day', maxPlayers: Math.max(1, Math.min(CLUTCH_SIZE, +set.maxPlayers || 12)), tools: Array.isArray(set.tools) ? set.tools.filter((t, i, a) => GAME_TOOLS.includes(t) && a.indexOf(t) === i) : [] };
   if (Array.isArray(set.teams)) {
@@ -600,6 +610,7 @@ function validateNest(d) {
   if (tree.length) out.tree = tree;
   if (anims.length) out.anims = anims;
   if (Object.keys(sounds).length) out.sounds = sounds;
+  if (Object.keys(assets).length) out.assets = assets;
   return out;
 }
 function publishNest(res, origin, u, body) {
@@ -860,7 +871,7 @@ function adminApi(req, res, body, origin) {
   return send(res, 400, { error: 'Unknown command' }, origin);
 }
 
-AD = require('./assetdelivery').create({ db, send, limited, F, now, isStaff, nextId, log, modlog, bump, nestSummary, LUA_STR, DATA_DIR });
+AD = require('./assetdelivery').create({ db, send, limited, F, now, isStaff, isOwner: (u) => role(u) === 'owner', nextId, log, modlog, bump, nestSummary, LUA_STR, DATA_DIR });
 C = require('./community').create({ db, x, send, limited, F, notice, items, catalog, rank, isStaff, modlog, nextId, now, role, presence, nestSummary, userCard, DATA_DIR });
 
 /* ---------------- static site (optional) ---------------- */

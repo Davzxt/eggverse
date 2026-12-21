@@ -13,30 +13,29 @@
 </head>
 <body>
 <header id="sbar">
-  <a class="logo" href="/" title="Back to Eggverse">EGGVERSE <b>STUDIO</b></a>
-  <div class="grp"><button id="bHome" title="Your projects"> Projects</button><button id="bSettings" title="Nest settings"> Settings</button></div>
-  <div class="grp tools" id="tools">
-    <button data-tool="select" class="on" title="Select (1)">⬚ Select</button>
-    <button data-tool="move" title="Move: drag a part on the ground (2)"> Move</button>
-    <button data-tool="add" title="Add Part: click where it goes (3)">＋ Part</button>
-    <button data-tool="paint" title="Paint: click parts to color them (4)">Paint</button>
-    <button data-tool="terrain" title="Terrain: add, remove and paint ground (5)"> Terrain</button>
+  <div id="stabs" role="tablist">
+    <a class="logo" href="/" title="Back to Eggverse">EGGVERSE <b>STUDIO</b></a>
+    <button id="bHome" title="Projects, templates and files">FILE</button>
+    <button data-tab="home" class="on">HOME</button><button data-tab="model">MODEL</button><button data-tab="assets">ASSETS</button>
+    <span class="sp"></span><span id="ptitle"></span><span id="saved"></span>
+    <button id="bPublish" class="pub" title="Publish for everyone">Publish to Eggverse</button>
   </div>
-  <div class="grp"><button id="bDup" title="Duplicate (Ctrl+D)">⧉</button><button id="bDel" title="Delete (Del)">Del</button><button id="bUndo" title="Undo (Ctrl+Z)">↶</button><button id="bRedo" title="Redo (Ctrl+Y)">↷</button></div>
-  <div class="grp right"><span id="saved"></span><button id="bSave" title="Save on this device (Ctrl+S)"> Save</button><button id="bPlay" class="go" title="Play test"> Play</button><button id="bPublish" class="pub" title="Publish for everyone">⇪ Publish</button></div>
+  <div id="ribbon">
+    <div class="grp" id="tools" data-in="home model"><button data-tool="select" class="on" title="Select (1)"><i data-ic="select"></i>Select</button><button data-tool="move" title="Move: drag a part on the ground (2)"><i data-ic="move"></i>Move</button><button data-tool="add" title="Insert a part: click where it goes (3)"><i data-ic="part"></i>Part</button><button data-tool="paint" title="Paint: click parts to color them (4)"><i data-ic="paint"></i>Paint</button><button data-tool="terrain" title="Terrain: add, remove and paint ground (5)"><i data-ic="terrain"></i>Terrain</button><small>Tools</small></div>
+    <div class="grp" data-in="home model"><button id="bUndo" title="Undo (Ctrl+Z)"><i data-ic="undo"></i>Undo</button><button id="bRedo" title="Redo (Ctrl+Y)"><i data-ic="redo"></i>Redo</button><button id="bDup" title="Duplicate (Ctrl+D)"><i data-ic="dup"></i>Duplicate</button><button id="bDel" title="Delete (Del)"><i data-ic="del"></i>Delete</button><small>Edit</small></div>
+    <div class="grp" data-in="model" id="shapes"><button data-shape="block" class="on"><i data-ic="part"></i>Block</button><button data-shape="wedge"><i data-ic="wedge"></i>Wedge</button><button data-shape="cwedge"><i data-ic="cwedge"></i>Corner</button><button data-shape="ball"><i data-ic="ball"></i>Ball</button><button data-shape="cyl"><i data-ic="cyl"></i>Cylinder</button><small>Shape of new parts</small></div>
+    <div class="grp" data-in="home model"><button id="bNewScript" title="New script"><i data-ic="script"></i>Script</button><small>Insert</small></div>
+    <div class="grp" data-in="assets"><button id="bAssets" title="Sounds, decals, textures and meshes this game uses"><i data-ic="assets"></i>Game Assets</button><small>Asset Delivery</small></div>
+    <div class="grp" data-in="home assets"><button id="bConv" title="Turn a Roblox place into a Nest"><i data-ic="convert"></i>Convert .rbxl</button><button id="bExport" title="Download this project as a .nest file"><i data-ic="export"></i>Export .nest</button><small>Files</small></div>
+    <div class="grp" data-in="home"><button id="bSettings" title="Nest settings"><i data-ic="settings"></i>Settings</button><button id="bSave" title="Save on this device (Ctrl+S)"><i data-ic="save"></i>Save</button><small>Nest</small></div>
+    <div class="grp" data-in="home model assets"><button id="bPlay" class="go" title="Play test"><i data-ic="play"></i>Play</button><small>Test</small></div>
+  </div>
 </header>
 
 <div id="app">
-  <aside id="left">
-    <div class="ph">Explorer</div>
-    <div class="sub"><input id="xq" placeholder="Filter parts" aria-label="Filter parts"></div>
-    <div id="explorer" role="listbox" aria-label="Parts"></div>
-    <div class="ph">Scripts <button id="bNewScript" title="New script">＋</button></div>
-    <div id="scripts"></div>
-  </aside>
   <main id="center">
     <canvas id="view" tabindex="0" aria-label="Studio 3D view"></canvas>
-    <div id="hint">Right-drag: turn camera · Wheel: zoom · WASD/QE: fly · Click: select · Arrows/PgUp/PgDn: nudge part · Shift: by 1 stud steps</div>
+    <div id="hint">Right-drag: turn camera · Wheel: zoom · WASD/QE: fly · Click: select · Arrows/PgUp/PgDn: nudge part</div>
     <div id="editor" hidden>
       <div class="ph"><span id="edName">Script</span><span class="sp"></span><a href="/docs.html" target="_blank">Lua API docs</a><button id="edRename">Rename</button><button id="edDel">Delete</button><button id="edClose">Close ×</button></div>
       <div class="edwrap"><pre id="edLines" aria-hidden="true"></pre><textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Lua code"></textarea></div>
@@ -44,10 +43,11 @@
     <div id="output"><div class="ph">Output <span class="sp"></span><button id="outClear">Clear</button></div><div id="outLog"></div></div>
   </main>
   <aside id="right">
+    <div class="ph">Explorer</div>
+    <div class="sub"><input id="xq" placeholder="Filter workspace" aria-label="Filter objects"></div>
+    <div id="explorer" role="tree" aria-label="Objects" tabindex="0"></div>
     <div class="ph">Properties</div>
-    <div id="props"><p class="empty">Select a part to edit it.</p></div>
-    <div class="ph">Colors</div>
-    <div id="pal"></div>
+    <div id="lower"><div id="props"><p class="empty">Select a part to edit it.</p></div><div id="pal"></div></div>
   </aside>
 </div>
 
@@ -55,19 +55,46 @@
   <div class="win wide">
     <div class="wtitle">Eggverse Studio <span class="sp"></span><button id="homeClose" aria-label="Close">×</button></div>
     <div class="wbody">
-      <h3>Start something new</h3>
+      <h3>New project</h3>
       <div id="templates" class="tgrid"></div>
+      <h3>Open a file</h3>
+      <div class="files"><button class="btn green" id="homeConv">Convert a Roblox place (.rbxl)</button><label class="btn">Open .nest file<input type="file" id="imp" accept=".nest,.json,application/json" hidden></label></div>
       <h3>Your projects <small>(saved on this device)</small></h3>
       <div id="projects" class="plist"></div>
-      <p><label class="btn">Import .nest file<input type="file" id="imp" accept=".nest,.json,application/json" hidden></label></p>
-      <div class="rbx"><b>New: the Eggverse Player</b>
-        <p>Open your own place file in the <a href="/client/">Eggverse Player</a>: scripts run as they are (Luau), with full graphics. Play it right away, or publish it as a Nest and upload your own meshes, images, sounds and animations to Eggverse Asset Delivery.</p>
-        <p><a class="btn green" href="/client/">Open the Eggverse Player</a></p></div>
-      <div class="rbx"><b>Bring your own builds from Roblox Studio</b>
-        <p>Places (<code>.rbxl</code>, <code>.rbxlx</code>) become a new project. Models (<code>.rbxm</code>, <code>.rbxmx</code>) are added to the open project. Parts, models and their colors come in; scripts come in as comments to rewrite in Eggverse Lua. Sounds, textures and meshes' artwork stay on Roblox. The file is read on your device and is not uploaded.</p>
-        <label class="ck"><input type="checkbox" id="rbxOk"> I made this myself, or its creator allowed me to use it.</label>
-        <label class="btn" id="rbxBtn">Import Roblox file<input type="file" id="rbxImp" accept=".rbxl,.rbxlx,.rbxm,.rbxmx" hidden></label> <span id="rbxMsg"></span></div>
       <p class="note">Everything you make here is free. Published Nests are checked by the same filter as chat and can be reported. Don't put personal info in your Nest.</p>
+    </div>
+  </div>
+</div>
+
+<div id="conv" class="modal" hidden>
+  <div class="win wide">
+    <div class="wtitle">Roblox place to Nest <span class="sp"></span><button data-close aria-label="Close">×</button></div>
+    <div class="wbody">
+      <div id="convIn">
+        <p>Turns your Roblox Studio project into a Nest: parts, materials, models, scripts, screen GUIs, tools, teams, spawns, decals and sounds keep their place. Models (<code>.rbxm</code>) are added to the open project.</p>
+        <label class="ck"><input type="checkbox" id="rbxOk"> I made this myself, or its creator allowed me to use it.</label>
+        <label class="drop" id="rbxBtn"><b>Choose a .rbxl file</b><span>or drop it here · .rbxl .rbxlx .rbxm .rbxmx · up to 60 MB</span><input type="file" id="rbxImp" accept=".rbxl,.rbxlx,.rbxm,.rbxmx" hidden></label>
+        <p id="rbxMsg" role="status"></p>
+        <p class="note">The file is read on your device and is not uploaded.</p>
+      </div>
+      <div id="convOut" hidden></div>
+    </div>
+  </div>
+</div>
+
+<div id="assets" class="modal" hidden>
+  <div class="win wide">
+    <div class="wtitle">Game Assets <span class="sp"></span><button data-close aria-label="Close">×</button></div>
+    <div class="wbody">
+      <details class="rbx" id="rbxBox"><summary><b>Bring them from Roblox</b></summary>
+        <p>Uses Roblox's own Asset Delivery with <b>your</b> API key. It only brings the assets this converted game uses, and they stay out of the Eggverse asset library. Roblox decides which assets your key can read: usually the ones you or your group own.</p>
+        <p>Make the key in the Roblox Creator Dashboard, under <b>Open Cloud → API Keys</b>, with permission to read assets through asset delivery. Never use your password or a login cookie.</p>
+        <label class="ck"><input type="checkbox" id="adOk"> These assets are mine, or their creators allowed me to use them.</label>
+        <div class="row"><input id="adKey" type="password" autocomplete="off" spellcheck="false" placeholder="Roblox API key" aria-label="Roblox API key"><button class="btn green" id="adGo">Bring missing assets</button></div>
+        <p class="note">The key goes to the Eggverse server only to ask Roblox for each file. It is not saved, and it is erased from this page when you close Studio.</p>
+        <p id="adMsg" role="status"></p>
+      </details>
+      <div id="adList"></div>
     </div>
   </div>
 </div>
@@ -83,8 +110,7 @@
       <label>Sky <select name="sky"><option value="day">Sunny day</option><option value="warm">Warm afternoon</option><option value="storm">Storm</option><option value="lava">Volcano</option><option value="night">Night</option></select></label>
       <label>Max players per server <input name="maxPlayers" type="number" min="1" max="24"></label>
       <fieldset><legend>Player tools</legend><label class="ck"><input type="checkbox" name="t_build"> Build</label><label class="ck"><input type="checkbox" name="t_paint"> Paint</label><label class="ck"><input type="checkbox" name="t_delete"> Delete</label><label class="ck"><input type="checkbox" name="t_sword"> Sword</label><label class="ck"><input type="checkbox" name="t_blaster"> Blaster</label></fieldset>
-      <fieldset id="sndSet" hidden><legend>Sounds of the imported game</legend><p class="hint">Sounds are not copied from Roblox. Pick your own uploaded audio for each one (upload in the game's Executor  &gt; Assets).</p><div id="sndList"></div></fieldset>
-      <div class="row"><button class="btn green" type="submit">Save Settings</button><button class="btn" type="button" id="bExport">Export .nest file</button></div>
+      <div class="row"><button class="btn green" type="submit">Save Settings</button></div>
     </form>
   </div>
 </div>
@@ -96,6 +122,7 @@
 <script src="/js/store.js"></script>
 <script src="/js/nests.js"></script>
 <script src="/js/terrain.js"></script>
+<script src="/js/assets.js"></script>
 <script src="/js/usernest.js"></script>
 <script src="/js/studio-templates.js"></script>
 <script src="/vendor/fzstd.js"></script>

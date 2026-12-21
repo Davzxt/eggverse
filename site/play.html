@@ -12,16 +12,19 @@
 <link rel="icon" href="/icons/icon-192.png">
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <link rel="stylesheet" href="/css/play.css">
-<script src="/js/to-client.js"></script>
 </head>
 <body>
 <canvas id="c" tabindex="0" aria-label="Eggverse 3D world"></canvas>
 
 <div id="hud" hidden>
-  <div id="topleft">
-    <button class="hbtn" id="btnMenu" title="Menu (Esc)"><span class="ico">≡</span><span class="lbl">Menu</span></button>
-    <button class="hbtn only-desk" id="btnLock" title="Lock mouse (Shift)"><span class="ico">⌖</span><span class="lbl">Lock Mouse</span><em>SHIFT</em></button>
-    <button class="hbtn" id="btnExec" title="Admin Executor" hidden><span class="ico">Lua</span><span class="lbl">Executor</span></button>
+  <div id="topbar">
+    <button class="tb" id="btnMenu" title="Menu (Esc)" aria-label="Menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
+    <button class="tb" id="btnChat" title="Chat" aria-label="Chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v12H11l-5 4v-4H3z"/></svg></button>
+    <button class="tb only-desk" id="btnLock" title="Mouse lock (Shift)" aria-label="Mouse lock"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6"/><path d="M12 2v6M12 16v6M2 12h6M16 12h6"/></svg></button>
+    <button class="tb" id="btnExec" title="Admin Executor" hidden><span class="ico">Lua</span></button>
+    <span class="sp"></span>
+    <div id="tbMe"><span id="tbName"></span><div id="health" role="img" aria-label="Health"><div id="hpfill"></div></div></div>
+    <button class="tb only-touch" id="btnPlayers" title="Players" aria-label="Players"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-5 4-7 8-7s8 2 8 7"/></svg></button>
   </div>
   <div id="exec" hidden role="dialog" aria-label="Eggverse Executor">
     <div class="exhead" id="exHead">
@@ -51,23 +54,18 @@
   </div>
   <div id="status" hidden></div>
   <div id="luaui" hidden></div>
-  <div id="players" class="dpanel">
+  <div id="players">
     <div class="phead"><span>Player</span><span id="phStat">Crumbs</span></div>
     <div id="plist"></div>
   </div>
-  <button class="hbtn only-touch" id="btnPlayers" title="Players"><span class="ico">≡</span></button>
-
-  <div id="chat" class="dpanel">
+  <div id="chat">
     <div id="log" aria-live="polite"></div>
     <div id="safe" class="dpanel" hidden></div>
-    <input id="msg" maxlength="120" placeholder="To chat click here or press the &quot;/&quot; key" autocomplete="off" enterkeyhint="send">
+    <input id="msg" maxlength="120" placeholder="To chat click here or press &quot;/&quot; key" autocomplete="off" enterkeyhint="send">
   </div>
-  <button class="hbtn only-touch" id="btnChat" title="Chat"><span class="ico">Chat</span></button>
-
   <div id="bottom">
     <div id="palette" class="dpanel" hidden></div>
     <div id="hotbar" role="toolbar" aria-label="Backpack"></div>
-    <div id="health"><div id="hpfill"></div><span>HEALTH</span></div>
   </div>
   <div id="botright">
     <button class="hbtn sq" id="btnZoomIn" title="Zoom in">+</button>
@@ -78,7 +76,7 @@
   <div id="touch">
     <div id="stickzone"></div>
     <div id="stick"><div id="knob"></div></div>
-    <button id="jump" aria-label="Jump">⤒</button>
+    <button id="jump" aria-label="Jump"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l8 9h-5v7H9v-7H4z"/></svg></button>
   </div>
 </div>
 
@@ -86,17 +84,12 @@
 <div id="tags"></div>
 <div id="toast"></div>
 
-<div id="menu" class="modal" hidden>
-  <div class="win">
-    <div class="wtitle">Game Menu</div>
-    <div class="mtabs" role="tablist"><button data-mt="game" class="on">Game</button><button data-mt="settings">Settings</button><button data-mt="people">Players</button><button data-mt="output">Output</button><button data-mt="help">Help</button></div>
-    <div class="wbody" data-mp="game">
-      <button class="mbtn" data-act="resume">Resume Game</button>
-      <button class="mbtn" data-act="reset">Reset Eggo</button>
+<div id="menu" hidden role="dialog" aria-label="Game menu">
+  <div id="menuMain">
+    <div class="mtabs" role="tablist"><button data-mt="people" class="on">Players</button><button data-mt="settings">Settings</button><button data-mt="help">Help</button><button data-mt="capture">Capture</button><button data-mt="output">Output</button></div>
+    <div class="wbody" data-mp="capture" hidden>
       <button class="mbtn" data-act="shot">Take a Screenshot</button>
       <button class="mbtn" data-act="full">Full Screen</button>
-      <button class="mbtn" data-act="report">Report Abuse</button>
-      <button class="mbtn red" data-act="leave">Leave Game</button>
       <p class="mfoot" id="engineInfo"></p>
     </div>
     <div class="wbody" data-mp="settings" hidden>
@@ -104,14 +97,14 @@
       <div class="mrow"><label for="optS">Sound</label><select id="optS"><option value="on">On</option><option value="off">Off</option></select></div>
       <div class="mrow"><label for="optVol">Volume</label><input id="optVol" type="range" min="0" max="1" step="0.05" value="1"></div>
       <div class="mrow"><label for="optCam">Camera speed</label><input id="optCam" type="range" min="0.4" max="2" step="0.1" value="1"></div>
-      <div class="mrow"><label for="optFov">Field of view</label><input id="optFov" type="range" min="50" max="100" step="1" value="60"></div>
+      <div class="mrow"><label for="optFov">Field of view</label><input id="optFov" type="range" min="50" max="100" step="1" value="70"></div>
       <div class="mrow"><label for="optInv">Invert camera</label><input id="optInv" type="checkbox"></div>
       <div class="mrow"><label for="optNames">Show names</label><input id="optNames" type="checkbox" checked></div>
       <div class="mrow"><label for="optChat">Show chat</label><input id="optChat" type="checkbox" checked></div>
       <div class="mrow"><label for="optCross">Crosshair in shift lock</label><input id="optCross" type="checkbox" checked></div>
       <div class="mrow"><label for="optFps">Show FPS</label><input id="optFps" type="checkbox"></div>
     </div>
-    <div class="wbody" data-mp="people" hidden>
+    <div class="wbody" data-mp="people">
       <p class="mnote">Pick a player to report, mute or add as a friend.</p>
       <div id="mpeople" class="mpeople"></div>
     </div>
@@ -120,11 +113,13 @@
       <div id="outlog" role="log"></div>
     </div>
     <div class="wbody" data-mp="help" hidden>
-      <p class="mnote only-desk"><b>WASD</b> move · <b>Space</b> jump · <b>Right-drag</b> turn camera · <b>Wheel</b> zoom · <b>Shift</b> shift lock · <b>Q / E</b> turn camera · <b>1-9</b> tools · <b>E</b> interact · <b>F9</b> output · <b>/</b> chat · <b>Esc</b> this menu</p>
+      <div class="keys only-desk"><p><kbd>W A S D</kbd> Move</p><p><kbd>Space</kbd> Jump</p><p><kbd>Right mouse</kbd> Turn camera</p><p><kbd>Wheel</kbd> <kbd>I</kbd> <kbd>O</kbd> Zoom (all the way in: first person)</p><p><kbd>← →</kbd> <kbd>,</kbd> <kbd>.</kbd> Turn camera</p><p><kbd>Shift</kbd> Mouse lock</p><p><kbd>1</kbd> - <kbd>9</kbd> Tools</p><p><kbd>E</kbd> Interact</p><p><kbd>/</kbd> Chat</p><p><kbd>Tab</kbd> Player list</p><p><kbd>F9</kbd> Output</p><p><kbd>Esc</kbd> This menu</p></div>
       <p class="mnote only-touch">Left thumb moves · right thumb turns the camera · pinch zooms · tap a tool, then tap the world.</p>
       <p class="mnote">Chat stays friendly: the filter hides personal info and bad words. Use Report Abuse if someone breaks the rules.</p>
     </div>
+    <div class="mbar"><button data-act="reset"><kbd class="only-desk">R</kbd>Reset Character</button><button data-act="leave"><kbd class="only-desk">L</kbd>Leave Game</button><button data-act="resume"><kbd class="only-desk">Esc</kbd>Resume Game</button></div>
   </div>
+  <div id="mconfirm" hidden><p id="mcText"></p><div><button class="mbtn" id="mcYes"></button><button class="mbtn grey" id="mcNo"></button></div></div>
 </div>
 <div id="gui" aria-live="polite"></div>
 <div id="cross" hidden></div>
@@ -157,6 +152,7 @@
 <script src="/js/net.js"></script>
 <script src="/js/terrain.js"></script>
 <script src="/js/gui.js"></script>
+<script src="/js/assets.js"></script>
 <script src="/js/usernest.js"></script>
 <script src="/vendor/fzstd.js"></script>
 <script src="/js/rbx-import.js"></script>

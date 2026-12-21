@@ -43,7 +43,7 @@ async function run() {
         console.log(e.stack?.slice(0, 220));
       });
       page.setDefaultTimeout(8500);
-      await page.goto(base + '/play.html?nest=egg-town&classic=1');
+      await page.goto(base + '/play.html?nest=egg-town');
       await page.click('#go');
       // Start near the counter without relying on frame rate or walking time.
       await page.evaluate(() => {
@@ -124,7 +124,7 @@ async function run() {
       EggUserNests.saveProjects(db);
       await EggUserNests.flush();
     });
-    await page.goto(base + '/play.html?nest=local:check&classic=1');
+    await page.goto(base + '/play.html?nest=local:check');
     await page.waitForSelector('#go:visible');
     assert.equal(await page.textContent('#loadMsg'), 'Ready');
     assert.equal(await page.locator('#gui .g-TextLabel').count(), 2);

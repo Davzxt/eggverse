@@ -2,13 +2,29 @@
 window.EggUserNests.ready().then(function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
-  var SE = window.ShellEngine, M = SE.M, hex = SE.hex, Store = window.EggStore, UN = window.EggUserNests, F = window.EggFilter, CFG = window.EGG_CONFIG || {};
+  var SE = window.ShellEngine, M = SE.M, hex = SE.hex, Store = window.EggStore, UN = window.EggUserNests, F = window.EggFilter, CFG = window.EGG_CONFIG || {}, AS = window.EggAssets;
   var esc = function (s) { return String(s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); };
   var PALETTE = ['#f2f0e6', '#a3a2a5', '#5f6064', '#2b2b2e', '#c4281c', '#e84a5f', '#ff7fb0', '#f06414', '#f5a623', '#f5cd30', '#fff6b0', '#e8b923', '#a0703c', '#5e3d22', '#e4cf8f', '#4b974b', '#3f8f3a', '#4bd18a', '#1fa39a', '#3b8fd6', '#0d69ac', '#2c3e74', '#8b6fc9', '#ff4a1c'];
   var FLAGS = [['spawn', 'Spawn point'], ['win', 'Finish (win)'], ['kill', 'Deadly'], ['lava', 'Lava look + deadly'], ['water', 'Water look'], ['noCollide', 'Walk through'], ['invisible', 'Invisible'], ['smooth', 'Smooth (no studs)']];
 
+  /* ---------------- icons and ribbon ---------------- */
+  var ICON = {
+    select: '<path d="M7 3v17l5-4 3 7 3-1-3-7h6z" fill="#fff" stroke="#333"/>', move: '<path d="M14 2l4 5h-3v6h6v-3l5 4-5 4v-3h-6v6h3l-4 5-4-5h3v-6H7v3l-5-4 5-4v3h6V7h-3z" fill="#00a2ff"/>',
+    part: '<path d="M14 3l10 5v12l-10 5-10-5V8z" fill="#b9bdc4"/><path d="M4 8l10 5 10-5-10-5z" fill="#dfe2e7"/><path d="M14 13v12l10-5V8z" fill="#8f959f"/>', wedge: '<path d="M4 22L24 7v15z" fill="#b9bdc4"/><path d="M4 22L20 5l4 2z" fill="#dfe2e7"/>', cwedge: '<path d="M4 22L22 5l2 17z" fill="#b9bdc4"/><path d="M4 22L22 5 14 24z" fill="#dfe2e7"/>', ball: '<circle cx="14" cy="14" r="10" fill="#b9bdc4"/><circle cx="11" cy="10" r="4" fill="#e6e8ec"/>', cyl: '<path d="M5 7v14c0 5 18 5 18 0V7z" fill="#b9bdc4"/><ellipse cx="14" cy="7" rx="9" ry="4" fill="#dfe2e7"/>',
+    paint: '<path d="M4 5h16v7H4z" fill="#e8452c"/><path d="M20 8h4v7H13v3" fill="none" stroke="#555" stroke-width="2"/><path d="M11 18h4v7h-4z" fill="#555"/>', terrain: '<path d="M2 23l8-14 5 8 3-4 8 10z" fill="#4b974b"/><path d="M10 9l3 5h-6z" fill="#e8f3e8"/>', undo: '<path d="M10 6L4 12l6 6v-4c7 0 10 2 12 7 0-8-4-11-12-11z" fill="#0074bd"/>', redo: '<path d="M18 6l6 6-6 6v-4c-7 0-10 2-12 7 0-8 4-11 12-11z" fill="#0074bd"/>',
+    dup: '<path d="M4 4h14v14H4z" fill="#dfe2e7" stroke="#777"/><path d="M10 10h14v14H10z" fill="#fff" stroke="#0074bd"/>', del: '<path d="M6 6l16 16M22 6L6 22" stroke="#d63a2f" stroke-width="4"/>', script: '<path d="M6 3h12l5 5v17H6z" fill="#fff" stroke="#777"/><path d="M9 11h10M9 15h10M9 19h6" stroke="#0074bd" stroke-width="2"/>', assets: '<path d="M3 5h22v18H3z" fill="#fff" stroke="#777"/><circle cx="9" cy="11" r="3" fill="#ffb400"/><path d="M4 22l7-7 4 4 4-6 6 9z" fill="#02b757"/>',
+    convert: '<path d="M3 4h11v11H3z" fill="#b9bdc4"/><path d="M15 8h9v6h-3l5 6-6 0" fill="none" stroke="#0074bd" stroke-width="2"/><ellipse cx="13" cy="20" rx="5" ry="6" fill="#fff6e0" stroke="#c79a3a"/>', export: '<path d="M4 17v7h20v-7" fill="none" stroke="#555" stroke-width="2"/><path d="M14 20l-6-7h4V3h4v10h4z" fill="#00a2ff"/>', settings: '<path d="M4 8h20M4 14h20M4 20h20" stroke="#888" stroke-width="2"/><circle cx="10" cy="8" r="3" fill="#0074bd"/><circle cx="18" cy="14" r="3" fill="#0074bd"/><circle cx="8" cy="20" r="3" fill="#0074bd"/>', save: '<path d="M4 4h17l3 3v17H4z" fill="#0074bd"/><path d="M9 4h10v7H9zM8 15h12v9H8z" fill="#fff"/>', play: '<path d="M7 4l17 10L7 24z" fill="#02b757"/>' };
+  Array.prototype.forEach.call(document.querySelectorAll('[data-ic]'), function (i) { i.innerHTML = '<svg viewBox="0 0 28 28" aria-hidden="true">' + ICON[i.dataset.ic] + '</svg>'; });
+  function showTab(t) {
+    Array.prototype.forEach.call(document.querySelectorAll('#stabs [data-tab]'), function (b) { b.classList.toggle('on', b.dataset.tab === t); });
+    Array.prototype.forEach.call(document.querySelectorAll('#ribbon .grp'), function (g) { g.hidden = g.dataset.in.split(' ').indexOf(t) < 0; });
+  }
+  $('stabs').addEventListener('click', function (e) { var b = e.target.closest('[data-tab]'); if (b) showTab(b.dataset.tab); }); showTab('home');
+  var shape = 'block';
+  $('shapes').onclick = function (e) { var b = e.target.closest('[data-shape]'); if (!b) return; shape = b.dataset.shape; Array.prototype.forEach.call(this.querySelectorAll('[data-shape]'), function (x) { x.classList.toggle('on', x === b); }); setTool('add'); };
+
   /* ---------------- project state ---------------- */
-  var store = UN.projects(), proj = null, parts = [], sel = null, undoS = [], redoS = [], dirtyStatic = true, curScript = null, tool = 'select', color = '#c4281c', unsaved = false;
+  var store = UN.projects(), proj = null, parts = [], sel = null, node = null, undoS = [], redoS = [], dirtyStatic = true, curScript = null, tool = 'select', color = '#c4281c', unsaved = false;
   function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
   function snapshot() { return JSON.stringify({ parts: parts, scripts: proj.data.scripts, terrain: terrainSnap() }); }
   function pushUndo() { undoS.push(snapshot()); if (undoS.length > 80) undoS.shift(); redoS = []; markUnsaved(); }
@@ -28,7 +44,8 @@ window.EggUserNests.ready().then(function () {
   function openProject(p) {
     regMeshes(p.data.meshes);
     proj = p; parts = p.data.parts; undoS = []; redoS = []; sel = null; curScript = null; terrainLoad((p.data.settings || {}).terrain || null);
-    document.title = (p.title || 'Untitled') + ' · Eggverse Studio';
+    node = null; openN = { s0: 1 }; $('ptitle').textContent = p.title || 'Untitled'; if (parts.length) $('conv').hidden = true;
+    document.title = (p.title || 'Untitled') + ' · Eggverse Studio'; looks = {}; loadLooks();
     eng.setSky(window.EggNests.SKIES[(p.data.settings || {}).sky] || window.EggNests.SKIES.day);
     $('home').hidden = true; $('editor').hidden = true; unsaved = false; $('saved').textContent = 'Saved';
     var bb = UN.bounds(UN.boxesOf(p.data)); cam.target = bb.c.slice(); cam.dist = Math.min(160, bb.r * 1.6); cam.yaw = .7; cam.pitch = .55;
@@ -57,7 +74,7 @@ window.EggUserNests.ready().then(function () {
   $('bHome').onclick = function () { if (proj && unsaved) save(true); renderHome(); $('home').hidden = false; };
   $('imp').onchange = function () {
     var f = this.files[0]; if (!f) return;
-    if (f.size > 2e6) { toast('That file is too big (2 MB max)'); return; }
+    this.value = ''; if (f.size > 60e6) { toast('That file is too big (60 MB max)'); return; }
     var r = new FileReader();
     r.onload = function () {
       try {
@@ -94,8 +111,32 @@ window.EggUserNests.ready().then(function () {
     if (md.meshes) { proj.data.meshes = Object.assign(proj.data.meshes || {}, md.meshes); regMeshes(md.meshes); }
     var st = proj.data.settings || (proj.data.settings = {}); if (md.settings.gear) st.gear = (st.gear || 0) + md.settings.gear;
   }
-  /* ---------------- import from Roblox Studio files (read on this device) ---------------- */
+  /* ---------------- converter: Roblox Studio files -> Nest (read on this device) ---------------- */
   $('rbxBtn').addEventListener('click', function (e) { if (!$('rbxOk').checked) { e.preventDefault(); $('rbxMsg').textContent = 'Tick the box first: only import things you made or may use.'; } });
+  function openConv() { if (proj && unsaved) save(true); $('convIn').hidden = false; $('convOut').hidden = true; $('rbxMsg').textContent = ''; $('home').hidden = true; $('conv').hidden = false; }
+  $('bConv').onclick = $('homeConv').onclick = openConv;
+  $('conv').querySelector('[data-close]').addEventListener('click', function () { if (!proj) { renderHome(); $('home').hidden = false; } });
+  ['dragover', 'dragleave', 'drop'].forEach(function (n) {
+    $('rbxBtn').addEventListener(n, function (e) {
+      e.preventDefault(); this.classList.toggle('over', n === 'dragover');
+      if (n !== 'drop' || $('rbxImp').disabled) return;
+      if (!$('rbxOk').checked) { $('rbxMsg').textContent = 'Tick the box first: only import things you made or may use.'; return; }
+      var f = e.dataTransfer.files[0]; if (f && /\.rbx[lm]x?$/i.test(f.name)) convertFile(f); else $('rbxMsg').textContent = 'Drop a .rbxl, .rbxlx, .rbxm or .rbxmx file.';
+    });
+  });
+  function li(l) { return '<ul>' + l.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>'; }
+  // what came in, what still needs a file, and what will not be the same
+  function showReport(name, res) {
+    var st = res.stats, need = AS.needs(res.data).filter(function (e) { return !AS.linked(res.data, e); }), kinds = {};
+    need.forEach(function (e) { kinds[e.kind] = (kinds[e.kind] || 0) + 1; });
+    var WORD = { image: 'pictures', sound: 'sounds', mesh: 'meshes', animation: 'animations' };
+    $('convOut').innerHTML = '<h3>' + esc(name) + ' is now a Nest</h3><div class="cstats">' + [['parts', 'parts'], ['scripts', 'scripts'], ['objects', 'objects'], ['gui', 'GUI objects'], ['pictures', 'decals'], ['sounds', 'sounds'], ['tools', 'tools']].filter(function (k) { return st[k[0]]; }).map(function (k) { return '<span><b>' + st[k[0]].toLocaleString('en-US') + '</b>' + k[1] + '</span>'; }).join('') + '</div>' +
+      (need.length ? '<h3>Needs its files</h3><p>' + Object.keys(kinds).map(function (k) { return kinds[k] + ' ' + WORD[k]; }).join(', ') + ' are only ids inside the place. Bring them from Roblox with your key, or upload them.</p>' : '') +
+      (res.issues.length ? '<h3>Not the same as in Roblox</h3>' + li(res.issues) : '') + '<h3>Details</h3>' + li(res.report) +
+      '<div class="rowb">' + (need.length ? '<button class="btn green" data-go="assets">Add the assets</button>' : '') + '<button class="btn' + (need.length ? ' grey' : ' green') + '" data-go="edit">Open in Studio</button><button class="btn grey" data-go="nest">Download .nest</button></div>';
+    $('convIn').hidden = true; $('convOut').hidden = false; $('conv').hidden = false;
+  }
+  $('convOut').onclick = function (e) { var b = e.target.closest('[data-go]'); if (!b) return; if (b.dataset.go === 'nest') { exportNest(); return; } $('conv').hidden = true; if (b.dataset.go === 'assets') openAssets(); };
   function convertPlace(buffer, name) {
     // XML requires DOMParser. Move the expensive binary decoder off the UI thread.
     if (!window.Worker || new TextDecoder().decode(buffer.slice(0, 8)) !== '<roblox!') {
@@ -116,10 +157,12 @@ window.EggUserNests.ready().then(function () {
     });
   }
   $('rbxImp').onchange = function () {
-    var f = this.files[0]; this.value = ''; if (!f) return;
+    var f = this.files[0]; this.value = ''; if (f) convertFile(f);
+  };
+  function convertFile(f) {
     if (f.size > 60e6) { $('rbxMsg').textContent = 'That file is too big (60 MB max).'; return; }
     $('rbxMsg').textContent = 'Converting…';
-    this.disabled = true;
+    $('rbxImp').disabled = true;
     var target = proj;
     var r = new FileReader();
     r.onload = async function () {
@@ -135,12 +178,13 @@ window.EggUserNests.ready().then(function () {
           // a model added to an open project: its objects join the tree (Workspace and StarterPack)
           mergeTree(res.data, add);
           res.data.scripts.forEach(function (s) { if (proj.data.scripts.length < 200) proj.data.scripts.push(s); });
-          dirtyStatic = true; renderExplorer(); renderScripts(); markUnsaved(); $('home').hidden = true;
+          dirtyStatic = true; renderExplorer(); renderScripts(); markUnsaved(); $('home').hidden = true; $('conv').hidden = true; loadLooks();
           out('Added model "' + base + '": ' + add.length + ' parts' + (add.length < res.data.parts.length ? ' (the Nest is full at 50,000)' : '') + '.');
         } else {
           var p = { id: uid(), title: base || 'Imported Nest', desc: 'Imported from ' + f.name, tag: 'Other', color: '#1fa39a', data: res.data, created: Date.now(), updated: Date.now() };
-          store = UN.projects(); store.projects[p.id] = p; UN.saveProjects(store); openProject(p);
+          store = UN.projects(); store.projects[p.id] = p; UN.saveProjects(store); openProject(p); showReport(p.title, res);
         }
+        (res.issues || []).forEach(function (l) { out(l, true); });
         res.report.forEach(function (l, i) { out(l, i > 0 && /left out|did not fit|not imported/i.test(l)); });
       } catch (e) { $('rbxMsg').textContent = 'Could not import: ' + e.message; }
       finally { $('rbxImp').disabled = false; }
@@ -154,7 +198,16 @@ window.EggUserNests.ready().then(function () {
   function resize() { var r = cv.getBoundingClientRect(), d = Math.min(1.5, window.devicePixelRatio || 1); eng.resize(Math.max(1, Math.round(r.width * d)), Math.max(1, Math.round(r.height * d))); }
   addEventListener('resize', resize);
   function camEye() { var cp = Math.cos(cam.pitch); return [cam.target[0] + Math.sin(cam.yaw) * cp * cam.dist, cam.target[1] + Math.sin(cam.pitch) * cam.dist, cam.target[2] + Math.cos(cam.yaw) * cp * cam.dist]; }
-  function boxes() { return parts.map(function (p, i) { var b = { x: p.x, y: p.y, z: p.z, w: p.w, h: p.h, d: p.d, c: hex(p.c), i: i }; if (p.lava) b.lava = 1; if (p.smooth || p.water) b.smooth = 1; if (p.invisible) b.hidden = 1; if (p.shape && p.shape !== 'block') b.shape = p.shape; if (p.mesh) b.mesh = p.mesh; if (p.r) b.r = p.r; if (p.s) b.s = p.s; return b; }).concat(tBoxes); }
+  function boxes() { return parts.map(function (p, i) { var b = { x: p.x, y: p.y, z: p.z, w: p.w, h: p.h, d: p.d, c: hex(p.c), i: i }; if (p.lava) b.lava = 1; if (p.smooth || p.water) b.smooth = 1; if (p.invisible) b.hidden = 1; if (p.shape && p.shape !== 'block') b.shape = p.shape; if (p.mesh) b.mesh = p.mesh; if (p.r) b.r = p.r; if (p.s) b.s = p.s; if (p.k != null) b.k = p.k; if (p.mt) b.mt = p.mt; if (p.alpha != null && p.alpha < .97 && !p.invisible) { b.alpha = Math.max(.12, p.alpha); b.glassy = 1; } var L = p.k != null && looks[p.k]; if (L && (!p.shape || p.shape === 'mesh' || p.shape === 'block')) { b.shape = 'mesh'; b.mesh = L.mesh; b.s = L.s; } return b; }).concat(tBoxes); }
+  // the linked files, shown in the view: meshes by part key (the project itself keeps its own shapes), pictures by the engine
+  var looks = {};
+  function loadLooks() {
+    var p = proj; if (!p || !CFG.server || !Object.keys(p.data.assets || {}).length) { dirtyStatic = true; return; }
+    AS.loadMine(true).catch(function () {}).then(function () {
+      var c = { assets: p.data.assets, tree: (p.data.tree || []).map(function (n) { return n.g ? Object.assign({}, n, { g: null }) : n; }), parts: parts.filter(function (q) { return q.k != null; }).map(function (q) { return { k: q.k, w: q.w, h: q.h, d: q.d, s: q.s }; }) };
+      return AS.applyMeshes(c).then(function () { if (proj !== p) return; looks = {}; c.parts.forEach(function (q) { if (/^ad/.test(q.mesh || '')) looks[q.k] = q; }); dirtyStatic = true; });
+    });
+  }
   /* ---------------- terrain (voxels of 4 studs, see js/terrain.js) ---------------- */
   var TR = window.EggTerrain, tv = null, tset = null, tBoxes = [], tDirty = false, tMat = 1, tSize = 3, tMode = 'add';
   function terrainLoad(t) { tset = t ? { r: t.r, o: t.o.slice(), n: t.n.slice() } : null; tv = null; if (t) try { tv = TR.decode(t); } catch (e) { tset = null; } tDirty = false; meshTerrain(); }
@@ -227,8 +280,9 @@ window.EggUserNests.ready().then(function () {
       if (keys.KeyE) cam.target[1] += sp; if (keys.KeyQ) cam.target[1] -= sp;
     }
     if (!proj) return;
-    if (dirtyStatic) { cache = boxes(); eng.setStatic(cache); dirtyStatic = false; }
+    if (dirtyStatic) { cache = boxes(); eng.setStatic(cache); eng.pictures = AS.pictures(proj.data, cache); dirtyStatic = false; }
     var list = [];
+    cache.forEach(function (b) { if (b.glassy && !b.terrain) { var pm = SE.partMatrix(b); list.push({ mesh: pm.mesh, m: pm.m, c: b.c, alpha: b.alpha }); } });
     parts.forEach(function (p, i) { if (p.invisible) list.push({ mesh: 'cube', m: M.chain(M.T(p.x + p.w / 2, p.y + p.h / 2, p.z + p.d / 2), M.S(p.w, p.h, p.d)), c: hex(p.c), alpha: .3 }); });
     var s = sel != null ? parts[sel] : null;
     if (s) list.push({ mesh: 'cube', m: M.chain(M.T(s.x + s.w / 2, s.y + s.h / 2, s.z + s.d / 2), M.S(s.w + .25, s.h + .25, s.d + .25)), c: [.2, .6, 1], alpha: .28 + .1 * Math.sin(T * 6), glow: .8 });
@@ -295,46 +349,104 @@ window.EggUserNests.ready().then(function () {
 
   /* ---------------- editing ---------------- */
   function ghostAt(h) {
-    var w = 4, hh = 1, d = 2, c = h.p.map(function (v, i) { return v + h.n[i] * ([w, hh, d][i] * .5 + .01); });
+    var w = 4, hh = shape === 'block' ? 1 : shape === 'ball' ? 4 : 2, d = shape === 'ball' || shape === 'cwedge' ? 4 : 2, c = h.p.map(function (v, i) { return v + h.n[i] * ([w, hh, d][i] * .5 + .01); });
     return { x: Math.round(c[0] - w / 2), y: Math.round(c[1] - hh / 2), z: Math.round(c[2] - d / 2), w: w, h: hh, d: d };
   }
   function addPart(h) {
     if (parts.length >= 50000) { toast('50,000 parts is the most a Nest can have'); return; }
-    var g = ghostAt(h); pushUndo();
-    parts.push({ name: 'Part', x: g.x, y: g.y, z: g.z, w: g.w, h: g.h, d: g.d, c: color }); dirtyStatic = true; select(parts.length - 1);
+    var g = ghostAt(h), q = { name: 'Part', x: g.x, y: g.y, z: g.z, w: g.w, h: g.h, d: g.d, c: color }; if (shape !== 'block') q.shape = shape; pushUndo();
+    parts.push(q); dirtyStatic = true; select(parts.length - 1);
   }
   function dup() { if (sel == null) return; pushUndo(); var c = JSON.parse(JSON.stringify(parts[sel])); c.x += 1; c.y += c.h; delete c.spawn; delete c.k; parts.push(c); dirtyStatic = true; select(parts.length - 1); }
   function del() { if (sel == null) return; pushUndo(); parts.splice(sel, 1); sel = null; dirtyStatic = true; refreshAll(); }
   function undo() { if (!undoS.length) return; redoS.push(snapshot()); restore(undoS.pop()); markUnsaved(); }
   function redo() { if (!redoS.length) return; undoS.push(snapshot()); restore(redoS.pop()); markUnsaved(); }
-  function select(i) { sel = i == null ? null : i; renderExplorer(); renderProps(); }
+  function select(i, fromTree) { sel = i == null ? null : i; if (!fromTree) node = null; if (sel != null && !fromTree) reveal(sel); renderExplorer(); renderProps(); }
   function setTool(t) { tool = t; hover = null; Array.prototype.forEach.call($('tools').children, function (b) { b.classList.toggle('on', b.dataset.tool === t); }); cv.style.cursor = t === 'add' ? 'copy' : t === 'move' ? 'move' : t === 'paint' || t === 'terrain' ? 'crosshair' : 'default'; if (t === 'terrain') renderTerrainPanel(); else renderProps(); }
   $('tools').onclick = function (e) { var b = e.target.closest('[data-tool]'); if (b) setTool(b.dataset.tool); };
   $('bDup').onclick = dup; $('bDel').onclick = del; $('bUndo').onclick = undo; $('bRedo').onclick = redo; $('bSave').onclick = function () { save(); };
 
   /* ---------------- panels ---------------- */
   function refreshAll() { dirtyStatic = true; renderExplorer(); renderProps(); renderScripts(); }
+  // the tree: services and objects of an imported game, plus the parts and scripts made here
+  var openN = { s0: 1 }, T3 = null, rows = [], ROW = 20, LET = { Workspace: ['W', '#0074bd'], Model: ['M', '#8a5a2b'], Folder: ['F', '#d9a400'], Script: ['S', '#3c7a3c'], LocalScript: ['L', '#0a84d6'], ModuleScript: ['M', '#7b4fb5'], Decal: ['D', '#d3631c'], Texture: ['T', '#d3631c'], Sound: ['♪', '#b0367a'], Tool: ['T', '#8a5a2b'] };
+  function buildTree() {
+    var tr = (proj.data.tree || []), kids = {}, nodes = {}, byK = {}, ws = null, sss = null;
+    function add(id, n) { nodes[id] = n; n.id = id; (kids[n.p] = kids[n.p] || []).push(id); }
+    parts.forEach(function (p, i) { if (p.k != null) byK[p.k] = i; });
+    tr.forEach(function (n, i) {
+      if (n.k != null && byK[n.k] == null) return; // its part was deleted here
+      if (n.p >= 0 && !nodes['t' + n.p]) return;
+      var q = { p: n.p < 0 ? 'root' : 't' + n.p, n: n.n, c: n.c, t: i }; if (n.k != null) { q.part = byK[n.k]; q.n = parts[q.part].name; } add('t' + i, q);
+      if (n.p < 0 && n.c === 'Workspace') ws = 't' + i; if (n.p < 0 && n.c === 'ServerScriptService') sss = 't' + i;
+    });
+    if (!ws) { ws = 's0'; add(ws, { p: 'root', n: 'Workspace', c: 'Workspace' }); kids.root.unshift(kids.root.pop()); }
+    var loose = proj.data.scripts.map(function (s, i) { return i; }).filter(function (i) { var x = proj.data.scripts[i]; if (x.node != null && nodes['t' + x.node]) { nodes['t' + x.node].s = i; return false; } return true; });
+    if (!sss && loose.length) { sss = 's1'; add(sss, { p: 'root', n: 'ServerScriptService', c: 'ServerScriptService' }); if (openN.s1 == null) openN.s1 = 1; }
+    parts.forEach(function (p, i) { if (p.k == null || !tr[p.k]) add('p' + i, { p: ws, n: p.name || 'Part', c: 'Part', part: i }); });
+    loose.forEach(function (i) { add('x' + i, { p: sss, n: proj.data.scripts[i].name, c: 'Script', s: i }); });
+    if (openN[ws] == null) openN[ws] = 1;
+    T3 = { nodes: nodes, kids: kids };
+  }
   function renderExplorer() {
-    var q = $('xq').value.trim().toLowerCase(), html = '', n = 0;
-    for (var i = 0; i < parts.length && n < 400; i++) {
-      var p = parts[i]; if (q && String(p.name).toLowerCase().indexOf(q) < 0) continue; n++;
-      html += '<div class="xi' + (i === sel ? ' on' : '') + '" data-i="' + i + '"><i style="background:' + esc(p.c) + '"></i>' + esc(p.name || 'Part') + (p.spawn ? ' <em>spawn</em>' : p.win ? ' <em>finish</em>' : p.checkpoint ? ' <em>cp ' + p.checkpoint + '</em>' : '') + '</div>';
+    if (!proj) return; buildTree();
+    var q = $('xq').value.trim().toLowerCase(); rows = [];
+    if (q) Object.keys(T3.nodes).forEach(function (id) { if (String(T3.nodes[id].n).toLowerCase().indexOf(q) >= 0) rows.push([id, 0]); });
+    else { var st = (T3.kids.root || []).slice().reverse().map(function (id) { return [id, 0]; }); while (st.length) { var x = st.pop(); rows.push(x); if (openN[x[0]] && T3.kids[x[0]]) for (var k = T3.kids[x[0]], i = k.length - 1; i >= 0; i--) st.push([k[i], x[1] + 1]); } }
+    drawRows();
+  }
+  function drawRows() { // only the rows in view: a big place has tens of thousands
+    var el = $('explorer'), a = Math.max(0, Math.floor(el.scrollTop / ROW) - 4), z = Math.min(rows.length, a + Math.ceil(el.clientHeight / ROW) + 8), h = '<div style="height:' + rows.length * ROW + 'px"></div>';
+    for (var i = a; i < z; i++) {
+      var id = rows[i][0], n = T3.nodes[id], L = LET[n.c], p = n.part != null ? parts[n.part] : null, on = p ? n.part === sel : node === id, kid = T3.kids[id] && !$('xq').value.trim();
+      h += '<div class="xi' + (on ? ' on' : '') + '" role="treeitem" aria-selected="' + on + '" data-id="' + id + '" style="top:' + i * ROW + 'px;padding-left:' + (4 + rows[i][1] * 14) + 'px"><span class="tw">' + (kid ? (openN[id] ? '▼' : '▶') : '') + '</span><i style="background:' + (p ? esc(p.c) : L ? L[1] : '#9aa3b2') + '">' + (p ? '' : L ? L[0] : '') + '</i>' + esc(n.n) + (p && p.spawn ? '<em>spawn</em>' : p && p.win ? '<em>finish</em>' : p && p.checkpoint ? '<em>checkpoint ' + p.checkpoint + '</em>' : '') + '</div>';
     }
-    if (parts.length > 400 && n >= 400) html += '<div class="xi more">…use the filter to find more</div>';
-    $('explorer').innerHTML = html || '<p class="empty">No parts. Use ＋ Part.</p>';
+    if (!rows.length) h += '<p class="empty">Nothing here.</p>';
+    el.innerHTML = h;
+  }
+  $('explorer').addEventListener('scroll', drawRows); addEventListener('resize', function () { if (proj) drawRows(); });
+  function reveal(i) {
+    buildTree(); var id = Object.keys(T3.nodes).filter(function (k) { return T3.nodes[k].part === i; })[0]; if (!id) return;
+    for (var p = T3.nodes[id].p; T3.nodes[p]; p = T3.nodes[p].p) openN[p] = 1;
+    renderExplorer(); var at = rows.findIndex(function (r) { return r[0] === id; }), el = $('explorer'); if (at >= 0 && (at * ROW < el.scrollTop || at * ROW > el.scrollTop + el.clientHeight - ROW)) el.scrollTop = Math.max(0, at * ROW - el.clientHeight / 2);
   }
   $('xq').oninput = renderExplorer;
-  $('explorer').onclick = function (e) { var x = e.target.closest('[data-i]'); if (x) { select(+x.dataset.i); } };
-  $('explorer').ondblclick = function () { if (sel != null) { var p = parts[sel]; cam.target = [p.x + p.w / 2, p.y + p.h / 2, p.z + p.d / 2]; } };
+  $('explorer').onclick = function (e) {
+    var x = e.target.closest('[data-id]'); if (!x) return; var id = x.dataset.id, n = T3.nodes[id];
+    if (e.target.closest('.tw') && T3.kids[id]) { openN[id] = openN[id] ? 0 : 1; renderExplorer(); return; }
+    if (tool === 'terrain') setTool('select');
+    node = id; select(n.part != null ? n.part : null, true);
+  };
+  $('explorer').ondblclick = function (e) {
+    var x = e.target.closest('[data-id]'); if (!x || e.target.closest('.tw')) return; var n = T3.nodes[x.dataset.id];
+    if (n.s != null) openScript(n.s); else if (n.part != null) { var p = parts[n.part]; cam.target = [p.x + p.w / 2, p.y + p.h / 2, p.z + p.d / 2]; } else if (T3.kids[n.id]) { openN[n.id] = openN[n.id] ? 0 : 1; renderExplorer(); }
+  };
+  $('explorer').onkeydown = function (e) {
+    var id = sel != null ? (rows.filter(function (r) { return T3.nodes[r[0]].part === sel; })[0] || [])[0] : node, i = rows.findIndex(function (r) { return r[0] === id; });
+    if (e.code === 'ArrowDown' || e.code === 'ArrowUp') i = Math.max(0, Math.min(rows.length - 1, i + (e.code === 'ArrowDown' ? 1 : -1)));
+    else if ((e.code === 'ArrowRight' || e.code === 'ArrowLeft') && id) { openN[id] = e.code === 'ArrowRight' ? 1 : 0; e.preventDefault(); e.stopPropagation(); renderExplorer(); return; }
+    else if (e.code === 'Enter' && id && T3.nodes[id].s != null) { e.preventDefault(); openScript(T3.nodes[id].s); return; } else return;
+    e.preventDefault(); e.stopPropagation(); if (!rows[i]) return; node = rows[i][0]; if (i * ROW < this.scrollTop) this.scrollTop = i * ROW; else if ((i + 1) * ROW > this.scrollTop + this.clientHeight) this.scrollTop = (i + 1) * ROW - this.clientHeight; var n = T3.nodes[node]; select(n.part != null ? n.part : null, true);
+  };
+  // an object that is not a part: what it is and the file it uses
+  function nodeProps() {
+    var n = T3 && T3.nodes[node], a = n && n.t != null && (proj.data.tree[n.t].a || {}); if (!n) return false;
+    var ids = a ? [a.pic, a.tex, a.sid, a.meshId, a.aid, a.gui && a.gui.Image].filter(Boolean) : [];
+    $('props').innerHTML = '<label>Name<input value="' + esc(n.n) + '" readonly></label><label>Class<input value="' + esc(n.c) + '" readonly></label>' + (a && a.face != null ? '<label>Face<input value="' + AS.FACE[a.face] + '" readonly></label>' : '') +
+      ids.map(function (u) { var k = AS.canon(u), v = (proj.data.assets || {})[k]; return '<label>Asset<input value="' + esc(k) + '" readonly></label><p class="note">' + (v ? 'Uses your file #' + v + '.' : 'No file yet.') + '</p>'; }).join('') + (ids.length ? '<button class="btn" id="pAs">Open Game Assets</button>' : '') + (n.s != null ? '<button class="btn" id="pSc">Open script</button>' : '');
+    if ($('pAs')) $('pAs').onclick = openAssets; if ($('pSc')) $('pSc').onclick = function () { openScript(n.s); }; return true;
+  }
   function num(n, v) { return '<label>' + n + '<input type="number" step="any" data-k="' + n.toLowerCase() + '" value="' + v + '"></label>'; }
   function renderProps() {
     if (tool === 'terrain') { renderTerrainPanel(); return; }
+    if (sel == null && node && proj && nodeProps()) return;
     if (sel == null || !parts[sel]) { $('props').innerHTML = '<p class="empty">Select a part to edit it.<br><br>Tip: press <b>F</b> to look at the selected part.</p>'; return; }
     var p = parts[sel];
     $('props').innerHTML = '<label>Name<input data-k="name" maxlength="40" value="' + esc(p.name || 'Part') + '"></label>' +
       '<div class="tri"><b>Position</b>' + num('X', p.x) + num('Y', p.y) + num('Z', p.z) + '</div><div class="tri"><b>Size</b>' + num('W', p.w) + num('H', p.h) + num('D', p.d) + '</div>' +
       '<label>Color<input type="color" data-k="c" value="' + esc(p.c) + '"></label>' +
       '<label>Shape<select data-k="shape">' + [['block', 'Block'], ['wedge', 'Wedge'], ['cwedge', 'Corner wedge'], ['ball', 'Ball'], ['cyl', 'Cylinder']].concat(p.mesh ? [['mesh', 'Mesh']] : []).map(function (o) { return '<option value="' + o[0] + '"' + ((p.shape || 'block') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>' +
+      '<label>Material<select data-k="mt">' + [[0, 'Plastic'], [4, 'Wood'], [5, 'Wood planks'], [6, 'Brick'], [7, 'Stone'], [8, 'Grass or fabric'], [9, 'Metal plate'], [10, 'Neon']].map(function (o) { return '<option value="' + o[0] + '"' + ((p.mt || 0) === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>' +
       FLAGS.map(function (f) { return '<label class="ck"><input type="checkbox" data-f="' + f[0] + '"' + (p[f[0]] ? ' checked' : '') + '> ' + f[1] + '</label>'; }).join('') +
       '<label>Checkpoint number (0 = none)<input type="number" min="0" max="999" data-k="checkpoint" value="' + (p.checkpoint || 0) + '"></label>' +
       '<p class="note">Scripts find this part with <code>world.find("' + esc(p.name || 'Part') + '")</code></p>';
@@ -347,6 +459,7 @@ window.EggUserNests.ready().then(function () {
       if (k === 'name') { var r = F.check(v); if (r.action === 'blocked') { toast('That name is not allowed'); renderProps(); return; } p.name = v.slice(0, 40) || 'Part'; }
       else if (k === 'c') { p.c = v; color = v; renderPal(); }
       else if (k === 'shape') { if (v === 'block') delete p.shape; else p.shape = v; }
+      else if (k === 'mt') { if (+v) { p.mt = +v; p.smooth = 1; } else delete p.mt; }
       else if (k === 'checkpoint') { var c = Math.max(0, Math.floor(+v || 0)); if (c) p.checkpoint = c; else delete p.checkpoint; }
       else { var map = { x: 'x', y: 'y', z: 'z', w: 'w', h: 'h', d: 'd' }, f = +v; if (!isFinite(f)) return; if ('whd'.indexOf(k) >= 0) { f = Math.max(.1, Math.min(1024, f)); delete p.r; delete p.s; } else f = Math.max(-4000, Math.min(4000, f)); p[map[k]] = round(f); }
     }
@@ -356,14 +469,10 @@ window.EggUserNests.ready().then(function () {
   $('pal').onclick = function (e) { var b = e.target.closest('[data-c]'); if (!b) return; color = b.dataset.c; renderPal(); if (sel != null && tool !== 'paint') { pushUndo(); parts[sel].c = color; dirtyStatic = true; renderProps(); renderExplorer(); } };
 
   /* ---------------- scripts ---------------- */
-  function renderScripts() {
-    var s = proj ? proj.data.scripts || (proj.data.scripts = []) : [];
-    $('scripts').innerHTML = s.map(function (x, i) { return '<div class="xi' + (curScript === i ? ' on' : '') + '" data-s="' + i + '">Lua ' + esc(x.name) + '</div>'; }).join('') || '<p class="empty">No scripts.</p>';
-  }
-  $('scripts').onclick = function (e) { var x = e.target.closest('[data-s]'); if (x) openScript(+x.dataset.s); };
-  $('bNewScript').onclick = function () { if (!proj) return; var s = proj.data.scripts; if (s.length >= 200) { toast('200 scripts is the most'); return; } pushUndo(); s.push({ name: 'Script' + (s.length + 1), source: '-- New script\nprint("Hello from " .. script.name)\n' }); renderScripts(); openScript(s.length - 1); };
+  function renderScripts() { renderExplorer(); }
+  $('bNewScript').onclick = function () { if (!proj) return; var s = proj.data.scripts; if (s.length >= 200) { toast('200 scripts is the most'); return; } if (curScript != null) commitScript(); pushUndo(); s.push({ name: 'Script' + (s.length + 1), source: '-- New script\nprint("Hello from " .. script.name)\n' }); renderScripts(); openScript(s.length - 1); };
   function openScript(i) { commitScript(); curScript = i; var s = proj.data.scripts[i]; $('edName').textContent = s.name; $('code').value = s.source; $('editor').hidden = false; lines(); renderScripts(); $('code').focus(); }
-  function commitScript() { if (curScript == null || !proj || !proj.data.scripts[curScript]) return; var s = proj.data.scripts[curScript]; if (s.source !== $('code').value) { s.source = $('code').value.slice(0, 40000); markUnsaved(); } }
+  function commitScript() { if (curScript == null || !proj || !proj.data.scripts[curScript]) return; var s = proj.data.scripts[curScript]; if (s.source !== $('code').value) { s.source = $('code').value.slice(0, 60000); markUnsaved(); } }
   function lines() { var n = $('code').value.split('\n').length, t = ''; for (var i = 1; i <= n; i++) t += i + '\n'; $('edLines').textContent = t; $('edLines').scrollTop = $('code').scrollTop; }
   $('code').addEventListener('input', function () { lines(); commitScript(); });
   $('code').addEventListener('scroll', function () { $('edLines').scrollTop = this.scrollTop; });
@@ -380,38 +489,78 @@ window.EggUserNests.ready().then(function () {
     if (!proj) return; var f = $('setForm'), s = proj.data.settings || (proj.data.settings = {});
     f.title.value = proj.title || ''; f.desc.value = proj.desc || ''; f.tag.value = proj.tag || 'Other'; f.color.value = proj.color || '#1fa39a'; f.sky.value = s.sky || 'day'; f.maxPlayers.value = s.maxPlayers || 12;
     ['build', 'paint', 'delete', 'sword', 'blaster'].forEach(function (t) { f['t_' + t].checked = (s.tools || []).indexOf(t) >= 0; });
-    soundPanel();
     $('settings').hidden = false;
   };
-  // the Sound objects in an imported game, each linked to one of your own uploaded sounds (by name or SoundId)
-  function soundKeys() {
-    var seen = {}, out = [];
-    (proj.data.tree || []).forEach(function (n) { if (n.c !== 'Sound') return; var key = n.n + (n.a && n.a.sid ? '|' + n.a.sid : ''); if (seen[key] || out.length >= 80) return; seen[key] = 1; out.push({ name: n.n, sid: n.a && n.a.sid || '' }); });
-    return out;
+  /* ---------------- game assets: the files behind the content ids (see js/assets.js) ---------------- */
+  var KIND = { image: 'Decals, textures and pictures', sound: 'Sounds', mesh: 'Meshes', animation: 'Animations' }, busy = false, stopAd = false, mineBy = {};
+  function openAssets() { if (!proj) return; $('assets').hidden = false; $('adMsg').textContent = ''; drawAssets(); AS.loadMine(true).then(function (l) { mineBy = {}; l.forEach(function (a) { mineBy[a.id] = a; }); drawAssets(); }).catch(function () {}); }
+  $('bAssets').onclick = openAssets;
+  function drawAssets() {
+    var l = AS.needs(proj.data), d = proj.data, by = {}; l.forEach(function (e, i) { e.i = i; (by[e.kind] = by[e.kind] || []).push(e); });
+    $('rbxBox').hidden = !l.length; if (l.some(function (e) { return !AS.linked(d, e); }) && !$('rbxBox').dataset.seen) { $('rbxBox').open = true; $('rbxBox').dataset.seen = 1; }
+    $('adList').innerHTML = l.length ? (CFG.server && Store.loggedIn() ? '' : '<p>Log in on the Eggverse home page to add files. Animations work without an account.</p>') + Object.keys(KIND).filter(function (k) { return by[k]; }).map(function (k) {
+      var done = by[k].filter(function (e) { return AS.linked(d, e); }).length;
+      return '<h3>' + KIND[k] + ' <small>' + done + ' of ' + by[k].length + ' ready</small></h3>' + by[k].slice(0, 400).map(function (e) {
+        var ok = AS.linked(d, e), a = mineBy[(d.assets || {})[e.uri]], st = !ok ? 'No file yet' : a && a.status === 'pending' ? 'Waiting for review' : a && a.status !== 'approved' ? 'Not allowed' : 'Ready';
+        return '<div class="arow"><div><b>' + esc(e.uses.join(', ')) + '</b><small>' + esc(e.uri) + (e.n > 1 ? ' · used ' + e.n + ' times' : '') + '</small></div><span class="st' + (st === 'Ready' ? ' ok' : '') + '">' + st + '</span><label class="btn grey">' + (ok ? 'Replace' : 'Upload') + '<input type="file" hidden data-u="' + esc(e.uri) + '" data-kind="' + e.kind + '" accept="' + AS.EXT[e.kind] + '"></label></div>';
+      }).join('') + (by[k].length > 400 ? '<p class="note">And ' + (by[k].length - 400) + ' more.</p>' : '');
+    }).join('') + '<p class="note">You can see your files at once. Other players see pictures and sounds after a moderator approves them.</p>' : '<p>This project does not use any asset ids. Convert a Roblox place, or use ids in your scripts.</p>';
   }
-  function soundPanel() {
-    var keys = soundKeys(); $('sndSet').hidden = !keys.length; if (!keys.length) return;
-    var map = proj.data.sounds || {};
-    function draw(list) {
-      var opts = '<option value="">(silent)</option>' + list.map(function (a) { return '<option value="' + esc(a.id) + '">' + esc(a.name) + ' · ' + esc(a.id) + '</option>'; }).join('');
-      $('sndList').innerHTML = keys.map(function (k, i) { var cur = map[k.sid] || map[k.name] || ''; return '<label class="snd">' + esc(k.name) + (k.sid ? ' <small>' + esc(k.sid.slice(0, 40)) + '</small>' : '') + ' <select data-i="' + i + '">' + opts.replace('value="' + cur + '"', 'value="' + cur + '" selected') + '</select></label>'; }).join('');
-      Array.prototype.forEach.call($('sndList').querySelectorAll('select'), function (sel) {
-        sel.onchange = function () { var k = keys[+sel.dataset.i], m = proj.data.sounds || (proj.data.sounds = {}); var key = k.sid || k.name; if (sel.value) m[key] = sel.value; else delete m[key]; save(true); };
-      });
+  function link(p, uri, asset) { (p.data.assets || (p.data.assets = {}))[uri] = asset.id; mineBy[asset.id] = asset; }
+  function addAnim(p, uri, buf) { // the file's first KeyframeSequence answers for this id
+    var an = window.EggRbx.convert(buf, 'animation').data.anims[0]; if (!an) throw new Error('No KeyframeSequence in that file');
+    an.name = uri; p.data.anims = (p.data.anims || []).filter(function (x) { return x.name !== uri; }); if (p.data.anims.length >= 200) throw new Error('A Nest can have 200 animations'); p.data.anims.push(an);
+  }
+  function b64(buf) { return new Promise(function (ok, no) { var r = new FileReader(); r.onload = function () { ok(r.result.split(',')[1]); }; r.onerror = no; r.readAsDataURL(new Blob([buf])); }); }
+  function store1(p) { if (proj === p) { save(true); loadLooks(); } else UN.saveProjects(UN.projects()); }
+  $('adList').onchange = async function (e) {
+    var el = e.target, f = el.files && el.files[0], p = proj, uri = el.dataset.u, kind = el.dataset.kind; if (!f) return;
+    try {
+      toast('Uploading…'); var buf = await f.arrayBuffer();
+      if (kind === 'animation') addAnim(p, uri, buf);
+      else { if (kind === 'mesh') AS.parseMesh(buf); link(p, uri, (await Store.api('/ad/upload', { kind: kind, name: F.check(f.name.replace(/\.[^.]+$/, '')).action === 'ok' ? f.name.replace(/\.[^.]+$/, '').slice(0, 50) : 'Asset', data: await b64(buf) })).asset); }
+      store1(p); toast('File added');
+    } catch (x) { toast('Could not add the file', x.message); }
+    if (proj === p) drawAssets();
+  };
+  // every missing asset, one at a time (the server allows a limited number of requests per minute)
+  $('adGo').onclick = async function () {
+    if (busy) { stopAd = true; return; }
+    var key = $('adKey').value.trim(), p = proj, msg = $('adMsg');
+    if (!$('adOk').checked) { msg.textContent = 'Tick the box first: only bring assets you may use.'; return; }
+    if (!key && Store.get().role !== 'owner') { msg.textContent = 'Paste your Roblox API key first.'; return; }
+    if (/_\|WARNING|ROBLOSECURITY/i.test(key)) { $('adKey').value = ''; msg.textContent = 'That is a login cookie, not an API key. Never share it with anyone.'; return; }
+    if (!CFG.server || !Store.loggedIn()) { msg.textContent = 'Log in on the Eggverse home page first.'; return; }
+    var todo = AS.needs(p.data).filter(function (e) { return !AS.linked(p.data, e); }), done = 0, bad = [], slow = 0; busy = true; stopAd = false; $('adGo').textContent = 'Stop';
+    for (var i = 0; i < todo.length && !stopAd; i++) {
+      var e = todo[i]; msg.textContent = 'Bringing ' + (i + 1) + ' of ' + todo.length + '…';
+      try {
+        var j = await Store.api('/ad/roblox', { id: e.uri.replace(/\D/g, ''), kind: e.kind, key: key || undefined, mine: true });
+        if (j.file) addAnim(p, e.uri, Uint8Array.from(atob(j.file), function (c) { return c.charCodeAt(0); }).buffer); else link(p, e.uri, j.asset);
+        done++; slow = 0;
+      } catch (x) {
+        if (x.status === 429 && slow < 3) { slow++; i--; msg.textContent = 'Waiting a moment: ' + x.message; await new Promise(function (ok) { setTimeout(ok, 20000); }); continue; }
+        bad.push(e.uses[0] + ' (' + e.uri + '): ' + x.message); out(bad[bad.length - 1], true); slow = 0; if (x.down) break;
+      }
+      if (done && done % 20 === 0) store1(p);
+      await new Promise(function (ok) { setTimeout(ok, 400); });
     }
-    draw([]);
-    if (CFG.server) Store.api('/assets').then(function (j) { draw((j.assets || []).filter(function (a) { return a.kind === 'sound'; })); }).catch(function () {});
-  }
+    busy = false; $('adGo').textContent = 'Bring missing assets'; store1(p);
+    msg.textContent = done + ' of ' + todo.length + ' assets added.' + (bad.length ? ' ' + bad.length + ' failed. ' + bad[0] + (bad.length > 1 ? ' The rest are in Output.' : '') : '');
+    if (proj === p) drawAssets();
+  };
   $('setForm').onsubmit = function (e) {
     e.preventDefault(); var f = this, s = proj.data.settings;
     if (F.check(f.title.value).action !== 'ok') { toast('That title is not allowed'); return; }
     if (F.check(f.desc.value, { max: 300 }).action === 'blocked') { toast('The description breaks the Community Rules'); return; }
     proj.title = f.title.value.trim().slice(0, 40); proj.desc = f.desc.value.trim().slice(0, 300); proj.tag = f.tag.value; proj.color = f.color.value;
     s.sky = f.sky.value; s.maxPlayers = Math.max(1, Math.min(24, +f.maxPlayers.value || 12)); s.tools = ['build', 'paint', 'delete', 'sword', 'blaster'].filter(function (t) { return f['t_' + t].checked; });
-    eng.setSky(window.EggNests.SKIES[s.sky]); $('settings').hidden = true; save(true); document.title = proj.title + ' · Eggverse Studio';
+    eng.setSky(window.EggNests.SKIES[s.sky]); $('settings').hidden = true; save(true); document.title = proj.title + ' · Eggverse Studio'; $('ptitle').textContent = proj.title;
   };
   document.addEventListener('click', function (e) { if (e.target.closest('[data-close]')) e.target.closest('.modal').hidden = true; });
-  $('bExport').onclick = function () {
+  $('bExport').onclick = exportNest;
+  function exportNest() {
+    if (!proj) return;
     commitScript(); if (tDirty) terrainCommit(); proj.data.parts = parts;
     var blob = new Blob([JSON.stringify({ format: 'eggverse-nest', version: 1, title: proj.title, desc: proj.desc, tag: proj.tag, color: proj.color, data: proj.data })], { type: 'application/json' });
     var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = (proj.title || 'nest').replace(/[^\w-]+/g, '_') + '.nest'; a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
@@ -434,7 +583,7 @@ window.EggUserNests.ready().then(function () {
     if (!Store.loggedIn()) { toast('Log in on the Eggverse home page to publish'); return; }
     var w = check().filter(function (m) { return /rules/.test(m); }); if (w.length) { w.forEach(function (m) { out(m, true); }); toast('Fix the problems in Output first'); return; }
     if (!confirm('Publish "' + proj.title + '" so everyone can play it? You can update it later by publishing again.')) return;
-    Store.api('/nests/publish', { id: proj.publishedId || undefined, title: proj.title, desc: proj.desc, tag: proj.tag, color: proj.color, data: { parts: parts, scripts: proj.data.scripts, settings: proj.data.settings, tree: proj.data.tree, anims: proj.data.anims, sounds: proj.data.sounds, meshes: proj.data.meshes } })
+    Store.api('/nests/publish', { id: proj.publishedId || undefined, title: proj.title, desc: proj.desc, tag: proj.tag, color: proj.color, data: { parts: parts, scripts: proj.data.scripts, settings: proj.data.settings, tree: proj.data.tree, anims: proj.data.anims, sounds: proj.data.sounds, assets: proj.data.assets, meshes: proj.data.meshes } })
       .then(function (j) { proj.publishedId = j.nest.id; save(true); out('Published! Link: ' + location.origin + '/play.html?nest=u-' + j.nest.id); toast('Published!', 'Find it in Games → Community'); if (j.badges && j.badges.length) toast('New badge: Builder!', 'You got the Builder\'s Hard Hat'); })
       .catch(function (e) { out('Publish failed: ' + e.message, true); toast('Publish failed: ' + e.message); });
   };

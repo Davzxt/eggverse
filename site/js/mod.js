@@ -48,6 +48,21 @@
         '<h2 class="ph" style="margin-top:8px">Reports about this user</h2>' + (u.reports.map(function (r) { return '<div class="box"><div class="in">#' + r.id + ' · ' + esc(r.category) + ' · ' + when(r.at) + ' · ' + esc(r.status) + (r.note ? '<br>“' + esc(r.note) + '”' : '') + chatLog(r.context) + '</div></div>'; }).join('') || '<div class="box"><div class="in">None.</div></div>');
     }).catch(err);
   }
+  // pictures and sounds that wait for a moderator before other players get them
+  function reviewTab() {
+    Store.api('/ad/queue').then(function (j) {
+      var b = Store.viaRelay() ? '/gs' : window.EGG_CONFIG.server.replace(/\/$/, '');
+      main.innerHTML = '<h2 class="ph">Files to review <small>' + j.assets.length + '</small></h2>' + (j.assets.map(function (a) {
+        var u = b + String(a.preview || '').replace(/^\/gs/, '');
+        return '<div class="box"><div class="in" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">' + (a.kind === 'image' ? '<img src="' + esc(u) + '" alt="" style="width:120px;height:120px;object-fit:contain;background:#ddd">' : '<audio controls preload="none" src="' + esc(u) + '"></audio>') +
+          '<div style="flex:1;min-width:160px"><b>' + esc(a.name) + '</b><br>#' + a.id + ' · by <a href="#" data-user="' + esc(a.owner) + '">' + esc(a.owner) + '</a> · ' + when(a.updated) + '</div><button class="btn" data-asset="' + a.id + '" data-ok="1">Approve</button><button class="btn red" data-asset="' + a.id + '">Reject</button></div></div>';
+      }).join('') || '<div class="box"><div class="in">Nothing to review.</div></div>');
+    }).catch(err);
+  }
+  main.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-asset]'); if (!b) return; var ok = !!b.dataset.ok, why = ok ? '' : prompt('Reason the creator will see', 'Breaks the Community Rules'); if (why === null) return;
+    Store.api('/ad/review', { id: +b.dataset.asset, ok: ok, reason: why }).then(function () { b.closest('.box').remove(); }).catch(err);
+  });
   function modLog() {
     Store.api('/mod/log').then(function (j) {
       main.innerHTML = '<h2 class="ph">Action log</h2><table class="mt"><tr><th>When</th><th>Staff</th><th>Action</th><th>User</th><th>Detail</th></tr>' + j.log.map(function (l) { return '<tr><td>' + when(l.at) + '</td><td>' + esc(l.actor) + '</td><td>' + esc(l.action) + '</td><td>' + (l.target ? '<a href="#" data-user="' + esc(l.target) + '">' + esc(l.target) + '</a>' : '') + '</td><td>' + esc(l.detail) + '</td></tr>'; }).join('') + '</table>';
@@ -180,7 +195,7 @@
     }).catch(err);
   }
   main.addEventListener('click', function (e) { var b = e.target.closest('[data-adel]'); if (!b) return; if (!confirm('Delete this asset?')) return; Store.api('/assets/delete', { id: b.dataset.adel }).then(assetsTab).catch(function (x) { alert(x.message); }); });
-  function load() { if (tab === 'open' || tab === 'closed') reports(tab); else if (tab === 'log') modLog(); else if (tab === 'dash') dash(); else if (tab === 'users') users(); else if (tab === 'nests') nests(); else if (tab === 'exec') execTab(); else if (tab === 'assets') assetsTab(); else if (tab === 'servers') serversTab(); else if (tab === 'chat') chatTab(); else if (tab === 'economy') economyTab(); else if (tab === 'community') communityTab(); else if (tab === 'tools') toolsTab(); else if (tab === 'safety') safetyTab(); else staff(); }
+  function load() { if (tab === 'open' || tab === 'closed') reports(tab); else if (tab === 'review') reviewTab(); else if (tab === 'log') modLog(); else if (tab === 'dash') dash(); else if (tab === 'users') users(); else if (tab === 'nests') nests(); else if (tab === 'exec') execTab(); else if (tab === 'assets') assetsTab(); else if (tab === 'servers') serversTab(); else if (tab === 'chat') chatTab(); else if (tab === 'economy') economyTab(); else if (tab === 'community') communityTab(); else if (tab === 'tools') toolsTab(); else if (tab === 'safety') safetyTab(); else staff(); }
   $('mtabs').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; tab = b.dataset.t; Array.prototype.forEach.call($('mtabs').querySelectorAll('button'), function (x) { x.classList.toggle('on', x === b); }); load(); };
   $('mgo').onclick = function () { var n = $('mq').value.trim(); if (n) lookup(n); };
   $('mq').onkeydown = function (e) { if (e.key === 'Enter') $('mgo').click(); };

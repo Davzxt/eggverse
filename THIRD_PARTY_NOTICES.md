@@ -12,15 +12,11 @@ settings and the Crumbs ledger, a log of every Crumbs mint, burn and transfer) f
 feature set and economy design. The code was written for Eggverse's own stack; no Mercury Core
 source files or assets are copied.
 
-## rbxl-playtest-web (the game client in client/, served at /client/)
-https://github.com/zulcoding/rbxl-playtest-web · MIT License · Copyright (c) 2026 Rizky (zulcoding)
+## Source Sans Pro (site/fonts)
+https://github.com/adobe-fonts/source-sans · SIL Open Font License 1.1 · Copyright 2010-2018 Adobe
 
-The Eggverse Player is built on this project's engine (renderer, physics, Luau runtime, GUI and
-Studio code). Its license is kept in client/LICENSE and the notices of its own dependencies
-(luau-web, three.js and others) in client/THIRD-PARTY.md. Eggverse changes: three.js r162 with a
-WebGL1 path, the 6-part Eggo with an egg head, a place-file converter written for Eggverse
-(client/src/eggverse/rbxToBundle.ts), the Yolk Park demo, Eggverse Asset Delivery, the launcher,
-English text and older global functions (wait, spawn, delay, tick, Debris) for classic games.
+The in-game text font. The Latin files come unchanged from the @fontsource/source-sans-pro package;
+the license is in site/fonts/LICENSE.txt.
 
 ## Projects used only as references
 

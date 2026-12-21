@@ -27,7 +27,7 @@
       worker.onerror = function (e) { fail(new Error('Script engine error: ' + (e.message || 'the script engine did not load') + (e.filename ? ' (' + String(e.filename).split('/').pop() + ':' + e.lineno + ')' : '') + '. Reload the page; if it stays, clear this site\'s data.')); };
       // Roblox-style code (Luau) becomes plain Lua here, on this device
       scripts = scripts.map(function (s) { var q = { name: s.name, source: luau(s.source) }; if (s.cls) q.cls = s.cls; if (s.node != null) q.node = s.node; return q; });
-      var init = { t: 'init', scripts: scripts, saved: A.saved || {}, players: actors.map(pinfo), teams: A.teams || [], tree: A.tree || null, anims: A.anims || [], sounds: A.sounds || {},
+      var init = { t: 'init', scripts: scripts, saved: A.saved || {}, players: actors.map(pinfo), teams: A.teams || [], tree: A.tree || null, anims: A.anims || [], sounds: A.sounds || {}, assets: A.assets || {},
         parts: parts.map(function (b) {
           var q = { id: b.pid, name: b.name || 'Part', x: b.x, y: b.y, z: b.z, w: b.w, h: b.h, d: b.d, c: b.hexc || '#a3a2a5', kill: !!b.kill, noCollide: !!b.ghost, invisible: !!b.invis };
           if (b.k != null) q.k = b.k; if (b.r) q.r = b.r; if (b.s) q.s = b.s; if (b.shape) q.shape = b.shape; if (b.mesh) q.mesh = b.mesh; if (b.alpha != null) q.alpha = b.alpha; if (b.climb) q.climb = true;
@@ -213,12 +213,13 @@
         case 'toolanim': if (A.toolAnim) A.toolAnim(String(o.v || 'Slash')); break;
         case 'prompt': if (A.promptAdd) A.promptAdd(o); break;
         case 'promptdel': if (A.promptDel) A.promptDel(o.id); break;
+        case 'decal': if (A.decal) A.decal(o); break;
         case 'boom': if (A.boom) A.boom(o); break;
         case 'soundstop': if (A.stopSound) A.stopSound(o.key); break;
         case 'new': A.addPart(o.part); dirty = true; break;
         case 'del': { var dl = A.partById(o.id); if (dl) { A.removePart(dl); dirty = true; } delete watched[o.id]; break; }
-        case 'ui': if (o.kind === 'toast') A.toast(clean(o.text), o.sub ? clean(o.sub) : ''); else if (o.kind === 'image') { if (A.showImage && /^ast_[a-f0-9]{10}$/.test(o.id)) A.showImage(o.id, o.secs); } else if (o.kind === 'status') A.status(clean(o.text)); else A.announce(clean(o.text), o.secs); break;
-        case 'sound': if (/^eggverse:\/\/audio\/[a-z]+$/.test(o.name)) { if (A.playBuiltin) A.playBuiltin(o); } else if (/^ast_[a-f0-9]{10}$/.test(o.name)) { if (A.playAsset) A.playAsset(o.name, o.volume, o.loop, o.key); } else A.sfx(o.name); break;
+        case 'ui': if (o.kind === 'toast') A.toast(clean(o.text), o.sub ? clean(o.sub) : ''); else if (o.kind === 'image') { if (A.showImage && /^(ast_[a-f0-9]{10}|eggasset:\/\/\d+)$/.test(o.id)) A.showImage(o.id, o.secs); } else if (o.kind === 'status') A.status(clean(o.text)); else A.announce(clean(o.text), o.secs); break;
+        case 'sound': if (/^eggverse:\/\/audio\/[a-z]+$/.test(o.name)) { if (A.playBuiltin) A.playBuiltin(o); } else if (/^(ast_[a-f0-9]{10}|eggasset:\/\/\d+)$/.test(o.name)) { if (A.playAsset) A.playAsset(o.name, o.volume, o.loop, o.key); } else A.sfx(o.name); break;
         case 'admin': if (A.adminOp) A.adminOp(o); break;
         case 'spawn': A.setSpawn([o.x, o.y, o.z]); break;
         case 'gravity': if (A.gravity) A.gravity(o.value); break;

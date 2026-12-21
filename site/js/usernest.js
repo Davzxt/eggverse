@@ -72,6 +72,7 @@
       if (p.team) b.team = p.team;
       if (p.climb) b.climb = 1;
       if (p.k != null) b.k = p.k;
+      if (p.mt) b.mt = p.mt;
       return b;
     }).concat(terrainBoxes((data.settings || {}).terrain));
   }
@@ -89,7 +90,7 @@
       tools: (set.tools || []).filter(function (t) { return ['build', 'paint', 'delete', 'sword', 'blaster'].indexOf(t) >= 0; }), sky: S[set.sky] || S.day, scripts: data.scripts || [],
       shot: { eye: [bb.c[0] + bb.r * 1.1, bb.hi[1] + bb.r * .6, bb.c[2] + bb.r * 1.3], target: bb.c },
       teams: (set.teams || []).slice(0, 8),
-      tree: data.tree || null, anims: data.anims || [], sounds: data.sounds || {}, gear: set.gear || 0,
+      tree: data.tree || null, anims: data.anims || [], sounds: data.sounds || {}, assets: data.assets || {}, gear: set.gear || 0,
       build: function () {
         var boxes = boxesOf(data), spawns = boxes.filter(function (b) { return b.spawn; });
         function at(b) { return { p: [b.x + b.w / 2, b.y + b.h + .05, b.z + b.d / 2], yaw: b.yaw != null ? b.yaw : null }; }
@@ -110,15 +111,16 @@
     if (/^local:/.test(id)) return ready().then(function () {
       var p = projects().projects[id.slice(6)];
       if (!p) throw new Error('This Studio project is not on this device');
-      return toNest(id, { title: p.title, desc: p.desc, color: p.color, tag: p.tag, owner: 'you' }, p.data);
+      // linked meshes change the parts, so the game gets a copy: the project stays as it was saved
+      return G.EggAssets.prepare(JSON.parse(JSON.stringify(p.data))).then(function (d) { return toNest(id, { title: p.title, desc: p.desc, color: p.color, tag: p.tag, owner: 'you' }, d); });
     });
     var m = /^u-([a-f0-9]{10})$/.exec(id);
     if (!m) return Promise.reject(new Error('Unknown Nest'));
     return G.EggStore.api('/nest?id=' + m[1]).then(function (j) {
       var n = j.nest;
-      // games made with the new client (imported places and the new Studio) play in /client/
-      if (n.engine === 'client') { location.replace('/client/?nest=' + n.id); return new Promise(function () {}); }
-      return toNest(id, { title: n.title, desc: n.desc, color: n.color, tag: n.tag, owner: n.owner }, n.data); });
+      // stored in the format of the player Eggverse used in 0.10: it has no classic world to load
+      if (n.engine === 'client') throw new Error('This Nest was made for an older player. Its owner can import the place file in Studio and publish it again.');
+      return G.EggAssets.prepare(n.data).then(function (d) { return toNest(id, { title: n.title, desc: n.desc, color: n.color, tag: n.tag, owner: n.owner }, d); }); });
   }
   G.EggUserNests = { load: load, toNest: toNest, boxesOf: boxesOf, bounds: bounds, terrainBoxes: terrainBoxes, projects: projects, saveProjects: saveProjects, ready: ready, flush: flush, onSaveError: function (f) { onSaveError = f; }, KEY: KEY };
 })(window);
