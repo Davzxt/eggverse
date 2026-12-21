@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#1fa39a" />
+    <title>Eggverse Player</title>
+    <link rel="icon" href="/icons/icon-192.png" />
+    <style>
+      html, body { margin: 0; height: 100%; font-family: Verdana, Tahoma, Arial, sans-serif; background: #1b2430; color: #222; }
+      #app { display: flex; flex-direction: column; height: 100%; }
+      header { display: flex; align-items: center; gap: 8px; padding: 0 8px; height: 38px; background: linear-gradient(#27b5ab, #1a8f87); border-bottom: 2px solid #0f6660; color: #fff; }
+      header .logo { font: bold 17px/1 Arial Black, Arial, sans-serif; color: #fff; text-decoration: none; letter-spacing: -0.5px; text-shadow: 0 1px 0 #0f6660; padding-right: 8px; border-right: 1px solid rgba(255,255,255,.35); }
+      header .logo i { font-style: normal; color: #fff6c9; }
+      header h1 { flex: 1; min-width: 0; margin: 0; font-size: 14px; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      header button, header a.hb { font: bold 11px Verdana, sans-serif; color: #fff; background: rgba(0,0,0,.18); border: 1px solid rgba(0,0,0,.25); border-radius: 3px; padding: 5px 9px; cursor: pointer; text-decoration: none; }
+      header button:hover, header a.hb:hover { background: rgba(0,0,0,.3); }
+      header button:focus-visible { outline: 2px solid #fff6c9; outline-offset: 1px; }
+      #studioToggle { display: none; }
+      #view { flex: 1; min-height: 0; position: relative; background: #8fc6ec; }
+      #view canvas { display: block; }
+      #panel { white-space: pre-wrap; font: 11px/1.35 Consolas, monospace; color: #dfe8ef; border-top: 1px solid #33475c; padding: 6px 10px; max-height: 9rem; overflow: auto; background: #111c28; }
+      #diagParityTitle, #diagParityTitle ~ * { display: none !important; }
+      /* launcher and asset panel */
+      #egg-launch { position: fixed; inset: 38px 0 0 0; z-index: 50; display: flex; align-items: center; justify-content: center; background: rgba(20, 30, 40, .55); overflow: auto; padding: 16px; box-sizing: border-box; }
+      #egg-launch[hidden] { display: none; }
+      .eg-box { background: #fff; border: 1px solid #9aa7b1; box-shadow: 0 3px 0 #0f6660; width: min(460px, 100%); padding: 0 0 12px; font-size: 12px; }
+      .eg-box.wide { width: min(900px, 100%); }
+      .eg-box h2 { margin: 0 0 10px; padding: 8px 12px; font-size: 15px; color: #fff; background: linear-gradient(#27b5ab, #1a8f87); }
+      .eg-box > p, .eg-box > label, .eg-box > .eg-row, .eg-box > .eg-drop, .eg-box > .eg-scroll { margin: 8px 12px; }
+      .eg-box label { display: block; font-weight: bold; }
+      .eg-box input:not([type=file]), .eg-box textarea, .eg-box select { display: block; width: 100%; box-sizing: border-box; margin-top: 3px; font: 12px Verdana, sans-serif; padding: 4px; border: 1px solid #9aa7b1; }
+      .eg-t input, .eg-t select { display: inline-block !important; width: auto !important; }
+      .eg-row { display: flex; gap: 8px; flex-wrap: wrap; }
+      .eg-btn { display: inline-block; font: bold 12px Verdana, sans-serif; color: #222; background: linear-gradient(#fdfdfd, #dcdcdc); border: 1px solid #8c8c8c; border-radius: 3px; padding: 7px 14px; cursor: pointer; text-decoration: none; }
+      .eg-btn.green { color: #fff; background: linear-gradient(#5cc84a, #3a9d2a); border-color: #2c7a1f; }
+      .eg-btn.blue { color: #fff; background: linear-gradient(#4f9be0, #2a6db3); border-color: #1f5288; }
+      .eg-btn.small { padding: 3px 8px; font-size: 11px; }
+      .eg-btn[disabled] { opacity: .5; cursor: default; }
+      .eg-drop { position: relative; border: 2px dashed #1fa39a; background: #effaf9; text-align: center; padding: 18px 10px; color: #0f6660; }
+      .eg-drop.on { background: #d6f3f0; }
+      .eg-drop span { font-size: 11px; color: #4a5a66; }
+      .eg-drop input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+      .eg-err { color: #b3261b; min-height: 1em; }
+      .eg-small { font-size: 11px; color: #4a5a66; }
+      .eg-scroll { max-height: 55vh; overflow: auto; border: 1px solid #c9d2d8; }
+      .eg-t { border-collapse: collapse; width: 100%; font-size: 11px; }
+      .eg-t th { background: #e9eef1; text-align: left; position: sticky; top: 0; }
+      .eg-t th, .eg-t td { padding: 4px 6px; border-bottom: 1px solid #e1e6ea; vertical-align: middle; }
+      .eg-t code { font-size: 10px; word-break: break-all; }
+      .egS.ok { color: #2c7a1f; } .egS.bad { color: #b3261b; }
+      @media (max-width: 640px) { header .logo { font-size: 14px; } header button, header a.hb { padding: 4px 6px; font-size: 10px; } #panel { max-height: 7rem; } }
+    </style>
+  </head>
+  <body>
+    <div id="app">
+      <header>
+        <a class="logo" href="/" title="Eggverse home">Egg<i>verse</i></a>
+        <h1 id="gameTitle">Eggverse Player</h1>
+        <button id="assetsBtn" type="button" hidden>Assets</button>
+        <button id="studioToggle" type="button">Studio</button>
+        <button id="consoleToggle" type="button" title="Game output and Luau console">Output (F2)</button>
+        <button id="debugToggle" type="button" title="Performance numbers">Stats (F3)</button>
+        <a class="hb" href="/games.html">Leave</a>
+      </header>
+      <div id="view"></div>
+      <div id="panel">Loading…</div>
+    </div>
+    <script src="/js/config.js"></script>
+    <script src="/js/store.js"></script>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

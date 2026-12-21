@@ -24,7 +24,7 @@ const zlib = require('zlib');
 const { WebSocketServer } = require('ws');
 const DB = require('./db');
 
-const VERSION = '0.9.0';
+const VERSION = '0.10.0';
 const PORT = +process.env.PORT || 8080;
 const HOST = process.env.HOST || '0.0.0.0';
 const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, '..', 'data'));
@@ -211,6 +211,7 @@ function fileReport(reporter, target, category, note, context) {
   db.kvSet('reports', id, r); log('report', id, r.category, r.target.name, r.auto ? '(auto)' : '');
   return r;
 }
+let AD = null; // Asset Delivery and client games (server/src/assetdelivery.js)
 let C = null; // community features (server/src/community.js), set up once the helpers below exist
 const REPORT_CATS = ['bullying', 'swearing', 'dating', 'personal-info', 'scam', 'cheating', 'inappropriate-name', 'inappropriate-avatar', 'inappropriate-nest', 'self-harm', 'other'];
 
@@ -256,10 +257,12 @@ async function api(req, res, route, origin, query) {
     const e = x(u0), card = (id) => { const f = db.userById(id); if (!f) return null; const on = presence(id); return { name: f.name, avatar: f.avatar, role: role(f), online: !!on, playing: on }; };
     return send(res, 200, { friends: e.friends.map(card).filter(Boolean), requests: e.freq.map(card).filter(Boolean).map((c) => ({ name: c.name, avatar: c.avatar })), blocked: e.blocks.map((id) => { const b = db.userById(id); return b ? b.name : null; }).filter(Boolean) }, origin);
   }
+  if (G) { const r = AD.get(req, res, route, origin, query, u0); if (r !== false) return r; }
   if (G) { const r = C.get(req, res, route, origin, query, u0); if (r !== false) return r; }
   if (G && route.startsWith('/mod/')) return modGet(req, res, route, origin, query, u0);
   if (req.method !== 'POST') return send(res, 404, { error: 'Not found' }, origin);
-  let body; try { body = await readBody(req, route === '/nests/publish' ? 60e6 : route === '/assets/upload' ? 4400000 : 16384, route === '/nests/publish' && query.get('z') === '1'); } catch (e) { return send(res, 400, { error: e.message }, origin); }
+  const big = route === '/nests/publish' || route === '/nests/publish-bundle';
+  let body; try { body = await readBody(req, big ? 60e6 : route === '/assets/upload' ? 4400000 : route === '/ad/upload' ? 8.5e6 : route === '/nests/assetmap' ? 262144 : 16384, big && query.get('z') === '1'); } catch (e) { return send(res, 400, { error: e.message }, origin); }
 
   if (route === '/register') {
     if (limited('regtry:' + ip, 30, 3600e3)) return send(res, 429, { error: 'Too many tries. Try later.' }, origin);
@@ -368,7 +371,8 @@ async function api(req, res, route, origin, query) {
   if (route === '/nests/delete') {
     const n = db.kvGet('nests', String(body.id || '')); if (!n) return send(res, 404, { error: 'Nest not found' }, origin);
     if (n.owner !== u.id && !isStaff(u)) return send(res, 403, { error: 'Not your Nest' }, origin);
-    db.kvDel('nests', n.id); if (n.owner !== u.id) modlog(u, 'delete-nest', { name: n.ownerName }, n.title);
+    db.kvDel('nests', n.id); try { fs.unlinkSync(path.join(DATA_DIR, 'bundles', n.id + '.json.gz')); } catch (e) { /* not a client game */ }
+    if (n.owner !== u.id) modlog(u, 'delete-nest', { name: n.ownerName }, n.title);
     return send(res, 200, { ok: true }, origin);
   }
   if (route === '/assets/upload') return uploadAsset(res, origin, u, body);
@@ -379,6 +383,7 @@ async function api(req, res, route, origin, query) {
     db.kvDel('assets', a.id); if (a.owner !== u.id) modlog(u, 'asset-delete', { name: a.ownerName }, a.kind + ' ' + a.name + ' (' + a.id + ')');
     return send(res, 200, { ok: true }, origin);
   }
+  { const r = AD.post(req, res, route, origin, query, u, body); if (r !== false) return r; }
   { const r = C.post(req, res, route, origin, u, body); if (r !== false) return r; }
   if (route.startsWith('/mod/')) return modPost(req, res, route, origin, u, body);
   return send(res, 404, { error: 'Not found' }, origin);
@@ -411,7 +416,7 @@ function social(req, res, route, origin, u, body) {
 
 /* ---------------- published Nests (Eggverse Studio) ---------------- */
 function votesOf(n) { let up = 0, down = 0; for (const k in n.votes || {}) { if (n.votes[k] > 0) up++; else if (n.votes[k] < 0) down++; } return { up, down }; }
-function nestSummary(n, viewer) { const v = votesOf(n); return { id: n.id, title: n.title, desc: n.desc, owner: n.ownerName, created: n.created, updated: n.updated, plays: n.plays || 0, color: n.color, tag: n.tag, hidden: !!n.hidden, online: (onlineCounts()['u-' + n.id] || 0), likes: v.up, dislikes: v.down, myVote: viewer && n.votes ? n.votes[viewer.id] || 0 : 0, fav: viewer ? x(viewer).favs && x(viewer).favs.includes(n.id) : false }; }
+function nestSummary(n, viewer) { const v = votesOf(n); return { id: n.id, engine: n.engine || 'shell', title: n.title, desc: n.desc, owner: n.ownerName, created: n.created, updated: n.updated, plays: n.plays || 0, color: n.color, tag: n.tag, hidden: !!n.hidden, online: (onlineCounts()['u-' + n.id] || 0), likes: v.up, dislikes: v.down, myVote: viewer && n.votes ? n.votes[viewer.id] || 0 : 0, fav: viewer ? x(viewer).favs && x(viewer).favs.includes(n.id) : false }; }
 function listNests(q, viewer) {
   const s = String(q.get('q') || '').toLowerCase(), by = String(q.get('by') || ''), sort = String(q.get('sort') || 'popular'), favs = sort === 'favorites' && viewer ? x(viewer).favs || [] : null;
   let l = db.kvAll('nests').map((r) => r.val).filter((n) => !n.hidden && (!by || n.ownerName.toLowerCase() === by.toLowerCase()) && (!s || (n.title + ' ' + n.desc + ' ' + n.tag).toLowerCase().includes(s)) && (!favs || favs.includes(n.id)));
@@ -855,6 +860,7 @@ function adminApi(req, res, body, origin) {
   return send(res, 400, { error: 'Unknown command' }, origin);
 }
 
+AD = require('./assetdelivery').create({ db, send, limited, F, now, isStaff, nextId, log, modlog, bump, nestSummary, LUA_STR, DATA_DIR });
 C = require('./community').create({ db, x, send, limited, F, notice, items, catalog, rank, isStaff, modlog, nextId, now, role, presence, nestSummary, userCard, DATA_DIR });
 
 /* ---------------- static site (optional) ---------------- */
@@ -875,7 +881,10 @@ function serveStatic(req, res, urlPath) {
 /* ---------------- HTTP server ---------------- */
 const server = http.createServer((req, res) => {
   const origin = req.headers.origin;
-  const url = req.url || '/';
+  let url = req.url || '/';
+  // the website reaches this server through its own /gs path (vercel.json); when this server hosts the site too, /gs is the same thing
+  if (url.startsWith('/gs/')) url = url.slice(3);
+  if (url.startsWith('/asset/') || url.startsWith('/asset?')) { if (AD.serveFile(req, res, new URL(url, 'http://x'))) return; }
   if (req.method === 'OPTIONS') { res.writeHead(originOk(origin) ? 204 : 403, corsHeaders(origin)); return res.end(); }
   if (url === '/health') { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('ok'); }
   if (url.startsWith('/api/')) {

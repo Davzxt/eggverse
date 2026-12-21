@@ -1,0 +1,12 @@
+{
+  "name": "eggverse-client",
+  "private": true,
+  "type": "module",
+  "description": "Eggverse game client (based on zulcoding/rbxl-playtest-web, MIT). Builds into ../site/client.",
+  "scripts": {
+    "build": "vite build",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": { "fzstd": "^0.1.1", "luau-web": "1.5.1", "three": "0.162.0" },
+  "devDependencies": { "@types/three": "0.162.0", "typescript": "5.6.3", "vite": "8.4.2" }
+}
