@@ -9,15 +9,17 @@
 import type { PlaytestBundle } from '../bundle/validateBundle';
 import { rbxToBundle, type ExtractedClip } from './rbxToBundle';
 import { demoBundle } from './demo';
+import { shellToBundle, type ShellNest } from './shellNest';
 
 interface EggStoreApi {
   get(): { token: string | null; name: string; guest: boolean; avatar?: { colors?: Record<string, string> } };
   api(path: string, body?: unknown): Promise<any>;
   loggedIn?(): boolean;
 }
-declare global { interface Window { EggStore?: EggStoreApi; EGG_CONFIG?: { server?: string } } }
+interface ClassicApi { EggNests?: { byId(id: string): ShellNest | null }; EggUserNests?: { load(id: string): Promise<ShellNest>; toNest(id: string, meta: Record<string, unknown>, data: unknown): ShellNest }; EggNet?: { connect(server: string, nest: string, profile: unknown, h: Record<string, (...a: any[]) => void>): { send(m: unknown): void; close(): void } } }
+declare global { interface Window extends ClassicApi { EggStore?: EggStoreApi & { reward?(amount: number, reason: string): Promise<number> }; EGG_CONFIG?: { server?: string } } }
 
-export interface BootResult { bundle: PlaytestBundle; title: string; nestId?: string; nest?: { desc?: string; tag?: string; color?: string; mine?: boolean } }
+export interface BootResult { bundle: PlaytestBundle; title: string; nestId?: string; classic?: { key: string; reward: number; eggReward: number }; nest?: { desc?: string; tag?: string; color?: string; mine?: boolean } }
 let current: BootResult | null = null;
 const STASH = 'egg:studioSource';
 interface Missing { uri: string; kind: string }
@@ -175,10 +177,35 @@ export function assetPanel(nestId: string, title: string, missing: Missing[], cl
   });
 }
 
+/* ---------------- classic Nests (the five Eggverse Nests and the first Studio's Nests) ---------------- */
+let classicWarnings: string[] = [];
+function classic(n: ShellNest, nestKey: string, extra: Partial<BootResult> = {}): BootResult {
+  const r = shellToBundle(n);
+  classicWarnings = r.warnings;
+  if (r.warnings.length) {
+    const bar = el(`<div class="eg-note">${esc(r.warnings.join(' '))} <a href="/play.html?nest=${encodeURIComponent(nestKey)}&amp;classic=1">Classic Player</a> <button type="button" aria-label="Close">×</button></div>`);
+    bar.querySelector('button')!.addEventListener('click', () => bar.remove());
+    document.body.append(bar);
+  }
+  return { bundle: r.bundle, title: n.name, classic: { key: nestKey, reward: n.reward || 0, eggReward: n.eggReward || 0 }, ...extra } as BootResult;
+}
+
 /* ---------------- a published Nest ---------------- */
-async function loadNest(id: string): Promise<BootResult> {
+async function loadNest(id0: string): Promise<BootResult> {
+  const builtin = window.EggNests?.byId(id0);
+  if (builtin) return classic(builtin, id0);
+  if (/^local:/.test(id0)) {
+    if (!window.EggUserNests) throw new Error('Drafts need the Eggverse site');
+    return classic(await window.EggUserNests.load(id0), id0);
+  }
+  const id = id0.replace(/^u-/, '');
   const s = store();
   if (!s || !window.EGG_CONFIG?.server) throw new Error('This Nest is on the Eggverse server, which is not set up on this site');
+  const info = await s.api('/nest?id=' + encodeURIComponent(id));
+  if (info.nest.engine !== 'client') {
+    const n = window.EggUserNests!.toNest('u-' + info.nest.id, { title: info.nest.title, desc: info.nest.desc, color: info.nest.color, tag: info.nest.tag, owner: info.nest.owner }, info.nest.data);
+    return classic(n, 'u-' + info.nest.id, { nestId: info.nest.id });
+  }
   const j = await s.api('/nests/bundle?id=' + encodeURIComponent(id));
   if (j.missing && j.missing.length) {
     const b = document.getElementById('assetsBtn');
@@ -198,7 +225,7 @@ export async function eggverseBoot(params: URLSearchParams): Promise<BootResult 
   const nest = params.get('nest');
   let r: BootResult;
   if (nest) {
-    try { r = await loadNest(nest.replace(/^u-/, '')); }
+    try { r = await loadNest(nest); }
     catch (e) {
       const o = overlay();
       o.innerHTML = `<div class="eg-box"><h2>Can't open this Nest</h2><p>${esc(e instanceof Error ? e.message : String(e))}</p><div class="eg-row"><a class="eg-btn" href="/games.html">Back to Games</a><a class="eg-btn green" href="?">Open the launcher</a></div></div>`;
@@ -212,6 +239,7 @@ export async function eggverseBoot(params: URLSearchParams): Promise<BootResult 
   }
   if (!nest) document.getElementById('studioToggle')?.classList.add('show');
   current = r;
+  if (nest) joinClutch(r);
   setTitle(r.title);
   return r;
 }
@@ -248,3 +276,31 @@ export async function publishFromStudio(bundle: PlaytestBundle) {
   }
   publishForm(title, { bundle, clips: [] });
 }
+
+/* ---------------- being in the game on the server ----------------
+ * The Player joins the Nest's Clutch on the game server, like the classic player did: it counts as playing (online
+ * numbers, visits) and lets the server pay the Crumbs that the rules give out. Seeing other players comes later. */
+function joinClutch(r: BootResult) {
+  const s = store(), cfg = window.EGG_CONFIG;
+  if (!s || !cfg?.server || !window.EggNet) return;
+  const key = r.classic?.key || (r.nestId ? 'u-' + r.nestId : null);
+  if (!key) return;
+  try { window.EggNet.connect(cfg.server, key, s.get(), { kicked: (text: string) => { const o = overlay(); o.innerHTML = `<div class="eg-box"><h2>Disconnected</h2><p>${esc(text)}</p><div class="eg-row"><a class="eg-btn" href="/games.html">Leave</a></div></div>`; } }); } catch { /* offline: single player */ }
+  if (r.classic && s.reward) watchRewards(r.classic);
+}
+function watchRewards(c: { key: string; reward: number; eggReward: number }) {
+  let seen = 0;
+  setInterval(() => {
+    const pt = (window as unknown as { __playtest?: { output?: () => string[] } }).__playtest;
+    const out = pt?.output?.() ?? [];
+    if (out.length < seen) seen = 0;
+    for (; seen < out.length; seen++) {
+      const m = /EGGVERSE_REWARD:(\w+):([\w:-]+)/.exec(out[seen] || '');
+      if (!m) continue;
+      const kind = m[1]!, amount = kind === 'egg' ? c.eggReward : c.reward;
+      void store()!.reward!(amount, kind + ':' + c.key);
+    }
+  }, 1000);
+}
+/** Lines for the Output panel about a classic Nest (shown once the game runs). */
+export function bootWarnings(): string[] { return classicWarnings; }
