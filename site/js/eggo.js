@@ -58,6 +58,10 @@
     out.push({ mesh: 'cube', m: M.chain(base, M.T(.5, 2, 0), limb('rleg', rl), M.T(0, -1, 0), M.S(1, 2, 1)), c: col(c.rleg) });
     var hb = P && P.head ? M.chain(base, M.T(0, 4, 0), qm(P.head), M.T(0, -4, 0)) : base;
 
+    if (!P && !state.air && !state.emote && !state.sit && !state.climb) {
+      var rest = 1 - (state.walk || 0);
+      hb = M.chain(hb, M.T(0, .045 * rest * Math.sin(t * 2.6), 0), M.RY(.09 * rest * Math.sin(t * 1.25)));
+    }
     var shell = catalog && catalog.byId[avatar.shell], face = catalog && catalog.byId[avatar.face];
     var head = { mesh: 'egg', egg: true, m: M.chain(hb, M.T(0, HEAD_Y, 0), M.S(HEAD_S[0], HEAD_S[1], HEAD_S[2])),
       c: col(shell && shell.tint ? shell.tint : c.shell), pat: shell ? shell.pat : 0, patC: shell && shell.patC ? col(shell.patC) : null,

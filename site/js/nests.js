@@ -125,15 +125,23 @@
             var hgt = 8 + Math.round(r() * 22), bw = 14 + Math.round(r() * 6), bx = q[0] > 0 ? 16 + k * 28 : -16 - k * 28 - bw, bz = q[1] > 0 ? 14 : -14 - 16;
             var c = cols[Math.floor(r() * cols.length)];
             w.add(bx, 0, bz, bw, hgt, 16, c, { smooth: 1 });
-            for (var fy = 3; fy < hgt - 2; fy += 5) for (var fx = bx + 2; fx < bx + bw - 3; fx += 5) w.add(fx, fy, q[1] > 0 ? bz - .2 : bz + 16, 3, 3, .2, '#bfe3ff', { smooth: 1, noPick: 1 });
+            for (var fy = 3; fy < hgt - 2; fy += 5) for (var fx = bx + 2; fx < bx + bw - 3; fx += 5) w.add(fx, fy, q[1] > 0 ? bz - .2 : bz + 16, 3, 3, .2, '#bfe3ff', { smooth: 1, noPick: 1, windowPane: 1 });
             w.add(bx - .5, hgt, bz - .5, bw + 1, 1, 17, 'char');
           }
         });
-        // shop arch
-        w.add(20, 0, -40, 2, 12, 2, 'char'); w.add(40, 0, -40, 2, 12, 2, 'char'); w.add(18, 12, -41, 26, 3, 4, 'char');
-        for (var s = 0; s < 4; s++) w.add(22 + s * 4.5, 0, -56, 3, 1.5, 3, cols[s]);
+        // Market stall faces the plaza. Keep the approach clear for touch players.
+        w.add(8, 0, -13, 7, .3, 8, 'brown');
+        var stall = w.add(9, .3, -12, 1.2, 2.5, 6, 'teal');
+        [8.8, 14].forEach(function (x) {
+          [-12.5,-6].forEach(function (z) { w.add(x,.3,z,.5,7,.5,'brown'); });
+        });
+        for (var s = 0; s < 8; s++) {
+          var color = s%2 ? 'white' : 'red';
+          w.add(7.5,7,-13+s,8,1,1,color);
+          w.add(7.5,6.2,-13+s,.5,.8,1,color);
+        }
         for (var t = 0; t < 22; t++) { var a = r() * Math.PI * 2, d = 60 + r() * 70; w.tree(Math.round(Math.cos(a) * d), Math.round(Math.sin(a) * d), .9 + r() * .5); }
-        return { boxes: w.boxes, spawn: [0, 1.5, 6], signs: [{ p: [31, 16.5, -39], text: 'SHOP' }] };
+        return { boxes: w.boxes, spawn: [0, 1.5, 6], stall: stall, signs: [{ p: [10, 8.6, -9], text: 'HATS' }] };
       }
     }
   ];

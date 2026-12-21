@@ -21,16 +21,17 @@
     while (i < n) {
       var tok = src[i++], lit = tok >> 4, b;
       if (lit === 15) do { b = src[i++]; lit += b; } while (b === 255 && i < n);
-      if (o + lit > outLen) throw new Error('broken compressed chunk');
+      if (i + lit > n || o + lit > outLen) throw new Error('broken compressed chunk');
       out.set(src.subarray(i, i + lit), o); i += lit; o += lit;
       if (i >= n) break;
       var off = src[i] | (src[i + 1] << 8); i += 2;
       var ml = tok & 15;
       if (ml === 15) do { b = src[i++]; ml += b; } while (b === 255 && i < n);
       ml += 4;
-      var p = o - off; if (p < 0 || o + ml > outLen) throw new Error('broken compressed chunk');
+      var p = o - off; if (!off || i > n || p < 0 || o + ml > outLen) throw new Error('broken compressed chunk');
       for (var k = 0; k < ml; k++) out[o++] = out[p++];
     }
+    if (o !== outLen) throw new Error('incomplete compressed chunk');
     return out;
   }
   function Reader(u8) { this.b = u8; this.o = 0; this.v = new DataView(u8.buffer, u8.byteOffset, u8.byteLength); }
@@ -57,20 +58,21 @@
     var Z = [X[1] * Y[2] - X[2] * Y[1], X[2] * Y[0] - X[0] * Y[2], X[0] * Y[1] - X[1] * Y[0]];
     return [X[0], Y[0], Z[0], X[1], Y[1], Z[1], X[2], Y[2], Z[2]]; // row-major R00..R22
   }
-  var WANT = { Name: 1, CFrame: 1, size: 1, Size: 1, Color3uint8: 1, BrickColor: 1, Color: 1, Transparency: 1, CanCollide: 1, shape: 1, Shape: 1, Source: 1, Disabled: 1, Enabled: 1,
+  var WANT = { Gravity:1, CharacterWalkSpeed:1, CharacterJumpPower:1, CharacterJumpHeight:1, CharacterUseJumpPower:1, PrimaryPart: 1, Part0: 1, Part1: 1, Attachment0: 1, Attachment1: 1, Adornee: 1, AttributesSerialize: 1, Tags: 1, TimeOfDay: 1, ClockTime: 1, Health: 1,  Name: 1, CFrame: 1, size: 1, Size: 1, Color3uint8: 1, BrickColor: 1, Color: 1, Transparency: 1, CanCollide: 1, shape: 1, Shape: 1, Source: 1, Disabled: 1, Enabled: 1,
     TopSurface: 1, Material: 1, Neutral: 1, TeamColor: 1, AutoAssignable: 1,
-    Value: 1, SoundId: 1, Volume: 1, Looped: 1, Playing: 1, PlaybackSpeed: 1, AnimationId: 1, Grip: 1, Time: 1, Loop: 1, CanBeDropped: 1, RequiresHandle: 1, ToolTip: 1, Anchored: 1, RunContext: 1, MaxHealth: 1, WalkSpeed: 1, JumpPower: 1, Text: 1, MaxActivationDistance: 1, ActionText: 1, ObjectText: 1, HoldDuration: 1,
+    Value: 1, SoundId: 1, Volume: 1, Looped: 1, Playing: 1, PlaybackSpeed: 1, AnimationId: 1, Grip: 1, Time: 1, Loop: 1, CanBeDropped: 1, RequiresHandle: 1, ToolTip: 1, Anchored: 1, RunContext: 1, MaxHealth: 1, WalkSpeed: 1, JumpPower: 1, Text: 1, MaxActivationDistance: 1, KeyboardKeyCode: 1, ActionText: 1, ObjectText: 1, HoldDuration: 1,
     Position: 1, AnchorPoint: 1, BackgroundColor3: 1, BackgroundTransparency: 1, Visible: 1, ZIndex: 1, TextColor3: 1, TextSize: 1, TextScaled: 1, TextTransparency: 1, TextWrapped: 1,
     BorderSizePixel: 1, BorderColor3: 1, Rotation: 1, Image: 1, ImageTransparency: 1, ClipsDescendants: 1, PlaceholderText: 1, ClearTextOnFocus: 1, TextXAlignment: 1, TextYAlignment: 1,
     TextureId: 1, MeshId: 1, MeshContent: 1, MeshType: 1, Scale: 1,
     DisplayOrder: 1, ResetOnSpawn: 1, CornerRadius: 1, Padding: 1, FillDirection: 1, Thickness: 1, PaddingLeft: 1, PaddingRight: 1, PaddingTop: 1, PaddingBottom: 1, AutoButtonColor: 1 };
   // screen GUI properties kept for the game (see js/gui.js); enums as their names
-  var GUIP = { LayoutOrder: 'n', Size: 'u2', Position: 'u2', AnchorPoint: 'v2', BackgroundColor3: 'c', BackgroundTransparency: 'n', Visible: 'b', ZIndex: 'n', TextColor3: 'c', TextSize: 'n', TextScaled: 'b',
+  var GUIP = { CellSize:'u2', CellPadding:'u2', FillDirectionMaxCells:'n', Scale:'n', GroupTransparency:'n',
+    AspectRatio:'n', DominantAxis:['Width','Height'], LayoutOrder: 'n', Size: 'u2', Position: 'u2', AnchorPoint: 'v2', BackgroundColor3: 'c', BackgroundTransparency: 'n', Visible: 'b', ZIndex: 'n', TextColor3: 'c', TextSize: 'n', TextScaled: 'b',
     TextTransparency: 'n', TextWrapped: 'b', BorderSizePixel: 'n', BorderColor3: 'c', Rotation: 'n', Image: 's', ImageTransparency: 'n', ClipsDescendants: 'b', Text: 's', PlaceholderText: 's',
     ClearTextOnFocus: 'b', TextXAlignment: ['Left', 'Right', 'Center'], TextYAlignment: ['Top', 'Center', 'Bottom'], DisplayOrder: 'n', ResetOnSpawn: 'b', Enabled: 'b', CornerRadius: 'u',
     Padding: 'u', FillDirection: ['Horizontal', 'Vertical'], Thickness: 'n', Color: 'c', PaddingLeft: 'u', PaddingRight: 'u', PaddingTop: 'u', PaddingBottom: 'u', AutoButtonColor: 'b' };
   Object.keys(GUIP).forEach(function (k) { WANT[k] = 1; });
-  var GUIKEEP = /^(ScreenGui|Frame|ScrollingFrame|TextLabel|TextButton|TextBox|ImageLabel|ImageButton|UICorner|UIStroke|UIListLayout|UIPadding)$/;
+  var GUIKEEP = /^(ScreenGui|Frame|ScrollingFrame|TextLabel|TextButton|TextBox|ImageLabel|ImageButton|UICorner|UIStroke|UIListLayout|UIPadding|UIGridLayout|UIScale|UIAspectRatioConstraint|CanvasGroup)$/;
   function guiProps(pr) {
     var g = {}, any = false;
     Object.keys(GUIP).forEach(function (k) {
@@ -91,26 +93,50 @@
   function parseBinary(u8) {
     var r = new Reader(u8);
     r.o = 32;
-    var classes = {}, inst = {};
+    var classes = {}, inst = {}, shared = [], total = 0, objects = 0;
+    Object.defineProperty(inst, '_unknown', {value:new Set()});
     while (r.left() >= 16) {
       var name = utf8(r.bytes(4)).replace(/\0/g, ''), clen = r.u32(), ulen = r.u32(); r.u32();
+      total += ulen;
+      if (ulen > 128 * 1024 * 1024 || total > 512 * 1024 * 1024) throw new Error('Place too large to unpack in this browser');
       var raw = r.bytes(clen || ulen), body;
       if (!clen) body = raw;
-      else if (raw[0] === 0x28 && raw[1] === 0xb5 && raw[2] === 0x2f && raw[3] === 0xfd) throw new Error('this file uses a newer compression. Open it in Studio and use "Save to File As" .rbxlx, then import that');
+      else if (raw[0] === 0x28 && raw[1] === 0xb5 && raw[2] === 0x2f && raw[3] === 0xfd) {
+        var decoder = G.fzstd || (typeof module === 'object' && module.exports && require('../vendor/fzstd.js'));
+        if (!decoder) throw new Error('Zstandard decoder unavailable. Reload Studio.');
+        body = decoder.decompress(raw, new Uint8Array(ulen));
+      }
       else body = lz4(raw, ulen);
       var c = new Reader(body);
-      if (name === 'INST') {
-        var cid = c.u32(), cname = c.str(); c.u8(); var n = c.u32(), ids = refs(c, n);
+      if (name === 'SSTR') {
+        if (c.u32() !== 0) throw new Error('Unknown shared string version');
+        var count = c.u32();
+        for (var si = 0; si < count; si++) { c.bytes(16); shared.push(c.bytes(c.u32())); }
+      } else if (name === 'INST') {
+        var cid = c.u32(), cname = c.str(); c.u8(); var n = c.u32();
+        objects += n;
+        if (objects > 1000000) throw new Error('Too many instances in this place');
+        var ids = refs(c, n);
         classes[cid] = { name: cname, ids: ids };
         ids.forEach(function (id) { inst[id] = { cls: cname, props: {}, parent: -1 }; });
       } else if (name === 'PROP') {
         var pc = classes[c.u32()], pname = c.str(), type = c.u8();
         if (!pc || !WANT[pname]) continue;
         var cnt = pc.ids.length, vals = null;
-        try { vals = readValues(c, type, cnt); } catch (e) { vals = null; }
+        if (type === 0x1c) {
+          vals = Array.from(inter(c, cnt), function (idx) {
+            var bytes = shared[idx];
+            return bytes && (pname === 'AttributesSerialize' ? bytes : utf8(bytes));
+          });
+        } else if (pname === 'AttributesSerialize' && type === 1) {
+          vals = pc.ids.map(function () { return c.bytes(c.u32()); });
+        } else vals = readValues(c, type, cnt);
+        if (!vals) inst._unknown.add(pc.name + '.' + pname);
         if (vals) for (var i = 0; i < cnt; i++) inst[pc.ids[i]].props[pname] = vals[i];
       } else if (name === 'PRNT') {
-        c.u8(); var pn = c.u32(), ch = refs(c, pn), pa = refs(c, pn);
+        c.u8(); var pn = c.u32();
+        if (pn > objects) throw new Error('Broken parent table');
+        var ch = refs(c, pn), pa = refs(c, pn);
         for (var j = 0; j < pn; j++) if (inst[ch[j]]) inst[ch[j]].parent = pa[j];
       } else if (name === 'END') break;
     }
@@ -174,6 +200,10 @@
   function kid(e, n) { for (var i = 0; i < e.childNodes.length; i++) if (e.childNodes[i].nodeName === n) return parseFloat(e.childNodes[i].textContent); return 0; }
   function xmlValue(e) {
     var t = e.nodeName;
+    if (t === 'BinaryString') {
+      var bytes = Uint8Array.from(atob(e.textContent.replace(/\s/g, '')), function (ch) { return ch.charCodeAt(0); });
+      return e.getAttribute('name') === 'AttributesSerialize' ? bytes : utf8(bytes);
+    }
     if (t === 'string' || t === 'ProtectedString') return e.textContent;
     if (t === 'bool') return e.textContent.trim() === 'true';
     if (t === 'float' || t === 'double' || t === 'int' || t === 'int64' || t === 'token') return parseFloat(e.textContent);
@@ -204,7 +234,7 @@
   var ASSETS = { Sound: 'sounds', Decal: 'decals', Texture: 'textures', SurfaceAppearance: 'surface looks', ParticleEmitter: 'particle effects', Animation: 'animations', Sky: 'skies', SpecialMesh: 'special meshes' };
   var SCRIPTS = { Script: 1, LocalScript: 1, ModuleScript: 1 };
   var GUI = /^(ScreenGui|SurfaceGui|BillboardGui|Frame|ScrollingFrame|TextLabel|TextButton|TextBox|ImageLabel|ImageButton|ViewportFrame|CanvasGroup|VideoFrame|UI[A-Z]\w*)$/;
-  var DROP = { Camera: 1, Terrain: 1, Weld: 1, ManualWeld: 1, Snap: 1, Glue: 1, Motor: 1, Motor6D: 1, WeldConstraint: 1, NoCollisionConstraint: 1, TouchTransmitter: 1, NegateOperation: 1, Status: 1 };
+  var DROP = { Camera: 1, Terrain: 1, Snap: 1, Glue: 1, TouchTransmitter: 1, NegateOperation: 1, Status: 1 };
   var SERVICES = { Workspace: 1, ReplicatedStorage: 1, ReplicatedFirst: 1, ServerScriptService: 1, ServerStorage: 1, StarterPack: 1, StarterPlayer: 1, StarterGui: 1, Lighting: 1, SoundService: 1 };
   var VALUES = { IntValue: 1, NumberValue: 1, StringValue: 1, BoolValue: 1, ObjectValue: 1, Vector3Value: 1, Color3Value: 1, BrickColorValue: 1, CFrameValue: 1 };
   function isPart(o) { var pr = o.props; return !!(pr.CFrame && (pr.size || pr.Size) && Array.isArray(pr.size || pr.Size)) && !DROP[o.cls]; }
@@ -285,12 +315,58 @@
     if (!keys) return null;
     return { name: String(ks.props.Name || 'Animation').slice(0, 40), len: Math.round(len * 1000) / 1000, loop: !!ks.props.Loop, tracks: tracks };
   }
+  // AttributesSerialize uses little-endian values, unlike interleaved PROP data.
+  function attributes(bytes, stats) {
+    var result = [], c = new Reader(bytes);
+    if (!bytes.length) return result;
+    try {
+      var count = c.u32();
+      for (var i = 0; i < count; i++) {
+        if (i >= 64) { stats.skipped += count - i; break; }
+        var key = c.str(), type = c.u8(), v;
+        if (type === 2) v = c.str().slice(0, 2000);
+        else if (type === 3) v = c.u8() !== 0;
+        else if (type === 5) v = c.f32();
+        else if (type === 6) { v = c.v.getFloat64(c.o, true); c.o += 8; }
+        else if (type === 16) v = [c.f32(), c.f32()];
+        else if (type === 15 || type === 17) v = [c.f32(), c.f32(), c.f32()];
+        else { stats.skipped += count - i; break; }
+        if (key && key.length <= 100) result.push([key, type, v]);
+      }
+    } catch (_) { stats.skipped++; }
+    stats.kept += result.length;
+    return result;
+  }
   function convert(buf, fileName) {
     var inst = parseAny(buf);
     var ids = Object.keys(inst), children = {};
     ids.forEach(function (id) { var pa = String(inst[id].parent && inst[id].parent.ref !== undefined ? inst[id].parent.ref : inst[id].parent); (children[pa] = children[pa] || []).push(id); });
     var ws = ids.filter(function (id) { return inst[id].cls === 'Workspace'; })[0];
-    var model = !ws;
+    var model = !ws, attrStats = {kept:0, skipped:0}, links = [], hour;
+    function metadata(node, o) {
+      var pr = o.props, a = node.a || {};
+      if (pr.AttributesSerialize instanceof Uint8Array) {
+        var values = attributes(pr.AttributesSerialize, attrStats);
+        if (values.length) a.attrs = values;
+      }
+      if (pr.Tags) a.tags = pr.Tags.split('\0').filter(Boolean).slice(0,64);
+      if (o.cls === 'Workspace' || o.cls === 'StarterPlayer') {
+        ['Gravity','CharacterWalkSpeed','CharacterJumpPower','CharacterJumpHeight'].forEach(function (k) {
+          if (Number.isFinite(pr[k])) a[k] = Math.max(0,pr[k]);
+        });
+        if (typeof pr.CharacterUseJumpPower === 'boolean') a.CharacterUseJumpPower = pr.CharacterUseJumpPower;
+      }
+      if (o.cls === 'Lighting') {
+        var match = /^(\d{1,2}):(\d{2})/.exec(pr.TimeOfDay || '');
+        hour = Number.isFinite(pr.ClockTime) ? pr.ClockTime : match ? +match[1] + match[2] / 60 : undefined;
+        if (Number.isFinite(hour)) a.hour = hour = (hour % 24 + 24) % 24;
+      }
+      ['PrimaryPart','Part0','Part1','Attachment0','Attachment1','Adornee'].forEach(function (key) {
+        var ref = pr[key];
+        if (ref != null) links.push([node, key, ref.ref != null ? ref.ref : ref]);
+      });
+      if (Object.keys(a).length) node.a = a;
+    }
     var parts = [], scripts = [], tree = [], anims = [], nodeOf = {}, refsToFix = [];
     var counts = { seats: 0, meshed: 0, meshBad: 0, meshMissing: 0, tilted: 0, approx: 0, out: 0, clamped: 0, dropped: 0, scriptsSkipped: 0, terrain: 0, tools: 0, gui: 0, guiOther: 0, guiScripts: 0, nodesCut: 0, sounds: 0, anims: 0, store: 0 }, assets = {};
     var teams = [], toolNames = [], scriptTotal = 0;
@@ -364,7 +440,7 @@
         var v = pr.Value;
         if (o.cls === 'ObjectValue') { if (v !== null && v !== undefined) refsToFix.push([node, v && v.ref !== undefined ? v.ref : v]); }
         else if (Array.isArray(v)) a.v = v.map(r3);
-        else if (v && v.p) a.v = v.p.map(r3);
+        else if (v && v.p) { a.v = v.p.map(r3); a.rot = v.r; }
         else if (v && v.r !== undefined && v.g !== undefined) a.v = '#' + h2(v.r * 255) + h2(v.g * 255) + h2(v.b * 255);
         else if (typeof v === 'number' && o.cls === 'BrickColorValue') a.v = brickHex(v);
         else if (typeof v === 'string') a.v = v.slice(0, 2000);
@@ -377,10 +453,12 @@
       if (o.cls === 'Tool' && pr.RequiresHandle === false) a.noHandle = 1;
       if (o.cls === 'Tool' && pr.ToolTip) a.tip = String(pr.ToolTip).slice(0, 60);
       if (o.cls === 'Tool' && /ast_[a-f0-9]{10}/.test(String(pr.TextureId || ''))) a.tex = /ast_[a-f0-9]{10}/.exec(String(pr.TextureId))[0];
-      if (o.cls === 'Humanoid') { if (pr.MaxHealth) a.mh = +pr.MaxHealth; if (pr.WalkSpeed) a.ws = +pr.WalkSpeed; }
       if ((o.cls === 'Message' || o.cls === 'Hint') && pr.Text) a.v = String(pr.Text).slice(0, 200);
       if ((o.cls === 'ClickDetector' || o.cls === 'ProximityPrompt') && pr.MaxActivationDistance != null) a.dist = +pr.MaxActivationDistance;
-      if (o.cls === 'ProximityPrompt') { if (pr.ActionText) a.act = String(pr.ActionText).slice(0, 40); if (pr.ObjectText) a.obj = String(pr.ObjectText).slice(0, 40); if (pr.HoldDuration) a.hold = +pr.HoldDuration; }
+      if (o.cls === 'ProximityPrompt') {
+        if (pr.KeyboardKeyCode >= 97 && pr.KeyboardKeyCode <= 122) a.key = String.fromCharCode(pr.KeyboardKeyCode).toUpperCase();
+        if (pr.Enabled === false) a.off = 1;
+        if (pr.ActionText) a.act = String(pr.ActionText).slice(0, 40); if (pr.ObjectText) a.obj = String(pr.ObjectText).slice(0, 40); if (pr.HoldDuration) a.hold = +pr.HoldDuration; }
       if (SCRIPTS[o.cls]) {
         var src = String(pr.Source || '');
         if (pr.RunContext === 1) a.rc = 'server'; else if (pr.RunContext === 2) a.rc = 'client';
@@ -389,7 +467,14 @@
           else { scriptTotal += src.length; node.s = scripts.length; scripts.push({ name: node.n.replace(/[^\w .-]/g, '').slice(0, 40) || 'Script', cls: o.cls, node: idx, source: src }); }
         }
       }
+      if (o.cls === 'Humanoid') {
+        if (pr.MaxHealth != null) a.mh = pr.MaxHealth;
+        if (pr.Health != null) a.health = pr.Health;
+        if (pr.WalkSpeed != null) a.ws = pr.WalkSpeed;
+        if (pr.JumpPower != null) a.jump = pr.JumpPower;
+      }
       if (Object.keys(a).length) node.a = a;
+      metadata(node, o);
       (children[String(id)] || []).forEach(function (c) { addNode(c, idx, inWorld && o.cls !== 'Tool' && o.cls !== 'HopperBin'); });
     }
     if (!model) {
@@ -397,7 +482,7 @@
       var roots = (children['-1'] || []).filter(function (id) { return SERVICES[inst[id].cls]; });
       roots.sort(function (a, b) { return (inst[b].cls === 'Workspace') - (inst[a].cls === 'Workspace'); });
       roots.forEach(function (id) {
-        var o = inst[id], idx = tree.length; tree.push({ c: o.cls, n: o.cls, p: -1 }); nodeOf[id] = idx;
+        var o = inst[id], idx = tree.length; tree.push({ c: o.cls, n: o.cls, p: -1 }); nodeOf[id] = idx; metadata(tree[idx], o);
         if (o.cls === 'StarterGui') { (children[String(id)] || []).forEach(function (c) { if (SCRIPTS[inst[c].cls]) addNode(c, idx, false); else addNode(c, idx, false); }); return; }
         (children[String(id)] || []).forEach(function (c) { addNode(c, idx, o.cls === 'Workspace'); });
       });
@@ -413,6 +498,11 @@
         else addNode(id, wsI, true);
       });
     }
+    links.forEach(function (link) {
+      var n = link[0], target = nodeOf[link[2]];
+      if (!Number.isInteger(target)) return;
+      n.a = n.a || {}; n.a.links = n.a.links || {}; n.a.links[link[1]] = target;
+    });
     refsToFix.forEach(function (rf) { var t = nodeOf[rf[1]]; if (t !== undefined) { rf[0].a = rf[0].a || {}; rf[0].a.ref = t; } });
     if (parts.length > MAX_PARTS) {
       parts.sort(function (a, b) { return b.w * b.h * b.d - a.w * a.h * a.d; }); counts.dropped = parts.length - MAX_PARTS; parts.length = MAX_PARTS;
@@ -427,6 +517,9 @@
     var gear = tree.filter(function (n, i) { return (n.c === 'Tool' || n.c === 'HopperBin') && tree[n.p] && tree[n.p].c === 'StarterPack'; }).length;
     var report = [];
     report.push('Imported ' + parts.length + ' parts, ' + scripts.length + ' scripts and ' + tree.length + ' objects from ' + fileName + '.');
+    if (attrStats.kept) report.push(attrStats.kept + ' attributes imported.');
+    if (attrStats.skipped) report.push(attrStats.skipped + ' attributes could not be read. Check scripts that use GetAttribute.');
+    if (inst._unknown && inst._unknown.size) report.push('Unsupported binary properties: ' + Array.from(inst._unknown).slice(0, 20).join(', '));
     if (model) report.push('This is a model file: it was moved to the middle (or next to where your camera looks, when added to an open project).' + (gear ? ' Its tools were put in the StarterPack, so every player gets them.' : ''));
     if (!model && !parts.some(function (p) { return p.spawn; })) report.push('No SpawnLocation was found: Eggos start in the middle. Tick "Spawn" on a part.');
     if (counts.tilted) report.push(counts.tilted + ' parts kept their rotation.');
@@ -454,6 +547,7 @@
     var al = Object.keys(assets).filter(function (k) { return k !== 'sounds' && k !== 'animations'; }).map(function (k) { return assets[k] + ' ' + k; });
     if (al.length) report.push('Kept as objects but not drawn yet: ' + al.join(', ') + '.');
     var st = { sky: 'day', maxPlayers: 12, tools: [] }; if (teams.length) st.teams = teams; if (gear) st.gear = gear; if (terrain) st.terrain = terrain;
+    if (hour != null) st.sky = hour < 6 || hour > 18.5 ? 'night' : hour < 8 || hour > 17 ? 'warm' : 'day';
     var data = { parts: parts, scripts: scripts, settings: st, tree: tree, anims: anims };
     // only the meshes that some part uses
     var usedM = {}; parts.forEach(function (p) { if (p.mesh) usedM[p.mesh] = 1; }); tree.forEach(function (n) { if (n.g && n.g.mesh) usedM[n.g.mesh] = 1; });

@@ -201,3 +201,19 @@ body.nochat #chat{display:none}
 #hotbar .slot{flex:none;overflow:hidden;overflow-wrap:anywhere}
 #hotbar .slot span{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 body.touch #hotbar{max-width:calc(100vw - 124px)}
+
+#market{margin:auto;width:min(570px,94vw);max-height:88vh;overflow:auto;background:#fff8e4;color:#213040;padding:0;border:3px solid #152337;border-radius:12px;box-shadow:0 8px 0 #152337}
+#market::backdrop{background:#09162399}
+#market header{display:flex;align-items:center;gap:12px;padding:12px 16px;background:#145b57;color:white}
+#market h2{margin:0 auto 0 0;font-size:clamp(16px,4vw,22px)}
+#marketBalance{color:#ffe395}
+#market button{border:0;border-radius:5px;color:white;background:#146d65;font:bold 14px Arial;padding:9px 12px;cursor:pointer}
+#market header button{background:#133e40;font-size:20px;padding:4px 10px}
+#market button:disabled{opacity:.5}
+#marketItems{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:14px}
+#market article{display:grid;grid-template-rows:auto 1fr auto;gap:8px;text-align:center;font-size:13px}
+#market img{width:100%;max-height:22vh;object-fit:contain;background:#f2e4bf;border-radius:8px}
+#marketNote{margin:0 14px 14px;text-align:center}
+@media(max-width:500px){#marketItems{grid-template-columns:1fr 1fr}}
+#prompt{touch-action:none}
+#prompt::after{content:"";position:absolute;bottom:0;left:0;height:4px;background:#ffcf59;width:var(--held,0%)}

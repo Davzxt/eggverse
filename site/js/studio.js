@@ -82,7 +82,13 @@ window.EggUserNests.ready().then(function () {
       var q = JSON.parse(JSON.stringify(n)); q.p = map[n.p]; map[i] = T.length; T.push(q);
     });
     added.forEach(function (p) { if (p.k != null) p.k = map[p.k]; });
-    md.tree.forEach(function (n, i) { if (n.k != null) T[map[i]].k = map[i]; });
+    md.tree.forEach(function (n, i) {
+      if (n.p === -1) return;
+      var dest = T[map[i]], a = dest.a;
+      if (n.k != null) dest.k = map[i];
+      if (a && a.ref != null) a.ref = map[a.ref];
+      if (a && a.links) Object.keys(a.links).forEach(function (k) { a.links[k] = map[a.links[k]]; });
+    });
     md.scripts.forEach(function (s) { if (s.node != null) s.node = map[s.node]; });
     if (md.anims && md.anims.length) proj.data.anims = (proj.data.anims || []).concat(md.anims).slice(0, 40);
     if (md.meshes) { proj.data.meshes = Object.assign(proj.data.meshes || {}, md.meshes); regMeshes(md.meshes); }
