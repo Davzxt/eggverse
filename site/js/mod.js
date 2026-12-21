@@ -86,6 +86,21 @@
     }).catch(err);
   }
   /* ---- chat log from every server (blocked messages included) ---- */
+  function economyTab(who) { // every Crumbs movement (the ledger), newest first
+    Store.api('/mod/transactions' + (who ? '?name=' + encodeURIComponent(who) : '')).then(function (j) {
+      main.innerHTML = '<h2 class="ph">Crumbs ledger</h2><form id="ecf" style="margin:8px 0;display:flex;gap:6px"><input id="ecn" placeholder="Only this user" value="' + esc(who || '') + '"><button class="btn grey">Filter</button></form><table class="mt"><tr><th>When</th><th>Kind</th><th>From</th><th>To</th><th>Crumbs</th><th>Note</th></tr>' +
+        j.transactions.map(function (t) { return '<tr><td>' + new Date(t.at).toLocaleString() + '</td><td>' + esc(t.kind) + '</td><td>' + (t.from ? esc(t.from.name) : '—') + '</td><td>' + (t.to ? esc(t.to.name) : '—') + '</td><td>' + t.amount + '</td><td>' + esc(t.note) + '</td></tr>'; }).join('') + '</table>';
+      $('ecf').onsubmit = function (e) { e.preventDefault(); economyTab($('ecn').value.trim()); };
+    }).catch(err);
+  }
+  function communityTab() { // latest forum posts and Flocks, with quick actions
+    Store.api('/mod/forum').then(function (j) {
+      main.innerHTML = '<h2 class="ph">Forum posts</h2><table class="mt"><tr><th>When</th><th>By</th><th>Title</th><th></th></tr>' + j.posts.map(function (p) { return '<tr' + (p.deleted ? ' style="opacity:.5"' : '') + '><td>' + new Date(p.at).toLocaleString() + '</td><td>' + esc(p.by) + '</td><td><a href="/forum.html?p=' + p.id + '" target="_blank">' + esc(p.title) + '</a></td><td>' + (p.deleted ? 'deleted' : '<button class="btn grey" data-fp="' + p.id + '">Delete</button>') + '</td></tr>'; }).join('') + '</table>' +
+        '<h2 class="ph" style="margin-top:8px">Flocks</h2><table class="mt"><tr><th>Name</th><th>Owner</th><th>Members</th><th></th></tr>' + j.flocks.map(function (f) { return '<tr><td><a href="/flock.html?id=' + f.id + '" target="_blank">' + esc(f.name) + '</a></td><td>' + esc(f.owner) + '</td><td>' + f.members + '</td><td><button class="btn grey" data-fl="' + f.id + '" data-a="' + (f.hidden ? 'show' : 'hide') + '">' + (f.hidden ? 'Show' : 'Hide') + '</button> <button class="btn grey" data-fl="' + f.id + '" data-a="clear-shout">Clear shout</button></td></tr>'; }).join('') + '</table>';
+      main.querySelectorAll('[data-fp]').forEach(function (b) { b.onclick = function () { Store.api('/forum/moderate', { post: b.dataset.fp, action: 'delete' }).then(communityTab, err); }; });
+      main.querySelectorAll('[data-fl]').forEach(function (b) { b.onclick = function () { Store.api('/mod/flock', { id: b.dataset.fl, action: b.dataset.a }).then(communityTab, err); }; });
+    }).catch(err);
+  }
   function chatTab() {
     Store.api('/mod/chat').then(function (j) {
       main.innerHTML = '<h2 class="ph">Chat log</h2><p>The last messages on every server, newest first. Red ones were blocked by the filter. <button class="btn grey" id="chRe">Refresh</button></p><table class="mt"><tr><th>When</th><th>Where</th><th>Who</th><th>Message</th></tr>' +
@@ -165,7 +180,7 @@
     }).catch(err);
   }
   main.addEventListener('click', function (e) { var b = e.target.closest('[data-adel]'); if (!b) return; if (!confirm('Delete this asset?')) return; Store.api('/assets/delete', { id: b.dataset.adel }).then(assetsTab).catch(function (x) { alert(x.message); }); });
-  function load() { if (tab === 'open' || tab === 'closed') reports(tab); else if (tab === 'log') modLog(); else if (tab === 'dash') dash(); else if (tab === 'users') users(); else if (tab === 'nests') nests(); else if (tab === 'exec') execTab(); else if (tab === 'assets') assetsTab(); else if (tab === 'servers') serversTab(); else if (tab === 'chat') chatTab(); else if (tab === 'tools') toolsTab(); else if (tab === 'safety') safetyTab(); else staff(); }
+  function load() { if (tab === 'open' || tab === 'closed') reports(tab); else if (tab === 'log') modLog(); else if (tab === 'dash') dash(); else if (tab === 'users') users(); else if (tab === 'nests') nests(); else if (tab === 'exec') execTab(); else if (tab === 'assets') assetsTab(); else if (tab === 'servers') serversTab(); else if (tab === 'chat') chatTab(); else if (tab === 'economy') economyTab(); else if (tab === 'community') communityTab(); else if (tab === 'tools') toolsTab(); else if (tab === 'safety') safetyTab(); else staff(); }
   $('mtabs').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; tab = b.dataset.t; Array.prototype.forEach.call($('mtabs').querySelectorAll('button'), function (x) { x.classList.toggle('on', x === b); }); load(); };
   $('mgo').onclick = function () { var n = $('mq').value.trim(); if (n) lookup(n); };
   $('mq').onkeydown = function (e) { if (e.key === 'Enter') $('mgo').click(); };

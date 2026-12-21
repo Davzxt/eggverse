@@ -6,7 +6,7 @@
   "main": "src/server.js",
   "scripts": {
     "start": "node src/server.js",
-    "test": "node src/game-test.js && node src/tools-test.js && node src/rbxl-test.js && node src/selftest.js",
+    "test": "node src/community-test.js && node src/game-test.js && node src/tools-test.js && node src/rbxl-test.js && node src/selftest.js",
     "test:browser": "node src/browser-test.js"
   },
   "engines": {

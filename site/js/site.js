@@ -7,7 +7,10 @@
   if (standalone) document.body.classList.add('app');
   var esc = function (s) { return String(s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); };
 
-  var NAV = [['home', '/', 'Home'], ['games', '/games.html', 'Games'], ['catalog', '/catalog.html', 'Catalog'], ['character', '/character.html', 'My Eggo'], ['studio', '/studio.html', 'Create'], ['profile', '/profile.html', 'Profile'], ['download', '/download.html', 'Get App'], ['about', '/about.html', 'Help']];
+  var homeUrl = Store.loggedIn() ? '/home.html' : '/';
+  var NAV = [['home', homeUrl, 'Home'], ['games', '/games.html', 'Games'], ['catalog', '/catalog.html', 'Catalog'], ['character', '/character.html', 'My Eggo'], ['studio', '/studio.html', 'Create'], ['flocks', '/flocks.html', 'Flocks'], ['forum', '/forum.html', 'Forum'], ['profile', '/profile.html', 'Profile'], ['download', '/download.html', 'Get App'], ['about', '/about.html', 'Help']];
+  var ALIAS = { feed: 'home', flock: 'flocks', nest: 'games', item: 'catalog', inventory: 'profile', crumbs: 'profile', settings: 'profile', notifications: 'profile' };
+  var navOn = ALIAS[page] || page;
 
   var top = document.getElementById('hdr');
   if (top) {
@@ -17,7 +20,7 @@
       '<a class="logo" href="/" aria-label="Eggverse home"><b>EGGVERSE</b><i></i></a>' +
       '<div id="acct"></div>' +
       '<a id="playTop" class="playnow" href="/games.html">PLAY NOW</a>' +
-      '<nav id="nav">' + NAV.map(function (n) { return '<a href="' + n[1] + '"' + (n[0] === page ? ' class="on"' : '') + '>' + n[2] + '</a>'; }).join('') + '<span class="sp"></span><a class="cr" href="/catalog.html" id="navCr"></a></nav>' +
+      '<nav id="nav">' + NAV.map(function (n) { return '<a href="' + n[1] + '"' + (n[0] === navOn ? ' class="on"' : '') + '>' + n[2] + '</a>'; }).join('') + '<span class="sp"></span><form id="navSearch" action="/search.html" role="search"><input type="search" name="q" placeholder="Search" aria-label="Search Eggverse"></form><a class="cr" href="' + (Store.loggedIn() ? '/crumbs.html' : '/catalog.html') + '" id="navCr"></a></nav>' +
       '</div>';
   }
   var foot = document.getElementById('ftr');
@@ -29,7 +32,7 @@
       '<p>Shell Engine ' + esc(CFG.version || '') + ' · ' + (CFG.server ? 'Online' : 'Offline mode (no game server configured)') + '</p></footer>';
   }
   var tb = document.createElement('nav'); tb.id = 'tabbar';
-  tb.innerHTML = NAV.slice(0, 5).map(function (n) { return '<a href="' + n[1] + '"' + (n[0] === page ? ' class="on"' : '') + '>' + n[2] + '</a>'; }).join('');
+  tb.innerHTML = NAV.slice(0, 5).map(function (n) { return '<a href="' + n[1] + '"' + (n[0] === navOn ? ' class="on"' : '') + '>' + n[2] + '</a>'; }).join('');
   document.body.appendChild(tb);
 
   /* account box */
@@ -39,7 +42,7 @@
     if (cr) cr.textContent = 'Crumbs: ' + p.crumbs;
     if (!el) return;
     el.innerHTML = '<span class="av"' + (portraitUrl ? ' style="background-image:url(' + portraitUrl + ')"' : '') + '></span><span><b>' + esc(p.name) + '</b><span class="cr">' + p.crumbs + ' Crumbs</span><br>' +
-      (Store.online() ? (Store.loggedIn() ? '<a href="/profile.html">Profile</a>' + (p.friendRequests ? '<span class="pill">' + p.friendRequests + '</span>' : '') + (Store.isStaff() ? ' · <a href="/mod.html">' + (p.role === 'admin' || p.role === 'owner' ? 'Admin' : 'Moderation') + '</a>' : '') + ' · <a href="#" id="lnkOut">Log out</a>' : '<a href="#" id="lnkIn">Log in</a> · <a href="#" id="lnkReg">Sign up</a>') : '<a href="/character.html">Edit Eggo</a>') + '</span>';
+      (Store.online() ? (Store.loggedIn() ? '<a href="/profile.html">Profile</a> · <a href="/notifications.html">Alerts</a>' + ((p.friendRequests || 0) + (p.notices || []).filter(function (n) { return !n.seen; }).length ? '<span class="pill">' + ((p.friendRequests || 0) + (p.notices || []).filter(function (n) { return !n.seen; }).length) + '</span>' : '') + ' · <a href="/settings.html">Settings</a>' + (Store.isStaff() ? ' · <a href="/mod.html">' + (p.role === 'admin' || p.role === 'owner' ? 'Admin' : 'Moderation') + '</a>' : '') + ' · <a href="#" id="lnkOut">Log out</a>' : '<a href="#" id="lnkIn">Log in</a> · <a href="#" id="lnkReg">Sign up</a>') : '<a href="/character.html">Edit Eggo</a>') + '</span>';
     var a = document.getElementById('lnkIn'), r = document.getElementById('lnkReg'), o = document.getElementById('lnkOut');
     if (a) a.onclick = function (e) { e.preventDefault(); loginModal('login'); };
     if (r) r.onclick = function (e) { e.preventDefault(); loginModal('register'); };

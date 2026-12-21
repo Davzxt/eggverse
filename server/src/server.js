@@ -24,7 +24,7 @@ const zlib = require('zlib');
 const { WebSocketServer } = require('ws');
 const DB = require('./db');
 
-const VERSION = '0.8.0';
+const VERSION = '0.9.0';
 const PORT = +process.env.PORT || 8080;
 const HOST = process.env.HOST || '0.0.0.0';
 const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, '..', 'data'));
@@ -107,7 +107,8 @@ function userCard(u, viewer) {
     rare: Object.keys(e.serials).map((id) => ({ id, serial: e.serials[id], stock: items.get(id) && items.get(id).limited ? items.get(id).limited.stock : 0 })),
     items: u.owned.filter((id) => items.has(id) && ['epic', 'legendary'].includes(items.get(id).rarity)), nests,
     online: !!online && !(viewer && x(u).blocks.includes(viewer.id)), playing: friend && online ? online : null,
-    friends: e.friends.length, relation: !viewer ? null : viewer.id === u.id ? 'self' : friend ? 'friend' : x(viewer).freq.includes(u.id) ? 'requested-you' : e.freq.includes(viewer.id) ? 'requested' : x(viewer).blocks.includes(u.id) ? 'blocked' : 'none' };
+    friends: e.friends.length, blurb: e.blurb || '', status: e.status || null, flocks: db.kvAll('flocks').map((r) => r.val).filter((f) => f.members && f.members[u.id] && !f.hidden).slice(0, 12).map((f) => ({ id: f.id, name: f.name, emblem: f.emblem })),
+    relation: !viewer ? null : viewer.id === u.id ? 'self' : friend ? 'friend' : x(viewer).freq.includes(u.id) ? 'requested-you' : e.freq.includes(viewer.id) ? 'requested' : x(viewer).blocks.includes(u.id) ? 'blocked' : 'none' };
 }
 function notice(u, type, text, extra) { const e = x(u); e.notices.push(Object.assign({ id: crypto.randomBytes(4).toString('hex'), type, text, at: now(), seen: false }, extra || {})); if (e.notices.length > 30) e.notices.splice(0, e.notices.length - 30); }
 function cleanAvatar(a, owned) {
@@ -210,6 +211,7 @@ function fileReport(reporter, target, category, note, context) {
   db.kvSet('reports', id, r); log('report', id, r.category, r.target.name, r.auto ? '(auto)' : '');
   return r;
 }
+let C = null; // community features (server/src/community.js), set up once the helpers below exist
 const REPORT_CATS = ['bullying', 'swearing', 'dating', 'personal-info', 'scam', 'cheating', 'inappropriate-name', 'inappropriate-avatar', 'inappropriate-nest', 'self-harm', 'other'];
 
 /* ---------------- REST API ---------------- */
@@ -254,6 +256,7 @@ async function api(req, res, route, origin, query) {
     const e = x(u0), card = (id) => { const f = db.userById(id); if (!f) return null; const on = presence(id); return { name: f.name, avatar: f.avatar, role: role(f), online: !!on, playing: on }; };
     return send(res, 200, { friends: e.friends.map(card).filter(Boolean), requests: e.freq.map(card).filter(Boolean).map((c) => ({ name: c.name, avatar: c.avatar })), blocked: e.blocks.map((id) => { const b = db.userById(id); return b ? b.name : null; }).filter(Boolean) }, origin);
   }
+  if (G) { const r = C.get(req, res, route, origin, query, u0); if (r !== false) return r; }
   if (G && route.startsWith('/mod/')) return modGet(req, res, route, origin, query, u0);
   if (req.method !== 'POST') return send(res, 404, { error: 'Not found' }, origin);
   let body; try { body = await readBody(req, route === '/nests/publish' ? 60e6 : route === '/assets/upload' ? 4400000 : 16384, route === '/nests/publish' && query.get('z') === '1'); } catch (e) { return send(res, 400, { error: e.message }, origin); }
@@ -268,7 +271,7 @@ async function api(req, res, route, origin, query) {
     if (limited('reg:' + ip, 5, 3600e3)) return send(res, 429, { error: 'Too many new accounts from your network. Try later.' }, origin);
     const owned = FREE.slice();
     const u = db.createUser({ name, pass: hashPassword(pw), crumbs: catalog.startCrumbs || 250, owned, avatar: cleanAvatar(body.guestAvatar, owned), x: { role: 'user', safeChat: !!body.safeChat } });
-    log('register', name);
+    log('register', name); C.ledger('mint', null, u, u.crumbs, 'Welcome Crumbs');
     return send(res, 200, { token: newSession(u), profile: publicProfile(u) }, origin);
   }
   if (route === '/login') {
@@ -311,7 +314,7 @@ async function api(req, res, route, origin, query) {
       const sold = stockSold(it.id); if (sold >= it.limited.stock) return send(res, 400, { error: 'Sold out! Limited items never come back.' }, origin);
       db.kvSet('stock', it.id, sold + 1); e.serials[it.id] = sold + 1; log('limited', it.id, '#' + (sold + 1), u.name);
     }
-    u.crumbs -= it.price; u.owned.push(it.id); db.saveUser(u);
+    u.crumbs -= it.price; u.owned.push(it.id); db.saveUser(u); C.ledger('burn', u, null, it.price, 'Bought ' + it.name);
     return send(res, 200, { profile: publicProfile(u), serial: e.serials[it.id] || null }, origin);
   }
   if (route === '/daily') {
@@ -322,7 +325,7 @@ async function api(req, res, route, origin, query) {
     e.streak = { day: d, count, best: Math.max(count, (e.streak && e.streak.best) || 0) };
     const D = catalog.daily || { base: 20, perDay: 10, maxDays: 7 };
     const amount = D.base + D.perDay * (Math.min(count, D.maxDays) - 1);
-    u.crumbs += amount; e.stats.streak = Math.max(e.stats.streak || 0, count);
+    u.crumbs += amount; C.ledger('mint', null, u, amount, 'Daily reward, day ' + count); e.stats.streak = Math.max(e.stats.streak || 0, count);
     const badges = checkBadges(u); db.saveUser(u);
     return send(res, 200, { amount, streak: count, badges, profile: publicProfile(u) }, origin);
   }
@@ -333,7 +336,7 @@ async function api(req, res, route, origin, query) {
     if (!isPlaying(u.id, nest)) return send(res, 403, { error: 'Join the game first' }, origin);
     const st = db.rewardStats(u.id, reason, now() - DAY);
     if (st.n >= rule.perDay || now() - st.last < rule.cooldown) return send(res, 200, { amount: 0, profile: publicProfile(u) }, origin);
-    u.crumbs += rule.amount; db.logReward(u.id, reason);
+    u.crumbs += rule.amount; db.logReward(u.id, reason); C.ledger('mint', null, u, rule.amount, 'Reward: ' + reason);
     if (reason === 'egg:egg-hunt') { // a "hunt" = eggs found within one 3-minute round
       const h = e.hunt && now() - e.hunt.start < 200e3 ? e.hunt : { start: now(), n: 0 };
       h.n++; e.hunt = h; bump(u, 'eggs');
@@ -376,6 +379,7 @@ async function api(req, res, route, origin, query) {
     db.kvDel('assets', a.id); if (a.owner !== u.id) modlog(u, 'asset-delete', { name: a.ownerName }, a.kind + ' ' + a.name + ' (' + a.id + ')');
     return send(res, 200, { ok: true }, origin);
   }
+  { const r = C.post(req, res, route, origin, u, body); if (r !== false) return r; }
   if (route.startsWith('/mod/')) return modPost(req, res, route, origin, u, body);
   return send(res, 404, { error: 'Not found' }, origin);
 }
@@ -745,7 +749,7 @@ function adminPost(req, res, route, origin, u, body) {
       if (t.owned.includes(it.id)) return send(res, 400, { error: t.name + ' already has it' }, origin);
       t.owned.push(it.id);
     }
-    if (crumbs) t.crumbs = Math.max(0, (t.crumbs || 0) + crumbs);
+    if (crumbs) { const before = t.crumbs || 0; t.crumbs = Math.max(0, before + crumbs); C.ledger(crumbs > 0 ? 'mint' : 'burn', crumbs > 0 ? null : t, crumbs > 0 ? t : null, Math.abs(t.crumbs - before), 'Staff gift by ' + u.name); }
     notice(t, 'badge', 'Gift from the Eggverse team: ' + [crumbs > 0 ? crumbs + ' Crumbs' : '', it ? it.name : ''].filter(Boolean).join(' and ') + '!'); db.saveUser(t);
     modlog(u, 'give', t, [crumbs ? crumbs + ' Crumbs' : '', it ? it.name : ''].filter(Boolean).join(' + ')); return send(res, 200, { ok: true, crumbs: t.crumbs }, origin);
   }
@@ -850,6 +854,8 @@ function adminApi(req, res, body, origin) {
   if (cmd === 'unban') { t.banned = false; x(t).bannedUntil = 0; db.saveUser(t); modlog(null, 'unban', t, 'VPS'); return send(res, 200, { ok: true }, origin); }
   return send(res, 400, { error: 'Unknown command' }, origin);
 }
+
+C = require('./community').create({ db, x, send, limited, F, notice, items, catalog, rank, isStaff, modlog, nextId, now, role, presence, nestSummary, userCard, DATA_DIR });
 
 /* ---------------- static site (optional) ---------------- */
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.txt': 'text/plain' };
