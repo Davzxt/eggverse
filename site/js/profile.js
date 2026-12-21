@@ -41,7 +41,10 @@
     $('pcard').innerHTML = '<div style="height:200px;background:url(' + Eggo.portrait(u.avatar, catalog, { w: 200, h: 200 }) + ') center/contain no-repeat"></div><h2 style="margin:6px 0 0" class="role-' + esc(u.role || 'user') + '">' + esc(u.name) + '</h2>' +
       (ROLE[u.role] ? '<span class="tago">' + ROLE[u.role].toUpperCase() + '</span> ' : '') +
       (u.online !== undefined ? '<p>' + (u.online ? '<span style="color:#1d7a12;font-weight:700">● Online</span>' + (u.playing ? ' in ' + esc(u.playing) : '') : '<span style="color:#888">Offline</span>') + '</p>' : '') +
-      '<p>Joined ' + ago(u.joined) + (u.friends !== undefined ? '<br>' + u.friends + ' friend' + (u.friends === 1 ? '' : 's') : '') + '</p>' + (extra || '');
+      (u.status && u.status.text ? '<p class="shout">"' + esc(u.status.text) + '"</p>' : '') + (u.blurb ? '<p class="pre" style="text-align:left">' + esc(u.blurb) + '</p>' : '') +
+      '<p>Joined ' + ago(u.joined) + (u.friends !== undefined ? '<br>' + u.friends + ' friend' + (u.friends === 1 ? '' : 's') : '') + '</p>' +
+      (u.flocks && u.flocks.length ? '<p style="text-align:left"><b>Flocks:</b><br>' + u.flocks.map(function (f) { return '<a href="/flock.html?id=' + f.id + '">' + esc(f.name) + '</a>'; }).join('<br>') + '</p>' : '') +
+      '<p><a class="btn grey" href="/inventory.html?u=' + encodeURIComponent(u.name) + '">Inventory</a></p>' + (extra || '');
   }
 
   function showOther(name) {

@@ -68,7 +68,7 @@
         (own ? '<button class="btn ' + (w && it.type !== 'shell' && it.type !== 'face' ? 'grey' : 'green') + ' big" id="wear">' + (w ? (it.type === 'hat' || it.type === 'back' ? 'Take Off' : 'Wearing') : 'Wear It') + '</button>'
           : Store.saleBlock(it) ? '<p class="note"><b>' + esc(Store.saleBlock(it)) + '</b></p>'
           : '<button class="btn green big" id="buy"' + (p.crumbs < it.price ? ' disabled' : '') + '>' + (it.price ? 'Buy Now' : 'Get It Free') + '</button>' + (p.crumbs < it.price ? '<p class="err">You need ' + (it.price - p.crumbs) + ' more Crumbs. <a href="/games.html">Play to earn them!</a></p>' : '')) +
-        '<p class="err" id="derr"></p><p style="font-size:12px;color:#555">The preview shows it on your Eggo.</p></div></div></div>';
+        '<p class="err" id="derr"></p><p style="font-size:12px;color:#555">The preview shows it on your Eggo. <a href="/item.html?id=' + encodeURIComponent(it.id) + '">Item page, owners and comments »</a></p></div></div></div>';
       m.querySelector('.ph button').onclick = close;
       var buy = m.querySelector('#buy'), wear = m.querySelector('#wear');
       if (buy) buy.onclick = function () { buy.disabled = true; Store.buy(it).then(function () { Store.equip(it); draw(); render(); }).catch(function (e) { m.querySelector('#derr').textContent = e.message; buy.disabled = false; }); };
