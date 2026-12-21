@@ -21,8 +21,8 @@ local function warnOnce(key, text) if warned[key] then return end warned[key] = 
 local V3 = {}
 local function V(x, y, z) return setmetatable({ X = tonumber(x) or 0, Y = tonumber(y) or 0, Z = tonumber(z) or 0 }, V3) end
 V3.__index = function(t, k)
-  if k == "Magnitude" then return math.sqrt(t.X * t.X + t.Y * t.Y + t.Z * t.Z)
-  elseif k == "Unit" then local m = math.sqrt(t.X * t.X + t.Y * t.Y + t.Z * t.Z) if m == 0 then return V(0, 0, 0) end return V(t.X / m, t.Y / m, t.Z / m)
+  if k == "Magnitude" or k == "magnitude" then return math.sqrt(t.X * t.X + t.Y * t.Y + t.Z * t.Z)
+  elseif k == "Unit" or k == "unit" then local m = math.sqrt(t.X * t.X + t.Y * t.Y + t.Z * t.Z) if m == 0 then return V(0, 0, 0) end return V(t.X / m, t.Y / m, t.Z / m)
   elseif k == "x" then return t.X elseif k == "y" then return t.Y elseif k == "z" then return t.Z end
   return V3[k]
 end
@@ -46,7 +46,7 @@ local function toVec(v) v = toV(v) return vec(v.X, v.Y, v.Z) end
 R.Vector3 = { new = V, zero = V(0, 0, 0), one = V(1, 1, 1), xAxis = V(1, 0, 0), yAxis = V(0, 1, 0), zAxis = V(0, 0, 1),
   FromNormalId = function(n) local m = { Top = V(0, 1, 0), Bottom = V(0, -1, 0), Front = V(0, 0, -1), Back = V(0, 0, 1), Right = V(1, 0, 0), Left = V(-1, 0, 0) } return m[tostring(n)] or V(0, 0, 0) end }
 R.Vector3int16 = R.Vector3
-local V2 = {} V2.__index = function(t, k) if k == "Magnitude" then return math.sqrt(t.X * t.X + t.Y * t.Y) elseif k == "Unit" then local m = math.sqrt(t.X * t.X + t.Y * t.Y) if m == 0 then return t end return setmetatable({ X = t.X / m, Y = t.Y / m }, V2) end return V2[k] end
+local V2 = {} V2.__index = function(t, k) if k == "Magnitude" or k == "magnitude" then return math.sqrt(t.X * t.X + t.Y * t.Y) elseif k == "Unit" or k == "unit" then local m = math.sqrt(t.X * t.X + t.Y * t.Y) if m == 0 then return t end return setmetatable({ X = t.X / m, Y = t.Y / m }, V2) end return V2[k] end
 local function V2n(x, y) return setmetatable({ X = tonumber(x) or 0, Y = tonumber(y) or 0 }, V2) end
 V2.__add = function(a, b) return V2n(a.X + b.X, a.Y + b.Y) end V2.__sub = function(a, b) return V2n(a.X - b.X, a.Y - b.Y) end
 V2.__mul = function(a, b) if type(a) == "number" then return V2n(b.X * a, b.Y * a) end if type(b) == "number" then return V2n(a.X * b, a.Y * b) end return V2n(a.X * b.X, a.Y * b.Y) end
@@ -293,14 +293,26 @@ function M.GetActor() return nil end
 
 local cloneOne
 function M.Clone(t)
-  local d = D(t) if d.noClone or d.pl then return nil end
-  local c = cloneOne(t)
-  for _, k in ipairs(d.kids) do local kc = M.Clone(k) if kc then setParent(kc, c) end end
-  return c
+  -- Build a detached tree without firing live events for every intermediate parent.
+  local copies = {}
+  local function copy(x, parent)
+    local d = D(x) if d.noClone or d.pl or d.props.Archivable == false then return nil end
+    local c = cloneOne(x)
+    copies[x] = c
+    if parent then D(c).parent = parent table.insert(D(parent).kids, c) end
+    for _, k in ipairs(d.kids) do copy(k, c) end
+    return c
+  end
+  local root = copy(t)
+  for _, c in pairs(copies) do
+    local props = D(c).props
+    for k, v in pairs(props) do if copies[v] then props[k] = copies[v] end end
+  end
+  return root
 end
 -- legacy lowercase names
 M.findFirstChild = M.FindFirstChild M.FindFirstChildOfClass = M.FindFirstChildOfClass M.clone = M.Clone M.destroy = M.Destroy M.remove = M.Remove
-M.getChildren = M.GetChildren M.children = M.GetChildren M.isA = M.IsA M.IsDescendantOf = M.IsDescendantOf M.isDescendantOf = M.IsDescendantOf
+M.waitForChild = M.WaitForChild M.getChildren = M.GetChildren M.children = M.GetChildren M.isA = M.IsA M.IsDescendantOf = M.IsDescendantOf M.isDescendantOf = M.IsDescendantOf
 local function classGet(t, d, k) local c, g = d.cls, 0 while c and g < 12 do local f = GET[c] if f then local v, ok = f(t, d, k) if ok then return v, true end end c = BASE[c] g = g + 1 end return nil, false end
 local EVENTS = { Changed = 1, ChildAdded = 1, ChildRemoved = 1, DescendantAdded = 1, DescendantRemoving = 1, AncestryChanged = 1, Destroying = 1, AttributeChanged = 1 }
 InstMT.__index = function(t, k)
@@ -325,7 +337,8 @@ end
 InstMT.__tostring = function(t) return D(t).name end
 local function I(cls, name, parent, props) local t = newInst(cls, name, props) if parent then setParent(t, parent) end return t end
 ---------------------------------------------------------------- parts: their look and place are kept here; parts in the world also have an Eggverse part
-local PART_CLS = { Part = 1, WedgePart = 1, CornerWedgePart = 1, TrussPart = 1, MeshPart = 1, UnionOperation = 1, SpawnLocation = 1, Seat = 1, VehicleSeat = 1, SkateboardPlatform = 1 }
+BASE.FlagStand = "BasePart" BASE.Flag = "Tool"
+local PART_CLS = { FlagStand = 1, Part = 1, WedgePart = 1, CornerWedgePart = 1, TrussPart = 1, MeshPart = 1, UnionOperation = 1, SpawnLocation = 1, Seat = 1, VehicleSeat = 1, SkateboardPlatform = 1 }
 local function geoFrom(g)
   local r = g.r or ID3 local s = g.s or { g.w, g.h, g.d }
   return { p = V(g.x + g.w / 2, g.y + g.h / 2, g.z + g.d / 2), r = { r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9] }, s = V(s[1], s[2], s[3]), c = g.c or "#a3a2a5",
@@ -471,7 +484,12 @@ local function startScript(t)
   if not fn then out({ op = "error", text = err, script = d.name }) return end
   insert(tasks, { co = co_create(fn), at = 0, args = pack(), script = d.name })
 end
-local function startReady(root) local list = { root } for _, x in ipairs(descendants(root)) do list[#list + 1] = x end for _, x in ipairs(list) do if isInst(x) and isA(D(x).cls, "LuaSourceContainer") and canRun(x) then startScript(x) end end end
+local function startReady(root, list)
+  -- Only source containers have entries in srcOf. Reuse the reparent traversal.
+  for _, x in ipairs(list or descendants(root, { root })) do
+    if srcOf[x] and canRun(x) then startScript(x) end
+  end
+end
 GET.LuaSourceContainer = function(t, d, k) if k == "Source" then return srcOf[t] or "", true elseif k == "Disabled" then return d.props.Disabled == true, true elseif k == "Enabled" then return not d.props.Disabled, true elseif k == "RunContext" then return d.rc or "Legacy", true end return nil, false end
 SET.LuaSourceContainer = function(t, d, k, v)
   if k == "Disabled" or k == "Enabled" then local off = (k == "Disabled") == (v and true or false) d.props.Disabled = off if not off and canRun(t) then startScript(t) end return true end
@@ -493,7 +511,7 @@ local soundMap, soundN = {}, 0
 local function audioFor(d)
   local sid = tostring(d.props.SoundId or "")
   local a = sid:match("ast_%x%x%x%x%x%x%x%x%x%x") if a then return a end
-  return soundMap[sid] or soundMap[d.name]
+  return soundMap[sid] or soundMap[d.name] or sid:match("^eggverse://audio/%a+$")
 end
 GET.Sound = function(t, d, k)
   if k == "Play" or k == "Resume" then return function()
@@ -631,8 +649,25 @@ local function plrInst(pl)
 end
 X.__backpack = function(pl) return M.FindFirstChild(plrInst(pl), "Backpack") end
 local function uidOf(name) local h = 7 for i = 1, #name do h = (h * 31 + name:byte(i)) % 2147483647 end return h end
+GET.BodyPosition = function(t, d, k)
+  if k == "Position" or k == "position" then
+    return d.props.Position or (d.parent and d.parent.Position) or V(0,0,0), true
+  end
+  return nil, false
+end
+SET.BodyPosition = function(t, d, k, v)
+  if k ~= "Position" and k ~= "position" then return false end
+  d.props.Position = toV(v)
+  local parent = d.parent
+  if parent and D(parent).geo and not parent.Anchored then parent.Position = d.props.Position end
+  return true
+end
 GET.Player = function(t, d, k)
   local pl = d.plr
+  if k == "Move" then return function(_, direction, relative)
+    local v = toV(direction)
+    if pl == me then out({ op = "player", id = pl.id, cmd = "move", x = v.X, z = v.Z, relative = relative == true }) end
+  end, true end
   if k == "UserId" or k == "userId" then return uidOf(pl.name), true elseif k == "DisplayName" then return pl.name, true elseif k == "AccountAge" then return 365, true elseif k == "MembershipType" then return "None", true
   elseif k == "Character" or k == "character" then return charOf(pl), true
   elseif k == "Team" then local nm = pl.team if not nm then return nil, true end return X.__teamInst(nm), true
@@ -703,7 +738,11 @@ local TweenS = { Create = function(_, obj, info, goals)
 end }
 -- input: Enum.KeyCode.E is "E", Space is "Space"
 local function inp(k) return { KeyCode = k, UserInputType = "Keyboard", Name = k } end
-local UIS = { InputBegan = rsig(input.keyDown, function(k) return inp(k), false end), InputEnded = rsig(input.keyUp, function(k) return inp(k), false end),
+local pointerChanged, focused, blurred = newSignal(), newSignal(), newSignal()
+local UIS = {
+  GamepadConnected = rsig(newSignal()), GamepadDisconnected = rsig(newSignal()),
+  GetConnectedGamepads = function() return {} end, GetGamepadConnected = function() return false end,
+  WindowFocused = rsig(focused), WindowFocusReleased = rsig(blurred), InputChanged = rsig(pointerChanged), InputBegan = rsig(input.keyDown, function(k) return inp(k), false end), InputEnded = rsig(input.keyUp, function(k) return inp(k), false end),
   IsKeyDown = function(_, k) return input.isDown(k) end, KeyboardEnabled = true, MouseEnabled = true, TouchEnabled = false, GamepadEnabled = false,
   GetMouseLocation = function() return V(0, 0, 0) end }
 local actions = {}
@@ -776,6 +815,7 @@ local Market = { UserOwnsGamePassAsync = function() return true end, PlayerOwnsA
   PromptProductPurchase = function() ui.toast("Everything in Eggverse is free", "No purchase needed") end, GetProductInfo = function(_, id) return { Name = tostring(id), PriceInRobux = 0, IsForSale = false } end,
   PromptGamePassPurchaseFinished = rsig(newSignal()), PromptProductPurchaseFinished = rsig(newSignal()) }
 local Badges = { AwardBadge = function(_, uid, id) ui.toast("Badge earned!", tostring(id)) return true end, UserHasBadgeAsync = function() return false end, GetBadgeInfoAsync = function(_, id) return { Name = tostring(id), IsEnabled = true } end }
+Badges.UserHasBadge = Badges.UserHasBadgeAsync
 local Collection = {}
 do
   local index, added, removed = {}, {}, {}
@@ -897,8 +937,13 @@ local function sendGear()
     out({ op = "gear", tools = o })
   end)
 end
+-- Legacy gear may look for the wearer's humanoid before it is equipped.
+GET.Backpack = function(t, d, k)
+  if k == "Humanoid" and me and t == X.__backpack(me) then return M.FindFirstChild(charOf(me), k), true end
+  return nil, false
+end
 GET.BackpackItem = function(t, d, k)
-  if k == "Activated" or k == "Deactivated" or k == "Equipped" or k == "Unequipped" then return rsig(sig(t, k)), true
+  if k == "Selected" or k == "Deselected" or k == "Activated" or k == "Deactivated" or k == "Equipped" or k == "Unequipped" then return rsig(sig(t, k)), true
   elseif k == "Enabled" then return d.props.Enabled ~= false, true elseif k == "RequiresHandle" then return d.props.RequiresHandle ~= false, true elseif k == "CanBeDropped" then return d.props.CanBeDropped ~= false, true
   elseif k == "ManualActivationOnly" then return d.props.ManualActivationOnly == true, true
   elseif k == "Activate" then return function() fire(t, "Activated") end, true elseif k == "Deactivate" then return function() fire(t, "Deactivated") end, true
@@ -911,6 +956,7 @@ end
 SET.BackpackItem = function(t, d, k, v) if k == "Grip" then d.props.Grip = v local c = D(t).parent if me and c == charOf(me) then out({ op = "held", id = d.uid, node = d.node, grip = gripOf(d) }) end return true end return false end
 ---------------------------------------------------------------- the camera and the mouse
 mouse = setmetatable({}, { __index = function(t, k)
+  if k == "move" then k = "Move" end
   local m = rawget(t, "__m")
   if k == "Hit" then return CFr(m.hit or V(0, 0, 0)) elseif k == "Target" then return m.target elseif k == "Origin" then return CFr(m.origin or V(0, 10, 0)) elseif k == "UnitRay" then local o = m.origin or V(0, 10, 0) return R.Ray.new(o, ((m.hit or V(0, 0, -1)) - o).Unit) end
   if k == "X" or k == "Y" then return 0 elseif k == "ViewSizeX" then return 1280 elseif k == "ViewSizeY" then return 720 elseif k == "Icon" then return m.icon or "" elseif k == "TargetFilter" then return m.filter end
@@ -1007,6 +1053,7 @@ end
 GET.Players = function(t, d, k)
   if k == "LocalPlayer" then return me and plrInst(me) or nil, true
   elseif k == "GetPlayers" or k == "getPlayers" then return function() local r = {} for _, pl in ipairs(G.players.list()) do r[#r + 1] = plrInst(pl) end return r end, true
+  elseif k == "PlayerSpawned" then return rsig(sig(t, k)), true
   elseif k == "PlayerAdded" then return rsig(G.players.added, plrInst), true elseif k == "PlayerRemoving" then return rsig(G.players.removed, plrInst), true
   elseif k == "GetPlayerFromCharacter" or k == "playerFromCharacter" then return function(_, c) if isInst(c) and D(c).pl then return plrInst(D(c).pl) end return nil end, true
   elseif k == "GetPlayerByUserId" then return function(_, id) for _, pl in ipairs(G.players.list()) do if uidOf(pl.name) == id then return plrInst(pl) end end return nil end, true
@@ -1033,11 +1080,34 @@ local Insert = { LoadAsset = function() error("Eggverse can't load things from R
 local Physics = { RegisterCollisionGroup = function() end, CollisionGroupSetCollidable = function() end, SetPartCollisionGroup = function() end, CreateCollisionGroup = function() end, GetCollisionGroupName = function() return "Default" end, IsCollisionGroupRegistered = function() return true end }
 local PPS = { PromptTriggered = rsig(newSignal()), PromptShown = rsig(newSignal()), PromptHidden = rsig(newSignal()) }
 local Policy = { GetPolicyInfoForPlayerAsync = function() return { AreAdsAllowed = false, ArePaidRandomItemsRestricted = true, AllowedExternalLinkReferences = {}, IsPaidItemTradingAllowed = false } end }
-local tableServices = { RunService = RunS, Debris = Debris, TweenService = TweenS, UserInputService = UIS, ContextActionService = CAS, HttpService = Http, DataStoreService = DSS,
+local tableServices = {
+  ContentProvider = {
+    RequestQueueSize = 0,
+    Preload = function() warnOnce("preload", "External Roblox assets cannot be preloaded in Eggverse.") end,
+    PreloadAsync = function(_, items, callback)
+      for _, item in ipairs(items) do
+        if type(item) == "string" or type(item) == "number" then
+          warnOnce("preload", "External Roblox assets cannot be preloaded in Eggverse.")
+          if callback then callback(tostring(item), "Failure") end
+        end
+      end
+    end
+  }, RunService = RunS, Debris = Debris, TweenService = TweenS, UserInputService = UIS, ContextActionService = CAS, HttpService = Http, DataStoreService = DSS,
   MarketplaceService = Market, BadgeService = Badges, CollectionService = Collection, TextService = TextS, TeleportService = Teleport, PathfindingService = Path, InsertService = Insert,
   PhysicsService = Physics, ProximityPromptService = PPS, PolicyService = Policy, GuiService = { MenuOpened = rsig(newSignal()), MenuClosed = rsig(newSignal()), IsTenFootInterface = function() return false end, GetGuiInset = function() return V2n(0, 36), V2n(0, 0) end } }
 local svcCls = { "Workspace", "Players", "Lighting", "ReplicatedStorage", "ReplicatedFirst", "ServerScriptService", "ServerStorage", "StarterPack", "StarterGui", "StarterPlayer", "SoundService", "Teams", "Chat", "TextChatService", "MaterialService" }
 gameI = newInst("DataModel", "Game")
+do
+  local balances = {}
+  tableServices.PointsService = {
+    GetGamePointBalance = function(_, id) return balances[id] or 0 end,
+    AwardPoints = function(_, id, amount)
+      amount = math.floor(tonumber(amount) or 0)
+      balances[id] = (balances[id] or 0) + amount
+      return id, amount, balances[id], balances[id]
+    end
+  }
+end
 local svc = {}
 for _, c in ipairs(svcCls) do local s = newInst(c, c) D(s).noDestroy = true D(s).locked = true D(s).noClone = true svc[c] = s D(s).parent = gameI table.insert(D(gameI).kids, s) end
 D(gameI).noDestroy = true
@@ -1045,6 +1115,53 @@ ws, PlayersI, TeamsI = svc.Workspace, svc.Players, svc.Teams
 for _, c in ipairs({ "StarterPlayerScripts", "StarterCharacterScripts" }) do local s = newInst(c, c) D(s).parent = svc.StarterPlayer table.insert(D(svc.StarterPlayer).kids, s) svc[c] = s end
 do local cam = newInst("Camera", "Camera") D(cam).parent = ws table.insert(D(ws).kids, cam) local ter = newInst("Terrain", "Terrain") D(ter).noDestroy = true D(ter).parent = ws table.insert(D(ws).kids, ter) end
 GET.Terrain = function(t, d, k) if k == "FillBlock" or k == "FillBall" or k == "FillRegion" or k == "Clear" or k == "FillCylinder" or k == "FillWedge" or k == "ReplaceMaterial" then return function() warnOnce("terrain", "Terrain is not in Eggverse yet: build with parts.") end, true end return nil, false end
+-- Classic paired Flag / FlagStand models. Scoring is local to this simulation.
+do
+  local held = {}
+  function X.returnFlag(pl)
+    local flag = held[pl]
+    if not flag then return end
+    flag.handle.Transparency = flag.alpha
+    held[pl] = nil
+  end
+  function X.bindFlag(stand)
+    local d = D(stand)
+    local flag = d.parent and M.FindFirstChildOfClass(d.parent, "Flag")
+    local handle = flag and M.FindFirstChild(flag, "Handle")
+    if not handle or not D(handle).geo or not d.part then return end
+    local color = D(handle).geo.c
+    d.part.touched:connect(function(pl)
+      if pl ~= me or not pl.teamColor then return end
+      if pl.teamColor == color then
+        if held[pl] and held[pl].color ~= color then
+          X.returnFlag(pl)
+          fire(stand, "FlagCaptured", plrInst(pl))
+          ui.toast("Flag captured!")
+        end
+      elseif not held[pl] then
+        held[pl] = {handle = handle, alpha = handle.Transparency, color = color}
+        handle.Transparency = 1
+        ui.toast("Flag taken", "Return to your team's stand")
+      end
+    end)
+  end
+end
+GET.Chat = function(t, d, k)
+  if k == "Chat" then return function(_, part, message)
+    local speaker = isInst(part) and D(part).parent
+    ui.toast(speaker and D(speaker).name or "Chat", tostring(message))
+  end, true end
+  return nil, false
+end
+GET.FlagStand = function(t, d, k)
+  if k == "FlagCaptured" then return rsig(sig(t, k)), true end
+  return nil, false
+end
+GET.ReplicatedFirst = function(t, d, k)
+  if k == "RemoveDefaultLoadingScreen" then return function() d.removed = true end, true end
+  if k == "IsDefaultLoadingGuiRemoved" then return function() return d.removed == true end, true end
+  return nil, false
+end
 GET.DataModel = function(t, d, k)
   if k == "GetService" or k == "FindService" or k == "service" then return function(_, n)
       n = tostring(n) local s = svc[n] or tableServices[n] if s then return s end
@@ -1087,7 +1204,7 @@ table.insert(hooks.reparent, function(t, old, new)
   local d = D(t)
   -- parts are in the world only while they are in Workspace (not held in a tool or worn by a character)
   local live = new ~= nil and inPlay(t)
-  local list = { t } for _, x in ipairs(descendants(t)) do list[#list + 1] = x end
+  local list = descendants(t, { t })
   for _, x in ipairs(list) do local xd = D(x)
     if xd.geo and not xd.pl then if live then placeWorld(x) else unplace(x) end end
     if xd.cls == "ProximityPrompt" then regPrompt(x) end
@@ -1096,10 +1213,10 @@ table.insert(hooks.reparent, function(t, old, new)
   -- tools: in my character = in my hand
   if d.cls == "Tool" or d.cls == "HopperBin" then
     local mc = myChar()
-    if mc and old == mc and new ~= mc then fire(t, "Unequipped") out({ op = "held" }) end
+    if mc and old == mc and new ~= mc then fire(t, "Unequipped") if d.cls == "HopperBin" then fire(t, "Deselected") end out({ op = "held" }) end
     if mc and new == mc and old ~= mc then
       for _, x in ipairs(M.GetChildren(mc)) do if x ~= t and (D(x).cls == "Tool" or D(x).cls == "HopperBin") then setParent(x, X.__backpack(me)) end end
-      local h = M.FindFirstChild(t, "Handle") out({ op = "held", id = d.uid, node = d.node, grip = gripOf(d), model = toolModel(t), handle = h and D(h).uid or nil }) fire(t, "Equipped", mouse)
+      local h = M.FindFirstChild(t, "Handle") out({ op = "held", id = d.uid, node = d.node, grip = gripOf(d), model = toolModel(t), handle = h and D(h).uid or nil }) fire(t, "Equipped", mouse) if d.cls == "HopperBin" then fire(t, "Selected", mouse) end
     end
     if me then local bp = X.__backpack(me) if old == bp or new == bp or old == mc or new == mc then sendGear() end end
   end
@@ -1112,7 +1229,7 @@ table.insert(hooks.reparent, function(t, old, new)
   if d.cls == "Explosion" and live then explode(t) end
   if (d.cls == "Hint" or d.cls == "Message") and new == nil then if d.cls == "Hint" then ui.status("") end end
   if (d.cls == "Message" or d.cls == "Hint") and new ~= nil and d.props.Text and d.props.Text ~= "" then if d.cls == "Hint" then ui.status(d.props.Text) else ui.announce(d.props.Text, 5) end end
-  if new ~= nil then startReady(t) end
+  if new ~= nil then startReady(t, list) end
 end)
 X.__watchTouch = function(t) local d = D(t) if not d.part then return end d.part.touched:connect(function(pl) fire(t, "Touched", M.FindFirstChild(charOf(pl), "Left Leg")) end) end
 ---------------------------------------------------------------- start: build the game's objects from the Nest
@@ -1122,9 +1239,10 @@ rbxHooks.player = function(pd)
   local pl = pp(pd)
   plrInst(pl) charOf(pl)
   if pd.isMe then me = pl end
-  delay(0.2, function() if plrs[pl] then fire(plrs[pl], "CharacterAdded", charOf(pl)) fire(plrs[pl], "CharacterAppearanceLoaded", charOf(pl)) end end)
+  delay(0.2, function() if plrs[pl] then fire(plrs[pl], "CharacterAdded", charOf(pl)) fire(PlayersI, "PlayerSpawned", plrs[pl]) fire(plrs[pl], "CharacterAppearanceLoaded", charOf(pl)) end end)
 end
 rbxHooks.motion = function(pd, oldHealth, sample)
+  if sample.dead or pd.health <= 0 then X.returnFlag(pp(pd)) end
   local ch = chars[pp(pd)]
   local h = ch and M.FindFirstChild(ch, "Humanoid")
   if not h then return end
@@ -1144,7 +1262,7 @@ rbxHooks.motion = function(pd, oldHealth, sample)
   if math.abs(speed-(d.lastSpeed or 0)) > 0.05 then d.lastSpeed = speed fire(h,"Running",speed) end
   if oldHealth ~= pd.health then fire(h, "HealthChanged", pd.health) changed(h, "Health", pd.health) end
 end
-rbxHooks.respawn = function(pd) local pl = pp(pd) if plrs[pl] then fire(plrs[pl], "CharacterAdded", charOf(pl)) end end
+rbxHooks.respawn = function(pd) local pl = pp(pd) if plrs[pl] then fire(plrs[pl], "CharacterAdded", charOf(pl)) fire(PlayersI, "PlayerSpawned", plrs[pl]) end end
 rbxHooks.leave = function(pd) local pl = pp(pd) local w, c = plrs[pl], chars[pl] if c then D(c).noDestroy = nil setParent(c, nil) end if w then setParent(w, nil) end plrs[pl], chars[pl] = nil, nil end
 G.players.chatted:connect(function(pl, text) local w = plrs[pl] if w then fire(w, "Chatted", text) end end)
 rbxHooks.init = function(m)
@@ -1159,6 +1277,7 @@ rbxHooks.init = function(m)
   for _, s in ipairs(m.scripts or {}) do if s.node ~= nil then srcByNode[s.node] = s end end
   local used, promptsIn, autoSounds = {}, {}, {}
   for i, n in ipairs(m.tree or {}) do
+    if i % 1000 == 1 then stage("Building objects… " .. (i-1) .. " / " .. #m.tree) end
     local t
     if n.p == -1 then t = svc[n.c] or newInst(n.c, n.n) if not svc[n.c] then attach(t, gameI) end
     elseif (n.c == "StarterPlayerScripts" or n.c == "StarterCharacterScripts") and nodes[n.p] == svc.StarterPlayer then t = svc[n.c]
@@ -1170,6 +1289,7 @@ rbxHooks.init = function(m)
       if a.v ~= nil then local v = a.v if type(v) == "table" then v = n.c == "CFrameValue" and CFr(V(v[1], v[2], v[3]), a.rot) or V(v[1], v[2], v[3]) elseif n.c == "Color3Value" or n.c == "BrickColorValue" then v = n.c == "Color3Value" and hexC(v) or bcHex(v) end
         if n.c == "IntValue" and type(v) == "number" then v = math.floor(v) end if n.c == "Message" or n.c == "Hint" then d.props.Text = v else d.props.Value = v end end
       if a.off then d.props.Disabled = true if n.c == "ProximityPrompt" then d.props.Enabled = false end end
+      if a.targetPosition then d.props.Position = V(a.targetPosition[1], a.targetPosition[2], a.targetPosition[3]) end
       if a.sid then d.props.SoundId = a.sid end if a.vol then d.props.Volume = a.vol end if a.loop then d.props.Looped = true end
       if a.aid then d.props.AnimationId = a.aid end
       if a.grip then local g = a.grip d.props.Grip = CFr(V(g[1], g[2], g[3]), { g[4], g[5], g[6], g[7], g[8], g[9], g[10], g[11], g[12] }) end
@@ -1220,6 +1340,7 @@ rbxHooks.init = function(m)
   end
   for i, n in ipairs(m.tree or {}) do
     local meta, props = n.a or {}, D(nodes[i-1]).props
+    if n.c == "FlagStand" then X.bindFlag(nodes[i-1]) end
     if meta.ref ~= nil then props.Value = nodes[meta.ref] end
     for key, ref in pairs(meta.links or {}) do props[key] = nodes[ref] end
   end
@@ -1239,6 +1360,7 @@ rbxHooks.init = function(m)
   end
   -- found while building the tree: walking a big tree again costs seconds in the browser
   for _, x in ipairs(promptsIn) do if inWorld(x) then regPrompt(x) end end
+  stage("Preparing scripts…")
   startReady(gameI)
   for _, x in ipairs(autoSounds) do if D(x).cls == "Sound" and D(x).autoplay and (inPlay(x) or D(x).parent == svc.SoundService) then x:Play() end end
 end
@@ -1294,8 +1416,22 @@ do
   local function ud(u) if type(u) ~= "table" or not u.X then return nil end return { u.X.Scale or 0, u.X.Offset or 0, u.Y.Scale or 0, u.Y.Offset or 0 } end
   local function u1(u) if type(u) ~= "table" then return nil end return { u.Scale or 0, u.Offset or 0 } end
   local function img(s) s = tostring(s or "") return s:match("ast_%x%x%x%x%x%x%x%x%x%x") end
-  local function snap(t, pid)
-    local d, c = D(t), D(t).cls
+  -- Read the stored GUI properties directly and share the defaults by class.
+  -- Large interfaces otherwise traverse the full Instance inheritance chain per field.
+  local defaults = {}
+  local function snap(obj, pid)
+    local d, c = D(obj), D(obj).cls
+    if d.snapshot and d.snapshot.p == pid then return d.snapshot end
+    if not defaults[c] then
+      local fallback = {}
+      for k, fn in pairs(DEF) do fallback[k] = fn(c) end
+      defaults[c] = fallback
+    end
+    local t = setmetatable({}, { __index = function(_, k)
+      local value = d.props[k]
+      if value ~= nil then return value end
+      return defaults[c][k]
+    end })
     local n = { id = d.uid, p = pid, c = c, n = d.name:sub(1, 40) }
     if c == "ScreenGui" then n.vis = t.Enabled ~= false n.z = tonumber(t.DisplayOrder) or 0
     elseif isA(c, "GuiObject") then
@@ -1322,6 +1458,7 @@ do
       elseif c == "UIPadding" then n.pl = u1(t.PaddingLeft) n.pr = u1(t.PaddingRight) n.pt = u1(t.PaddingTop) n.pb = u1(t.PaddingBottom)
       else return nil end
     end
+    d.snapshot = n
     return n
   end
   local function send()
@@ -1336,7 +1473,10 @@ do
   end
   local function touches(t) local p = pg() return p ~= nil and isInst(t) and (t == p or M.IsDescendantOf(t, p)) end
   hooks.reparent[#hooks.reparent + 1] = function(t, old, new) if GC[D(t).cls] and (touches(old) or touches(new) or touches(t)) then send() end end
-  X.onChange = function(t, k) local c = D(t).cls if GC[c] and touches(t) then send() end end
+  X.onChange = function(t, k)
+    local d = D(t)
+    if GC[d.cls] then d.snapshot = nil if touches(t) then send() end end
+  end
   guiEvent = function(m)
     if m.ev == "screen" then screen = V2n(tonumber(m.w) or 1280, tonumber(m.h) or 720) return end
     local t = byUid[tonumber(m.id) or -1] if not t or not touches(t) then return end
@@ -1398,6 +1538,7 @@ do
 end
 rbxHooks.event = function(m)
   local t = m.t
+  if t == "focus" then if m.active then focused:fire() else blurred:fire() end return end
   if t == "arrived" and me then
     local h = M.FindFirstChild(charOf(me), "Humanoid")
     if h then fire(h, "MoveToFinished", m.success) end
@@ -1415,7 +1556,7 @@ rbxHooks.event = function(m)
     local mm = rawget(mouse, "__m")
     if m.hit then mm.hit = V(m.hit[1], m.hit[2], m.hit[3]) end if m.origin then mm.origin = V(m.origin[1], m.origin[2], m.origin[3]) end
     mm.target = m.target and byPid[m.target] or nil
-    if t == "aim" then mouseFire("Move") return end
+    if t == "aim" then mouseFire("Move") pointerChanged:fire({ UserInputType = "MouseMovement", Position = V(mouse.X or 0, mouse.Y or 0, 0) }, false) return end
     local tool = byUid[m.id]
     if m.down then mouseFire("Button1Down") if tool and tool.Enabled ~= false and not D(tool).props.ManualActivationOnly then fire(tool, "Activated") end
     else mouseFire("Button1Up") if tool then fire(tool, "Deactivated") end end
@@ -1461,9 +1602,20 @@ R.table = setmetatable({ find = function(t, v, init) for i = init or 1, #t do if
   getn = function(t) return #t end, foreach = function(t, f) for k, v in pairs(t) do f(k, v) end end }, { __index = table })
 R.typeof = function(v) if isV(v) then return "Vector3" elseif getmetatable(v) == C3 then return "Color3" elseif isCF(v) then return "CFrame" elseif isInst(v) then return "Instance" elseif getmetatable(v) == BCm then return "BrickColor" elseif getmetatable(v) == V2 then return "Vector2" end return type(v) end
 R.wait = function(s) local t0 = time() wait(s or 0.03) return time() - t0, time() end R.spawn = function(f) spawn(f) end R.delay = function(s, f) delay(s, f) end
+-- Only support profiling markers. The Lua debug library remains private.
+R.debug = { profilebegin = function() end, profileend = function() end }
+R.Spawn = R.spawn R.Delay = R.delay R.Wait = R.wait
 R.task = { wait = function(s) local t0 = time() wait(s or 0.03) return time() - t0 end, spawn = function(f, ...) if type(f) == "thread" then error("task.spawn with a thread is not supported yet", 2) end spawn(f, ...) end,
   defer = function(f, ...) spawn(f, ...) end, delay = function(s, f, ...) delay(s, f, ...) end, cancel = function() end, synchronize = function() end, desynchronize = function() end }
-R.elapsedTime = time R.ElapsedTime = time R.time = time R.version = function() return "eggverse" end R.settings = function() return stub("Settings") end R.UserSettings = function() return stub("UserSettings") end
+R.elapsedTime = time R.ElapsedTime = time R.time = time R.version = function() return "eggverse" end R.settings = function() return stub("Settings") end
+do
+  local settings = { ComputerMovementMode = "KeyboardMouse", TouchMovementMode = "Thumbstick",
+    ComputerCameraMovementMode = "Classic", MouseSensitivity = 1, RotationType = "MovementRelative",
+    Changed = rsig(newSignal()), GetPropertyChangedSignal = function() return rsig(newSignal()) end }
+  local user = { GameSettings = settings, UserGameSettings = settings }
+  function user:GetService(name) return self[name] or stub(name) end
+  R.UserSettings = function() return user end
+end
 R.printidentity = function() print("Current identity is 2") end R.stats = function() return stub("Stats") end
 R.utf8 = utf8
 string.split = function(s, sep) local r = {} sep = sep or "," if sep == "" then for i = 1, #s do r[i] = s:sub(i, i) end return r end for piece in (s .. sep):gmatch("(.-)" .. sep:gsub("%p", "%%%0")) do r[#r + 1] = piece end return r end

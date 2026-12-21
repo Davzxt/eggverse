@@ -26,6 +26,8 @@ assert.deepEqual(gear().map(o=>o.id),ids);
 assert.equal(ops.find(o=>o.op==='held').model[0].mesh,'mesh_1');
 send({t:'act',id:ids[0],down:true});
 assert(ops.some(o=>o.text==='rbxassetid://12345'),JSON.stringify(ops.slice(-2)).slice(-350));
+send({t:'run',name:'Drop copy',source:'game.Players.LocalPlayer.Character.Rod0.Handle:Clone().Parent = workspace'});
+assert(ops.some(o=>o.op==='new' && o.part.shape==='mesh' && o.part.mesh==='mesh_1'));
 console.log('Tools passed');
 
 // A small original place in XML, including a mesh used only by a tool.
@@ -90,3 +92,51 @@ step({t:'click',event:'RightMouseClick',pid:1,distance:10});
 step({t:'click',event:'RightMouseClick',pid:1,distance:5});
 for(const text of ['right','hp75','donetrue','jumped']) assert.equal(events.filter(o=>o.text===text).length,1,text);
 console.log('XML conversion, GUI, Humanoid and ClickDetector passed');
+
+// Loading runs through the first yield. Modules stay lazy and event handlers stay active.
+require('../../site/js/lua.js');
+const legacy = EggLua.luau(`
+export type Options = {
+  value: boolean?,
+  handler: () -> ()
+}
+local settings = {} :: Options
+local function test(callback: (() -> ())): (boolean, boolean)
+  local v = if true then false else true
+  for key: string, entry: {[string]: any} in pairs({}) do print(key) end
+  return v, if true then false else true
+end
+local a,b=test()
+assert(a == false and b == false)
+local folder = Instance.new("Folder")
+local child = Instance.new("Folder", folder)
+child.Name = "Child"
+local ref = Instance.new("ObjectValue", folder)
+ref.Value = child
+local copy = folder:Clone()
+assert(copy.ObjectValue.Value == copy.Child and copy.Child ~= child)
+script.Parent.Selected:connect(function(mouse) assert(mouse.Move) print("selected") end)
+script.Parent.Deselected:connect(function() print("deselected") end)
+print("initialized")
+while true do task.wait() end
+`);
+const stages=[], batches=[];
+const vm=require('../../site/js/lua-core.js').create(fengari, batch=>batches.push(...batch), {
+  progress: msg=>stages.push(msg)
+});
+const initError=vm.dispatch({t:'init',tree:[
+  {c:'StarterPack',n:'StarterPack',p:-1},{c:'HopperBin',n:'Legacy',p:0},
+  {c:'LocalScript',n:'Use',p:1},{c:'ModuleScript',n:'Later',p:1}
+],scripts:[{name:'Use',node:2,source:legacy},{name:'Later',node:3,source:'error("lazy")'}],
+players:[{id:'me',name:'Tester',isMe:true,x:0,y:0,z:0}],parts:[]});
+assert.equal(initError,undefined);
+assert.equal(stages.at(-1),'Starting scripts…');
+assert.deepEqual(batches.filter(o=>o.op==='error'),[]);
+assert(batches.some(o=>o.text==='initialized'));
+vm.dispatch({t:'equip',id:batches.find(o=>o.op==='gear').tools[0].id});
+vm.dispatch({t:'equip',id:0});
+for(const text of ['selected','deselected']) assert(batches.some(o=>o.text===text),text);
+const surface=item('SurfaceGui','Sign','',item('Script','Child','<ProtectedString name="Source">print(1)</ProtectedString>'));
+const sign=EggRbx.convert(new TextEncoder().encode('<roblox version="4">'+item('Workspace','Workspace','',pad+surface)+'</roblox>'),'Sign.rbxlx').data;
+assert.equal(sign.tree[sign.tree[sign.scripts[0].node].p].c,'SurfaceGui');
+console.log('Startup, Luau annotations, clone references and legacy gear passed');

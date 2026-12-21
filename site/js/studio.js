@@ -96,14 +96,36 @@ window.EggUserNests.ready().then(function () {
   }
   /* ---------------- import from Roblox Studio files (read on this device) ---------------- */
   $('rbxBtn').addEventListener('click', function (e) { if (!$('rbxOk').checked) { e.preventDefault(); $('rbxMsg').textContent = 'Tick the box first: only import things you made or may use.'; } });
+  function convertPlace(buffer, name) {
+    // XML requires DOMParser. Move the expensive binary decoder off the UI thread.
+    if (!window.Worker || new TextDecoder().decode(buffer.slice(0, 8)) !== '<roblox!') {
+      return window.EggRbx.convert(buffer, name);
+    }
+    return new Promise(function (resolve, reject) {
+      var decoder = new Worker('/js/rbx-worker.js');
+      decoder.onmessage = function (event) {
+        decoder.terminate();
+        if (event.data.error) reject(new Error(event.data.error));
+        else resolve(event.data);
+      };
+      decoder.onerror = function (event) {
+        decoder.terminate();
+        reject(new Error(event.message || 'Decoder could not start. Reload and retry.'));
+      };
+      decoder.postMessage({ buffer: buffer, name: name }, [buffer]);
+    });
+  }
   $('rbxImp').onchange = function () {
     var f = this.files[0]; this.value = ''; if (!f) return;
     if (f.size > 60e6) { $('rbxMsg').textContent = 'That file is too big (60 MB max).'; return; }
     $('rbxMsg').textContent = 'Converting…';
+    this.disabled = true;
+    var target = proj;
     var r = new FileReader();
-    r.onload = function () {
-      setTimeout(function () {
-        var res; try { res = window.EggRbx.convert(r.result, f.name); } catch (e) { $('rbxMsg').textContent = 'Could not import: ' + e.message; return; }
+    r.onload = async function () {
+      try {
+        var res = await convertPlace(r.result, f.name);
+        if (target !== proj) throw new Error('The project changed during import. Please retry.');
         $('rbxMsg').textContent = '';
         var isModel = /\.rbxmx?$/i.test(f.name), base = f.name.replace(/\.[^.]+$/, '').slice(0, 40);
         if (isModel && proj) {
@@ -120,9 +142,10 @@ window.EggUserNests.ready().then(function () {
           store = UN.projects(); store.projects[p.id] = p; UN.saveProjects(store); openProject(p);
         }
         res.report.forEach(function (l, i) { out(l, i > 0 && /left out|did not fit|not imported/i.test(l)); });
-      }, 30);
+      } catch (e) { $('rbxMsg').textContent = 'Could not import: ' + e.message; }
+      finally { $('rbxImp').disabled = false; }
     };
-    r.onerror = function () { $('rbxMsg').textContent = 'Could not read the file.'; };
+    r.onerror = function () { $('rbxImp').disabled = false; $('rbxMsg').textContent = 'Could not read the file.'; };
     r.readAsArrayBuffer(f);
   };
 

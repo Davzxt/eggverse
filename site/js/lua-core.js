@@ -9,8 +9,8 @@
   'use strict';
 
   var PRELUDE = [
-    'local out, reset, compile = __out, __reset, __compile',
-    '__out, __reset, __compile = nil, nil, nil',
+    'local out, reset, compile, stage = __out, __reset, __compile, __stage',
+    '__out, __reset, __compile, __stage = nil, nil, nil, nil',
     'local unpack, pack, insert, remove = table.unpack, table.pack, table.insert, table.remove',
     'local co_create, co_resume, co_status, co_running, co_yield = coroutine.create, coroutine.resume, coroutine.status, coroutine.running, coroutine.yield',
     'local clock = 0',
@@ -132,6 +132,7 @@
     '    local d = { id = 100000 + created, name = tostring(o.name or "Part"):sub(1, 40), w = s.x, h = s.y, d = s.z, x = c.x - s.x / 2, y = c.y - s.y / 2, z = c.z - s.z / 2,',
     '      c = (type(o.color) == "string" and o.color:match("^#%x%x%x%x%x%x$")) and o.color or "#a3a2a5", noCollide = o.collide == false, invisible = o.visible == false, kill = o.deadly and true or false }',
     '    if o.shape == "wedge" or o.shape == "cwedge" or o.shape == "ball" or o.shape == "cyl" then d.shape = o.shape end',
+    '    if o.shape == "mesh" and type(o.mesh) == "string" and o.mesh:match("^mesh_%w+$") then d.shape, d.mesh = "mesh", o.mesh end',
     '    if o.alpha then d.alpha = math.max(0, math.min(1, tonumber(o.alpha) or 1)) end if o.climb then d.climb = true end if o.smooth then d.smooth = true end',
     '    parts[d.id] = d',
     '    if type(o.rot) == "table" or d.shape then local p = proxy(d) local rs = isvec(o.realSize) and o.realSize or s methods.place(p, c.x, c.y, c.z, o.rot, rs.x, rs.y, rs.z) end',
@@ -239,6 +240,7 @@
     '        if not fn then out({ op = "error", text = err, script = s.name }) else insert(tasks, { co = co_create(fn), at = 0, args = pack(), script = s.name }) end',
     '      end',
     '    end',
+    '    stage("Starting scripts…")',
     '    runReady()',
     '    for _, d in pairs(players) do added:fire(pp(d)) end',
     '  elseif t == "run" then',
@@ -279,6 +281,7 @@
       depth = depth || 0;
       if (v === null || v === undefined || depth > 8) lua.lua_pushnil(L);
       else if (typeof v === 'boolean') lua.lua_pushboolean(L, v);
+      else if (typeof v === 'number' && (v | 0) === v) lua.lua_pushinteger(L, v);
       else if (typeof v === 'number') lua.lua_pushnumber(L, v);
       else if (typeof v === 'string') lua.lua_pushstring(L, S(v));
       else if (Array.isArray(v)) { lua.lua_createtable(L, v.length, 0); for (var i = 0; i < v.length; i++) { push(v[i], depth + 1); lua.lua_rawseti(L, -2, i + 1); } }
@@ -307,6 +310,8 @@
     lua.lua_setglobal(L, S('__out'));
     lua.lua_pushjsfunction(L, function (L2) { used = 0; inUser = lua.lua_toboolean(L2, 1); return 0; });
     lua.lua_setglobal(L, S('__reset'));
+    lua.lua_pushjsfunction(L, function (L2) { if (opts.progress) opts.progress(lua.lua_tojsstring(L2, 1)); return 0; });
+    lua.lua_setglobal(L, S('__stage'));
     // compile(source, chunkname, env): text only, never bytecode
     lua.lua_pushjsfunction(L, function (L2) {
       var src = lauxlib.luaL_checklstring(L2, 1), name = lauxlib.luaL_checklstring(L2, 2);
@@ -327,8 +332,14 @@
       used = 0; inUser = false;
       lua.lua_getglobal(L, S('__dispatch'));
       push(msg);
-      if (lua.lua_pcall(L, 1, 0, 0) !== lua.LUA_OK) { outbox.push({ op: 'error', text: String(lua.lua_tojsstring(L, -1)) }); lua.lua_pop(L, 1); }
+      var failure;
+      if (lua.lua_pcall(L, 1, 0, 0) !== lua.LUA_OK) {
+        failure = String(lua.lua_tojsstring(L, -1));
+        outbox.push({ op: 'error', text: failure });
+        lua.lua_pop(L, 1);
+      }
       if (outbox.length) { var o = outbox; outbox = []; onOut(o); }
+      return failure;
     }
     return { dispatch: dispatch };
   }
