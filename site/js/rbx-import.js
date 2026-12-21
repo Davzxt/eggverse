@@ -412,7 +412,7 @@
     function addNode(id, parentIdx, inWorld) {
       var o = inst[id]; if (!o || id === terrainFolder || id === meshFolder) return;
       if (DROP[o.cls] || o.cls === 'Team' || o.cls === 'Teams') return;
-      if (GUI.test(o.cls) && !GUIKEEP.test(o.cls)) { counts.guiOther++; return; }
+      if (GUI.test(o.cls) && !GUIKEEP.test(o.cls)) { counts.guiOther++; }
       if (tree.length >= MAX_NODES) { counts.nodesCut++; return; }
       if (o.cls === 'KeyframeSequence') { if (anims.length < MAX_ANIMS) { var an = animOf(inst, children, id); if (an) { anims.push(an); counts.anims++; } } return; }
       var pr = o.props, node = { c: o.cls, n: String(pr.Name || o.cls).slice(0, 60), p: parentIdx }, idx = tree.length;
@@ -535,7 +535,7 @@
     if (counts.anims) report.push(counts.anims + ' animations saved in the file were converted for the Eggo.');
     if (counts.sounds) report.push(counts.sounds + ' sounds kept. Their audio is not inside the file: link your own audio files to them in Settings → Sounds.');
     if (counts.clamped) report.push(counts.clamped + ' parts were bigger than 1024 studs and were cut down.');
-    if (counts.out) report.push(counts.out + ' parts were too far away (more than 4000 studs) and were left out.');
+    if (counts.out) report.push(counts.out + ' parts were too far away (more than 4000 studs) and are preserved in the tree but not rendered.');
     if (counts.dropped) report.push(counts.dropped + ' smaller parts were left out: a Nest can have 50,000 parts.');
     if (terrain) report.push('Terrain imported: ' + terrain.n.join(' × ') + ' voxels of ' + terrain.r + ' studs.');
     else if (counts.terrainBad) report.push('The exported terrain could not be read (' + counts.terrainBad + '). Export it again.');

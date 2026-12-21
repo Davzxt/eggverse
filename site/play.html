@@ -135,22 +135,16 @@
 </dialog>
 <div id="fps" hidden></div>
 
-<div id="loading" class="modal">
-  <div class="win load">
-    <div class="wtitle" id="loadTitle">Eggverse</div>
-    <div class="wbody">
-      <div id="loadPic"></div>
-      <p id="loadBlurb"></p>
-      <div class="bar"><div id="loadBar"></div></div>
-      <p id="loadMsg">Hatching the world…</p>
-      <button id="go" class="bigplay" hidden>Play</button>
-      <div id="help" class="help">
-        <p class="only-desk"><b>WASD</b> move · <b>Space</b> jump · <b>right-drag</b> turn camera · <b>wheel</b> zoom · <b>Shift</b> lock mouse · <b>1-5</b> tools · <b>/</b> chat · <b>Esc</b> menu</p>
-        <p class="only-touch">Left thumb: move · Right thumb: turn camera · Pinch: zoom · Tap a tool, then tap the world</p>
-      </div>
-    </div>
+<section id="loading" aria-labelledby="loadTitle">
+  <div class="loadInfo">
+    <h1 id="loadTitle">Eggverse</h1>
+    <div id="loadAuthor"></div>
+    <div id="loadMsg" role="status">Opening world…</div>
+    <a id="loadRetry" hidden href="">Retry</a>
+    <a id="loadBack" hidden href="/games.html">Leave</a>
   </div>
-</div>
+  <div id="loadDial"><span>Loading…</span><button id="go" hidden>Play</button></div>
+</section>
 
 <noscript><p style="padding:20px;color:#fff">Eggverse needs JavaScript to run.</p></noscript>
 <script src="/js/config.js"></script>

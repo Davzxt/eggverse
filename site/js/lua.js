@@ -12,8 +12,19 @@
       if (worker) return true;
       A = adapter;
       try { worker = new Worker('/js/lua-worker.js'); } catch (e) { A.log('Scripts could not start: ' + e.message, true); return false; }
-      worker.onmessage = function (e) { if (e.data && e.data.t === 'out') apply(e.data.ops); };
-      worker.onerror = function (e) { A.log('Script engine error: ' + (e.message || 'the script engine did not load') + (e.filename ? ' (' + String(e.filename).split('/').pop() + ':' + e.lineno + ')' : '') + '. Reload the page; if it stays, clear this site\'s data.', true); };
+      function fail(err) {
+        A.log(err.message, true);
+        if (A.initialized) A.initialized(err.message);
+      }
+      worker.onmessage = function (e) {
+        var m = e.data;
+        try {
+          if (m.t === 'out') apply(m.ops);
+          if (m.t === 'progress' && A.progress) A.progress(m.message);
+          if (m.t === 'initialized' && A.initialized) A.initialized(m.error);
+        } catch (err) { fail(err); }
+      };
+      worker.onerror = function (e) { fail(new Error('Script engine error: ' + (e.message || 'the script engine did not load') + (e.filename ? ' (' + String(e.filename).split('/').pop() + ':' + e.lineno + ')' : '') + '. Reload the page; if it stays, clear this site\'s data.')); };
       // Roblox-style code (Luau) becomes plain Lua here, on this device
       scripts = scripts.map(function (s) { var q = { name: s.name, source: luau(s.source) }; if (s.cls) q.cls = s.cls; if (s.node != null) q.node = s.node; return q; });
       var init = { t: 'init', scripts: scripts, saved: A.saved || {}, players: actors.map(pinfo), teams: A.teams || [], tree: A.tree || null, anims: A.anims || [], sounds: A.sounds || {},
@@ -25,7 +36,7 @@
       modulesFor(scripts.map(function (s) { return s.source; }).join('\n')).then(function (mods) {
         init.modules = mods; worker.postMessage(init);
         ready = true; queue.forEach(function (m) { worker.postMessage(m); }); queue = [];
-      });
+      }).catch(fail);
       return true;
     },
     running: function () { return !!worker; },
@@ -51,6 +62,7 @@
     playerAdded: function (a) { post({ t: 'padd', p: pinfo(a) }); },
     playerRemoved: function (a) { post({ t: 'prem', id: lid(a) }); },
     chat: function (a, text) { post({ t: 'chat', id: lid(a), text: String(text) }); },
+    focus: function (active) { post({ t: 'focus', active: active }); },
     key: function (key, down) { post({ t: 'key', key: String(key), down: !!down }); },
     teamChanged: function (a) { post({ t: 'team', id: lid(a), team: a.team ? { name: a.team.name, color: a.team.color } : null }); },
     // tools and the mouse (Roblox-style games)
@@ -121,11 +133,37 @@
     // keep long strings and comments untouched
     src = src.replace(/--\[(=*)\[[\s\S]*?\]\1\]|\[(=*)\[[\s\S]*?\]\2\]|--[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g, function (m) { strs.push(m); return '\u0001' + (k++) + '\u0002'; });
     src = src.replace(/`([^`\n]*)`/g, function (m, body) { return '(' + ('"' + body.replace(/"/g, '\\"').replace(/\{([^{}]+)\}/g, '" .. tostring($1) .. "') + '"') + ')'; });
+    // Strip balanced multi-line type declarations, retaining diagnostic line numbers.
+    var depth = 0, alias = false;
+    src = src.split('\n').map(function (line) {
+      if (!alias && !/^\s*(?:export\s+)?type\s+\w+(?:<[^>]*>)?\s*=/.test(line)) return line;
+      for (var i = 0; i < line.length; i++) {
+        if ('({['.includes(line[i])) depth++;
+        if (')}]'.includes(line[i])) depth = Math.max(0, depth - 1);
+      }
+      alias = depth > 0 || /[=|&]\s*$/.test(line);
+      return '';
+    }).join('\n');
     src = compound(src);
-    src = src.replace(/^[ \t]*(export[ \t]+)?type[ \t]+[A-Za-z_]\w*(<[^>]*>)?[ \t]*=.*$/gm, function (m) { return '-- ' + m.trim(); });
+    src = src.replace(/\bfor[ \t]+([^\n=]+?)[ \t]+in\b/g, function (_, vars) {
+      return 'for ' + vars.replace(/(\w+)[ \t]*:[ \t]*(?:\{[^}]*\}|[\w.]+\??)/g, '$1') + ' in';
+    });
+    src = src.replace(/([,(][ \t]*)if\s+([^\n]+?)\s+then\s+([^\n]+?)\s+else\s+([^()\n]+?)\)/g,
+      '$1(function() if $2 then return $3 else return $4 end end)())');
+    // Return from the selected branch so nil and false are preserved.
+    src = src.replace(/([=,]|\breturn)[ \t]+if[ \t]+([^\n]+?)[ \t]+then\s+([^\n;]+?(?:\r?\n[ \t]+[^\n;]+?){0,3}?)[ \t]+else[ \t]+([^\n;]+?)([ \t]*(?:\x01\d+\x02)?[ \t]*\r?)$/gm,
+      function (_, head, cond, yes, no, tail) {
+        if (tail.trim() && !/^--/.test(strs[Number(tail.trim().slice(1,-1))])) { no += tail; tail = ''; }
+        if (no.endsWith(',')) { no = no.slice(0,-1); tail = ',' + tail; }
+        return head + ' (function() if ' + cond + ' then return ' + yes + ' else return ' + no + ' end end)()' + tail;
+      });
+    src = src.replace(/(\w)\.(\x01(\d+)\x02)/g, function (m, obj, key, i) {
+      return /^["']/.test(strs[i]) ? obj + '[' + key + ']' : m;
+    });
     src = src.replace(/\blocal[ \t]+([A-Za-z_]\w*)[ \t]*:[ \t]*[^=\n]+?[ \t]*(?==|\n|$)/g, 'local $1 ');
-    src = src.replace(/([\w)\]])[ \t]*::[ \t]*[A-Za-z_][\w.]*(<[^>\n]*>)?\??(?![ \t]*::)/g, '$1'); // (x :: Type) casts
-    src = src.replace(/(function[ \t]*[\w.:]*[ \t]*\()([^)]*)\)([ \t]*:[ \t]*[A-Za-z_][\w.]*(<[^>\n]*>)?\??)?/g, function (m, head, params) { return head + params.replace(/([A-Za-z_]\w*|\.\.\.)[ \t]*:[ \t]*[^,]+/g, '$1') + ')'; });
+    src = src.replace(/([\w)\]}])[ \t]*::[ \t]*(?:[A-Za-z_][\w.]*(?:<[^>\n]*>)?|\{[^}\n]*\}|\(\([^()\n]*\)\s*->\s*\([^()\n]*\)\))\??(?![\w.]|[ \t]*::)/g, '$1'); // (x :: Type) casts
+    src = src.replace(/(\w+)[ \t]*:[ \t]*\(\([^()\n]*\)[ \t]*->[ \t]*\([^()\n]*\)\)\??/g, '$1');
+    src = src.replace(/(function[ \t]*[\w.:]*[ \t]*\()([^)]*)\)([ \t]*:[ \t]*(?:\([^()\n]*\)|\{[^}\n]*\}|[A-Za-z_][\w.]*(?:<[^>\n]*>)?\??)(?:[ \t]*\|[ \t]*[\w.]+\??)*)?/g, function (m, head, params) { return head + params.replace(/([A-Za-z_]\w*|\.\.\.)[ \t]*:[ \t]*[^,]+/g, '$1') + ')'; });
     // Luau permits direct iteration over tables. Keep iterator triples intact.
     src = src.replace(/\b(for[ \t]+[A-Za-z_]\w*(?:[ \t]*,[ \t]*[A-Za-z_]\w*)*[ \t]+in[ \t]+)([^\n;]+?)[ \t]+do\b/g,
       function (_, head, expr) { return head + '__eggIter(' + expr + ') do'; });

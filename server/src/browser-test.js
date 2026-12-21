@@ -125,8 +125,11 @@ async function run() {
       await EggUserNests.flush();
     });
     await page.goto(base + '/play.html?nest=local:check');
+    await page.waitForSelector('#go:visible');
+    assert.equal(await page.textContent('#loadMsg'), 'Ready');
+    assert.equal(await page.locator('#gui .g-TextLabel').count(), 2);
     await page.click('#go');
-    await page.waitForSelector('#gui .g-TextLabel');
+    assert.equal(await page.locator('#loading').count(), 0);
     await page.waitForSelector('#prompt:visible');
     const bounds = await page
       .locator('#gui .g-TextLabel')
@@ -142,6 +145,16 @@ async function run() {
     await page.locator('#gui').getByText('Done').waitFor();
     assert.deepEqual(errors, []);
     console.log('Studio to player, grid, short tap, long press passed');
+    await page.route('**/js/lua-worker.js', (route) => route.fulfill({
+      contentType: 'text/javascript',
+      body: "self.onmessage = () => self.postMessage({ t: 'initialized', error: 'Test failure' });",
+    }));
+    await page.reload();
+    await page.waitForSelector('#loadRetry:visible');
+    assert.match(await page.textContent('#loadMsg'), /Test failure/);
+    assert.equal(await page.locator('#go').isVisible(), false);
+    assert.deepEqual(errors, []);
+    console.log('Worker failure keeps Play locked and provides retry');
   } finally {
     await browser.close();
   }
