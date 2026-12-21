@@ -53,7 +53,11 @@
       var list = kids.filter(function (k) { return k.c === 'UIListLayout'; })[0], corner = kids.filter(function (k) { return k.c === 'UICorner'; })[0],
         stroke = kids.filter(function (k) { return k.c === 'UIStroke'; })[0], pad = kids.filter(function (k) { return k.c === 'UIPadding'; })[0];
       var p = n.pos || [0, 0, 0, 0], z = n.size || [0, 100, 0, 100], an = n.an || [0, 0];
+      var grid = kids.find(function (k) { return k.c === 'UIGridLayout'; });
+      var scale = kids.find(function (k) { return k.c === 'UIScale'; });
+      var aspect = kids.find(function (k) { return k.c === 'UIAspectRatioConstraint'; });
       var inList = el.parentNode && el.parentNode._list;
+      if (el.parentNode._grid) z = [1,0,1,0];
       var css = (inList ? 'position:relative;flex:none;' : 'position:absolute;left:' + len(p[0], p[1]) + ';top:' + len(p[2], p[3]) + ';') +
         'width:' + len(z[0], z[1]) + ';height:' + len(z[2], z[3]) + ';box-sizing:border-box;' +
         'transform:' + (inList ? '' : 'translate(' + (-an[0] * 100) + '%,' + (-an[1] * 100) + '%) ') + 'rotate(' + (+n.rot || 0) + 'deg);' +
@@ -73,8 +77,19 @@
         if (n.c === 'TextBox') css += 'text-align:' + (n.xa || 'center').toLowerCase() + ';';
       }
       if (n.c === 'TextButton' || n.c === 'ImageButton') css += 'cursor:pointer;';
+      if (grid) {
+        var cell = grid.cell, gap = grid.gap, vertical = grid.dir === 'Vertical';
+        var count = grid.limit > 0 ? Math.max(1, Math.min(1500, grid.limit | 0)) : 'auto-fill';
+        var w = len(cell[0], cell[1]), h = len(cell[2], cell[3]);
+        css += 'display:grid;align-content:start;justify-content:start;gap:' + len(gap[2],gap[3]) + ' ' + len(gap[0],gap[1]) + ';';
+        css += vertical ? 'grid-auto-flow:column;grid-template-rows:repeat(' + count + ',' + h + ');grid-auto-columns:' + w + ';'
+                        : 'grid-template-columns:repeat(' + count + ',' + w + ');grid-auto-rows:' + h + ';';
+      }
+      if (aspect && aspect.ratio > 0) css += 'aspect-ratio:' + (+aspect.ratio) + ';' + (aspect.byHeight ? 'width:auto;' : 'height:auto;');
+      if (scale) css += 'scale:' + Math.max(0, Math.min(100, scale.scale)) + ';transform-origin:' + (an[0]*100) + '% ' + (an[1]*100) + '%;';
+      if (n.c === 'CanvasGroup') css += 'opacity:' + Math.max(0,1-n.transparency) + ';';
       if (!n.vis) css += 'display:none;';
-      s.cssText = css; el.hidden = !n.vis; el._list = !!list;
+      s.cssText = css; el.hidden = !n.vis; el._list = !!(list || grid); el._grid = !!grid;
       if (el._txt) el._txt.textContent = n.text || '';
       if (n.c === 'TextBox') { if (document.activeElement !== el) el.value = n.text || ''; el.placeholder = n.ph || ''; }
       if (el._img) { var src = n.img && opt.assetUrl ? opt.assetUrl(n.img) : ''; if (el._img.getAttribute('src') !== src) { if (src) el._img.src = src; else el._img.removeAttribute('src'); } el._img.style.cssText = 'width:100%;height:100%;object-fit:fill;display:' + (src ? 'block' : 'none') + ';opacity:' + (1 - (n.it || 0)) + ';pointer-events:none'; }

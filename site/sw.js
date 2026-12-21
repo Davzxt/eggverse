@@ -1,10 +1,10 @@
 /* Eggverse service worker: offline play and fast start. Bump VERSION on every deploy. */
-var VERSION = 'eggverse-0.8.0-2';
+var VERSION = 'eggverse-0.8.0-3';
 var CORE = ['/', '/index.html', '/games.html', '/catalog.html', '/character.html', '/download.html', '/about.html', '/play.html', '/404.html', '/studio.html', '/profile.html', '/mod.html', '/docs.html', '/status.html', '/js/status.js',
   '/css/site.css', '/css/play.css', '/css/studio.css', '/data/catalog.json', '/manifest.webmanifest',
-  '/js/config.js', '/js/shell.js', '/js/store.js', '/js/eggo.js', '/js/nests.js', '/js/net.js', '/js/game.js', '/js/site.js', '/js/pwa.js',
+  '/js/config.js', '/js/shell.js', '/js/store.js', '/js/eggo.js', '/js/nests.js', '/js/net.js', '/js/town.js', '/js/game.js', '/js/site.js', '/js/pwa.js',
   '/js/home.js', '/js/games.js', '/js/catalog.js', '/js/character.js', '/js/download.js',
-  '/js/filter.js', '/js/usernest.js', '/js/terrain.js', '/js/gui.js', '/tools/eggverse-terrain-export.lua', '/tools/eggverse-mesh-export.lua', '/js/lua.js', '/js/lua-core.js', '/js/lua-worker.js', '/js/studio.js', '/js/studio-templates.js', '/js/rbx-import.js', '/js/lua-roblox.js', '/admin.html', '/js/profile.js', '/js/mod.js', '/vendor/fengari-web.js',
+  '/js/filter.js', '/js/usernest.js', '/js/terrain.js', '/js/gui.js', '/tools/eggverse-terrain-export.lua', '/tools/eggverse-mesh-export.lua', '/js/lua.js', '/js/lua-core.js', '/js/lua-worker.js', '/js/studio.js', '/js/studio-templates.js', '/vendor/fzstd.js', '/js/rbx-import.js', '/js/lua-roblox.js', '/admin.html', '/js/profile.js', '/js/mod.js', '/vendor/fengari-web.js',
   '/icons/icon-192.png', '/icons/icon-512.png', '/icons/maskable-512.png', '/icons/apple-touch-icon.png', '/icons/favicon-32.png'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(VERSION).then(function (c) { return c.addAll(CORE.map(function (u) { return new Request(u, { cache: 'reload' }); })); }).then(function () { return self.skipWaiting(); }));

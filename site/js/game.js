@@ -39,6 +39,14 @@
 
   /* ---------------- world ---------------- */
   var world = nest.build(), boxes = world.boxes, spawn = world.spawn.slice(), movers = boxes.filter(function (b) { return b.mover; });
+  var gravity = 115, initialMotion = {};
+  (nest.tree || []).forEach(function (node) {
+    if (node.p === -1 && node.a && (node.c === 'Workspace' || node.c === 'StarterPlayer')) {
+      Object.assign(initialMotion, node.a);
+    }
+  });
+  var importedPhysics = initialMotion.Gravity != null || initialMotion.CharacterJumpPower != null || initialMotion.CharacterUseJumpPower != null || initialMotion.CharacterJumpHeight != null;
+  if (importedPhysics) gravity = Math.min(1000, initialMotion.Gravity == null ? 196.2 : initialMotion.Gravity);
   movers.forEach(function (b) { b.hidden = true; });
   var glassy = boxes.filter(function (b) { return b.glassy; });
   var PLACE_KEY = 'eggverse_place_' + nest.id;
@@ -61,6 +69,10 @@
     var t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain(); o.connect(g); g.connect(master());
     function env(a, d) { g.gain.setValueAtTime(a, t); g.gain.exponentialRampToValueAtTime(.001, t + d); o.start(t); o.stop(t + d + .02); }
     if (type === 'jump') { o.type = 'square'; o.frequency.setValueAtTime(240, t); o.frequency.exponentialRampToValueAtTime(600, t + .12); env(.05, .15); }
+    else if (type === 'step' || type === 'land') {
+      o.type = 'triangle'; o.frequency.setValueAtTime(type === 'step' ? 145 : 100, t);
+      o.frequency.exponentialRampToValueAtTime(45, t + .07); env(type === 'step' ? .035 : .075, .09);
+    }
     else if (type === 'place') { o.type = 'triangle'; o.frequency.setValueAtTime(520, t); env(.09, .08); }
     else if (type === 'coin') { o.type = 'square'; o.frequency.setValueAtTime(988, t); o.frequency.setValueAtTime(1319, t + .07); env(.05, .25); }
     else if (type === 'win') { o.type = 'square'; [523, 659, 784, 1046].forEach(function (f, i) { o.frequency.setValueAtTime(f, t + i * .1); }); env(.06, .5); }
@@ -236,7 +248,7 @@
     else { a.walk = Math.max(0, a.walk - dt * 6); }
     if (a.isMe && shiftLock) a.yaw = camYaw + Math.PI;
     if (jump && a.ground && a.jumpPower !== 0) { a.v[1] = a.jumpPower != null ? a.jumpPower : 36; a.ground = false; if (a.isMe) sfx('jump'); }
-    a.v[1] -= 115 * dt; if (a.v[1] < -150) a.v[1] = -150;
+    a.v[1] -= gravity * dt; if (a.v[1] < -150) a.v[1] = -150;
     // ladders and trusses: walk into them to climb, stand still to hang on, jump to let go
     var cb = climbAt(a);
     if (cb && !jump) { if (sp > .5) a.v[1] = Math.max(a.v[1], speed * .7); else if (!a.ground) a.v[1] = Math.max(a.v[1], 0); a.climbing = true; } else a.climbing = false;
@@ -247,10 +259,16 @@
     if (a.ground && a.groundBox && a.groundBox.mover) { a.p[0] += a.groundBox.mdx || 0; }
     a.wasGround = a.ground; a.ground = false; a.groundBox = null;
     moveAxis(a, 0, a.v[0] * dt); moveAxis(a, 2, a.v[2] * dt);
-    if (obbs.length) { // small vertical steps so a fast fall can't pass through a slope or a ball
+    if (obbs.length || Math.abs(a.v[1] * dt) > 1) { // small vertical steps so a fast fall can't pass through a slope or a ball
       var dy = a.v[1] * dt, n = Math.max(1, Math.min(20, Math.ceil(Math.abs(dy) / .5)));
       pushOutObb(a); for (var si = 0; si < n; si++) { moveAxis(a, 1, a.v[1] * dt / n); pushOutObb(a); }
     } else moveAxis(a, 1, a.v[1] * dt);
+    if (a.isMe && a.ground && !a.seat) {
+      var stride = Math.floor(a.phase / Math.PI);
+      if (!a.wasGround && a.air) sfx('land');
+      else if (a.wasGround && sp > 1 && stride !== a.stride) sfx('step');
+      a.stride = stride;
+    }
     a.air = !a.ground;
     if (a.p[1] < fallY) crack(a, 'You fell off the world!');
     if (a.isMe && seats.length && !a.dead && !(a.seatCool > 0)) for (var si2 = 0; si2 < seats.length; si2++) {
@@ -438,16 +456,23 @@
   });
   var brickRot = false;
 
+  var town = world.stall ? window.EggTown.create(world, eng, Store, sfx,
+    function () { staticDirty = true; },
+    function (avatar) { me.avatar = avatar; renderPlayers(); }) : null;
   function typing() { var a = document.activeElement; return a === $('msg') || !!(a && a.closest && a.closest('#gui') && /INPUT|TEXTAREA/.test(a.tagName)); }
   addEventListener('keydown', function (e) {
     if (!started) { if (e.key === 'Enter' && !$('go').hidden) $('go').click(); return; }
+    if (town && town.active()) return;
     if (typing()) {
       if (e.key === 'Enter') { var t = $('msg').value.trim(); if (t) say(t); $('msg').value = ''; $('msg').blur(); cv.focus(); if (touch) $('chat').classList.add('closed'); }
       else if (e.key === 'Escape') { $('msg').value = ''; $('msg').blur(); cv.focus(); }
       return;
     }
     var af = document.activeElement; if (af && /^(TEXTAREA|INPUT|SELECT)$/.test(af.tagName)) return; // typing in the Admin Executor or another field
-    if (luaOn && !e.repeat && started) { window.EggLua.key(luaKey(e), true); if (promptNear && luaKey(e) === promptNear.key && $('menu').hidden) usePrompt(); }
+    if (town && promptNear && !e.repeat && e.code === 'KeyE' && $('menu').hidden) {
+      e.preventDefault(); usePrompt(); return;
+    }
+    if (luaOn && !e.repeat && started) { window.EggLua.key(luaKey(e), true); if (promptNear && luaKey(e) === promptNear.key && $('menu').hidden) { beginPrompt(e.code); return; } }
     if (e.key === 'F9' && started) { e.preventDefault(); openMenu(); var ob = $('menu').querySelector('[data-mt="output"]'); if (ob) ob.click(); return; }
     if (e.key === 'Escape') { if (!$('menu').hidden) closeMenu(); else openMenu(); return; }
     if (!$('menu').hidden) return;
@@ -1034,21 +1059,51 @@
   var mouseXY = [innerWidth / 2, innerHeight / 2];
   addEventListener('mousemove', function (e) { mouseXY = [e.clientX, e.clientY]; });
   /* proximity prompts ("E: Open") from the game's scripts */
-  var prompts = {}, promptNear = null;
+  var prompts = {}, promptNear = null, holding = null;
+  function beginPrompt(source) {
+    if (!promptNear || holding || me.dead) return;
+    if (!(promptNear.hold > 0)) { usePrompt(); return; }
+    holding = {pr:promptNear, source:source, start:performance.now(), done:false};
+    window.EggLua.prompt(promptNear.id, 'begin');
+  }
+  function releasePrompt(source) {
+    if (!holding || (source != null && source !== holding.source)) return;
+    window.EggLua.prompt(holding.pr.id, holding.done ? 'release' : 'cancel');
+    holding = null;
+    $('prompt').style.removeProperty('--held');
+  }
+  addEventListener('keyup', function (e) { releasePrompt(e.code); });
+  addEventListener('blur', function () { releasePrompt(); });
   function promptStep() {
     var best = null, bd = 1e9;
+    if (town && !me.dead && Math.hypot(me.p[0]-9.6, me.p[1], me.p[2]+9) < 8) best = town.prompt;
     Object.keys(prompts).forEach(function (id) {
       var pr = prompts[id], b = luaBox(pr.pid); if (!b) return;
       var d = Math.hypot(b.x + b.w / 2 - me.p[0], b.y + b.h / 2 - (me.p[1] + 2.5), b.z + b.d / 2 - me.p[2]);
       if (d <= pr.dist + 1 && d < bd) { bd = d; best = pr; }
     });
+    if (me.dead || !$('menu').hidden) best = null;
     if (best !== promptNear) {
+      releasePrompt();
+      if (promptNear && promptNear.id) window.EggLua.prompt(promptNear.id, 'hidden');
+      if (best && best.id) window.EggLua.prompt(best.id, 'shown');
       promptNear = best; var el = $('prompt');
-      if (best) { el.innerHTML = '<kbd>' + esc(touch ? 'Tap' : best.key) + '</kbd><span><b>' + esc(best.text) + '</b>' + (best.obj ? '<small>' + esc(best.obj) + '</small>' : '') + '</span>'; el.hidden = false; }
+      if (best) { el.innerHTML = '<kbd>' + esc((best.hold > 0 ? 'Hold ' : '') + (touch ? (best.hold > 0 ? '' : 'Tap') : best.key)) + '</kbd><span><b>' + esc(best.text) + '</b>' + (best.obj ? '<small>' + esc(best.obj) + '</small>' : '') + '</span>'; el.hidden = false; }
       else el.hidden = true;
     }
+    if (holding && !holding.done) {
+      var fraction = Math.min(1,(performance.now()-holding.start)/(holding.pr.hold*1000));
+      $('prompt').style.setProperty('--held', (100*fraction)+'%');
+      if (fraction === 1) {
+        holding.done = true;
+        window.EggLua.prompt(holding.pr.id, 'held');
+        sfx('click');
+      }
+    }
   }
-  function usePrompt() { if (promptNear && luaOn) { window.EggLua.prompt(promptNear.id); sfx('click'); } }
+  function usePrompt() {
+    if (town && promptNear === town.prompt) { keys = {}; endStick(); jumpHeld = false; town.open(catalog); return; }
+    if (promptNear && luaOn) { window.EggLua.prompt(promptNear.id); sfx('click'); } }
 
   /* ---------------- frame loop ---------------- */
   var started = false, now = 0, last = performance.now();
@@ -1075,7 +1130,8 @@
         } else { mx = dx / dist; mz = dz / dist; }
       }
       me.direction = [mx, mz];
-      stepActor(me, dt, mx, mz, (keys.Space || jumpHeld) && !typing());
+      stepActor(me, dt, mx, mz, me.luaJump || ((keys.Space || jumpHeld) && !typing()));
+      me.luaJump = false;
       actors.forEach(function (a) {
         if (a.bot) stepBot(a, dt);
         else if (a.remote) {
@@ -1087,6 +1143,7 @@
         if (!a.dead && a.hp < 100 && !a.remote) { a.hp = Math.min(100, a.hp + dt * 2); if (a.isMe) updateHealth(); }
       });
       modeStep(dt); hazardsStep(dt);
+      if (town) promptStep();
       if (luaOn) { window.EggLua.tick(dt, now, actors); gearStep(dt); promptStep(); }
       shots.forEach(function (s) { if (!s.blast) s.v[1] -= 40 * dt; for (var i = 0; i < 3; i++) s.p[i] += s.v[i] * dt; s.t -= dt;
         var hit = null, sc = near(s.p[0] - 1, s.p[2] - 1, s.p[0] + 1, s.p[2] + 1, nearB); for (var k = 0; k < sc.length && !hit; k++) { var b = sc[k]; if (solid(b) && s.p[0] > b.x && s.p[0] < b.x + b.w && s.p[1] > b.y && s.p[1] < b.y + b.h && s.p[2] > b.z && s.p[2] < b.z + b.d) hit = b; }
@@ -1109,12 +1166,16 @@
     var dir = [Math.cos(camPitch) * Math.sin(camYaw), Math.sin(camPitch), Math.cos(camPitch) * Math.cos(camYaw)];
     var ex = tgt[0] + dir[0] * dist, ez = tgt[2] + dir[2] * dist;
     var occl = SE.rayBoxes(tgt, dir, near(Math.min(tgt[0], ex) - 1, Math.min(tgt[2], ez) - 1, Math.max(tgt[0], ex) + 1, Math.max(tgt[2], ez) + 1, nearC).filter(function (b) { return solid(b) && b.h > 2 && !b.base; }), dist);
-    if (occl) dist = Math.max(3, occl.t - .8);
+    if (occl) dist = Math.max(1, occl.t - .8);
+    // Retract immediately at walls, ease back as the obstruction clears.
+    if (cam.clearance != null && dist > cam.clearance) dist = cam.clearance + (dist-cam.clearance)*(1-Math.exp(-10*dt));
+    cam.clearance = dist;
     cam.target = tgt; cam.eye = [tgt[0] + dir[0] * dist, tgt[1] + dir[1] * dist, tgt[2] + dir[2] * dist];
     if (cam.eye[1] < -3 && tgt[1] > 0) cam.eye[1] = -3;
 
     // draw list
     var list = [];
+    if (town) town.draw(list, Date.now() / 1000 % 600, catalog);
     actors.forEach(function (a) {
       if (a.dead && a.pieces) { list.push.apply(list, Eggo.piecesDraw(a.pieces)); return; }
       if (!catalog) return;
@@ -1160,9 +1221,19 @@
       if (a.bubT > 0) { a.bubT -= 1 / 60; if (a.bubT <= 0) a.bub.hidden = true; }
     });
     signEls.forEach(function (o) { o.el.style.left = '0'; o.el.style.top = '0'; put(o.el, o.s.p, 300); });
-    if (promptNear) { var pb = luaBox(promptNear.pid), pe = $('prompt'); if (pb) { pe.style.left = '0'; pe.style.top = '0'; put(pe, [pb.x + pb.w / 2, pb.y + pb.h + 1, pb.z + pb.d / 2], 200); } }
+    if (promptNear) { var pb = promptNear.box || luaBox(promptNear.pid), pe = $('prompt'); if (pb) { pe.style.left = '0'; pe.style.top = '0'; put(pe, [pb.x + pb.w / 2, pb.y + pb.h + 1, pb.z + pb.d / 2], 200); } }
   }
-  $('prompt').addEventListener('click', function () { usePrompt(); cv.focus(); });
+  $('prompt').addEventListener('pointerdown', function (e) {
+    if (!promptNear || !(promptNear.hold > 0)) return;
+    this.setPointerCapture(e.pointerId); beginPrompt(e.pointerId);
+  });
+  ['pointerup','pointercancel','lostpointercapture'].forEach(function (event) {
+    $('prompt').addEventListener(event,function (e) { releasePrompt(e.pointerId); });
+  });
+  $('prompt').addEventListener('click', function () {
+    if (!promptNear || promptNear.hold > 0) return;
+    usePrompt(); if (!town) cv.focus();
+  });
   $('outClear').addEventListener('click', function () { $('outlog').innerHTML = ''; outErrs = 0; var t = $('menu').querySelector('[data-mt="output"]'); if (t) t.textContent = 'Output'; });
 
   /* ---------------- boot ---------------- */
@@ -1171,6 +1242,12 @@
   Store.refresh().then(function () { profile = Store.get(); return Store.catalog(); }).then(function (c) {
     catalog = c; bar.style.width = '75%';
     me = makeActor({ id: 'me', name: profile.name, avatar: profile.avatar, isMe: true, p: spawn });
+    if (initialMotion.CharacterWalkSpeed != null) me.speed = Math.min(100,initialMotion.CharacterWalkSpeed);
+    if (importedPhysics) {
+      var height = initialMotion.CharacterJumpHeight == null ? 7.2 : initialMotion.CharacterJumpHeight;
+      var power = initialMotion.CharacterJumpPower == null ? 50 : initialMotion.CharacterJumpPower;
+      me.jumpPower = Math.min(150,initialMotion.CharacterUseJumpPower === false ? Math.sqrt(2*gravity*height) : power);
+    }
     me.yaw = world.spawnYaw != null ? world.spawnYaw : Math.PI;
     try { $('loadPic').style.backgroundImage = 'url(' + Eggo.snapshot({ w: 400, h: 150, boxes: boxes.filter(function (b) { return !b.hidden; }), sky: nest.sky, cam: { eye: [spawn[0] + 30, spawn[1] + 22, spawn[2] + 40], target: [spawn[0], spawn[1] + 2, spawn[2]], fov: 1 }, list: Eggo.build(profile.avatar, catalog, { p: spawn, yaw: .6, t: 1, emote: 'wave' }) }) + ')'; } catch (e) {}
     bar.style.width = '100%';
@@ -1193,8 +1270,8 @@
     Store.played();
     startLua();
     if (!startNet()) {
-      if (!nest.user && nest.id !== 'lava-leap') spawnBots(nest.id === 'egg-town' ? 5 : 3);
-      log('Eggverse', /^local:/.test(nest.id) ? 'Studio test: only you are in this Nest. Publish it to play with others.' : nest.user ? 'Offline mode: only you are here.' : 'Offline mode: these Eggos are practice bots.', true);
+      if (!nest.user && nest.id !== 'lava-leap' && !town) spawnBots(3);
+      log('Eggverse', /^local:/.test(nest.id) ? 'Studio test: only you are in this Nest. Publish it to play with others.' : town ? 'Visit the striped stall by the fountain to buy hats.' : nest.user ? 'Offline mode: only you are here.' : 'Offline mode: these Eggos are practice bots.', true);
     }
     if (eng.mode !== 'webgl') log('Eggverse', 'Running in Canvas compatibility mode.', true);
     if (touch) lockLandscape();
@@ -1215,6 +1292,7 @@
     var byPid = luaByPid; boxes.forEach(function (b) { if (b.pid) byPid[b.pid] = b; });
     var dev = /^local:/.test(nest.id);
     luaOn = window.EggLua.start(nest.scripts || [], boxes.filter(function (b) { return b.pid; }), actors, {
+      gravity: function (g) { if (Number.isFinite(g)) gravity = Math.min(1000,Math.max(0,g)); },
       saved: saved,
       tree: nest.tree || null, anims: nest.anims || [], sounds: nest.sounds || {},
       guiFocus: function (o) {
@@ -1253,7 +1331,7 @@
       anim: function (o) { startAnim(me, o.name, o.speed, o.loop, o.stop); if (net) net.send({ t: 'anim', a: String(o.name || '').slice(0, 40), s: +o.speed || 1, stop: !!o.stop }); },
       toolAnim: function () { me.swingT = now; if (net) net.send({ t: 'anim', a: 'slash' }); },
       promptAdd: function (o) { prompts[o.id] = o; },
-      promptDel: function (id) { delete prompts[id]; if (promptNear && promptNear.id === id) promptNear = null; },
+      promptDel: function (id) { delete prompts[id]; },
       boom: function (o) { splat([o.x, o.y, o.z], [1, .55, .1]); splat([o.x, o.y + 1, o.z], [1, .85, .2]); sfx('crack'); },
       hitRemote: function (a, n) { if (net) net.send({ t: 'hit', id: a.id, k: 'gear', n: Math.max(0, Math.min(100, +n || 0)) }); },
       showImage: function (id, secs) { showImage(id, secs); },

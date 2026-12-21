@@ -488,7 +488,7 @@ function validateNest(d) {
     if (!Array.isArray(d.tree) || d.tree.length > 100000) return 'A Nest can have up to 100,000 objects';
     for (let i = 0; i < d.tree.length; i++) {
       const t = d.tree[i];
-      if (!t || typeof t.c !== 'string' || !/^[A-Za-z]{1,40}$/.test(t.c) || !Number.isInteger(t.p) || t.p < -1 || t.p >= i) return 'The object tree is broken';
+      if (!t || typeof t.c !== 'string' || !/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(t.c) || !Number.isInteger(t.p) || t.p < -1 || t.p >= i) return 'The object tree is broken';
       const nm = String(t.n || t.c).slice(0, 60);
       if (F.check(nm).action === 'blocked') return 'An object name breaks the Community Rules: ' + nm;
       const q = { c: t.c, n: nm, p: t.p };
@@ -501,6 +501,33 @@ function validateNest(d) {
         else if (typeof src.v === 'number' && isFinite(src.v)) a.v = src.v; else if (typeof src.v === 'boolean') a.v = src.v;
         else if (Array.isArray(src.v) && src.v.length === 3 && src.v.every((v) => n(v, 1e6))) a.v = src.v;
         if (typeof src.meshId === 'string' && ['MeshPart', 'SpecialMesh'].includes(t.c)) a.meshId = src.meshId.slice(0, 256);
+        if (Array.isArray(src.rot) && src.rot.length === 9 && src.rot.every(v => n(v,1.001))) a.rot = src.rot;
+        if (src.links && typeof src.links === 'object') {
+          a.links = {};
+          for (const key of ['PrimaryPart','Part0','Part1','Attachment0','Attachment1','Adornee']) {
+            const ref = src.links[key];
+            if (Number.isInteger(ref) && ref >= 0 && ref < d.tree.length) a.links[key] = ref;
+          }
+        }
+        if (Array.isArray(src.tags)) a.tags = src.tags.slice(0,64).filter(v => typeof v === 'string' && v.length <= 100 && F.check(v).action !== 'blocked');
+        if (Array.isArray(src.attrs)) {
+          a.attrs = [];
+          for (const attr of src.attrs.slice(0,64)) {
+            if (!Array.isArray(attr)) continue;
+            const [name,type,v] = attr;
+            if (typeof name !== 'string' || !name.length || name.length > 100 || F.check(name).action === 'blocked') continue;
+            if (type === 2 && typeof v === 'string' && v.length <= 2000 && F.check(v,{max:2000}).action !== 'blocked' ||
+                type === 3 && typeof v === 'boolean' || [5,6].includes(type) && Number.isFinite(v) ||
+                [15,16,17].includes(type) && Array.isArray(v) && v.length === (type === 16 ? 2 : 3) && v.every(Number.isFinite))
+              a.attrs.push([name,type,v]);
+          }
+        }
+        for (const k of ['health','jump','hour']) if (n(src[k],1e6)) a[k] = src[k];
+        for (const k of ['Gravity','CharacterWalkSpeed','CharacterJumpPower','CharacterJumpHeight']) {
+          if (Number.isFinite(src[k]) && src[k] >= 0) a[k] = Math.min(1000,src[k]);
+        }
+        if (typeof src.CharacterUseJumpPower === 'boolean') a.CharacterUseJumpPower = src.CharacterUseJumpPower;
+        if (typeof src.key === 'string' && /^[A-Z]$/.test(src.key)) a.key = src.key;
         if (Number.isInteger(src.ref) && src.ref >= 0 && src.ref < 100000) a.ref = src.ref;
         for (const k of ['off', 'loop', 'play', 'noHandle']) if (src[k]) a[k] = 1;
         for (const k of ['vol', 'spd', 'mh', 'ws', 'dist', 'hold']) if (n(src[k], 1e6)) a[k] = src[k];

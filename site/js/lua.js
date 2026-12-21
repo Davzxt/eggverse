@@ -46,7 +46,7 @@
         });
       });
       if (tickT > 0) return; tickT = .05;
-      post({ t: 'tick', dt: .05, time: time, players: actors.map(function (a) { return { id: lid(a), x: a.p[0], y: a.p[1], z: a.p[2], health: a.hp, direction: a.direction, dead: !!a.dead }; }) });
+      post({ t: 'tick', dt: .05, time: time, players: actors.map(function (a) { return { id: lid(a), x: a.p[0], y: a.p[1], z: a.p[2], health: a.hp, direction: a.direction, airborne: !!a.air, climbing: !!a.climbing, vy: a.v[1], speed: Math.hypot(a.v[0], a.v[2]), dead: !!a.dead }; }) });
     },
     playerAdded: function (a) { post({ t: 'padd', p: pinfo(a) }); },
     playerRemoved: function (a) { post({ t: 'prem', id: lid(a) }); },
@@ -61,7 +61,7 @@
     click: function (pid, event, distance) { post({ t: 'click', pid: pid, event: event, distance: distance }); },
     arrived: function (success) { post({ t: 'arrived', success: success }); },
     seat: function (pid, th, st) { post({ t: 'seat', pid: pid || 0, th: th || 0, st: st || 0 }); },
-    prompt: function (id) { post({ t: 'prompt', id: id }); },
+    prompt: function (id, phase) { post({ t: 'prompt', id: id, phase: phase }); },
     gui: function (m) { m.t = 'gui'; post(m); },
     myStats: function () { return stats.me || null; },
     statsOf: function (id) { return stats[String(id)] || null; }
@@ -126,6 +126,9 @@
     src = src.replace(/\blocal[ \t]+([A-Za-z_]\w*)[ \t]*:[ \t]*[^=\n]+?[ \t]*(?==|\n|$)/g, 'local $1 ');
     src = src.replace(/([\w)\]])[ \t]*::[ \t]*[A-Za-z_][\w.]*(<[^>\n]*>)?\??(?![ \t]*::)/g, '$1'); // (x :: Type) casts
     src = src.replace(/(function[ \t]*[\w.:]*[ \t]*\()([^)]*)\)([ \t]*:[ \t]*[A-Za-z_][\w.]*(<[^>\n]*>)?\??)?/g, function (m, head, params) { return head + params.replace(/([A-Za-z_]\w*|\.\.\.)[ \t]*:[ \t]*[^,]+/g, '$1') + ')'; });
+    // Luau permits direct iteration over tables. Keep iterator triples intact.
+    src = src.replace(/\b(for[ \t]+[A-Za-z_]\w*(?:[ \t]*,[ \t]*[A-Za-z_]\w*)*[ \t]+in[ \t]+)([^\n;]+?)[ \t]+do\b/g,
+      function (_, head, expr) { return head + '__eggIter(' + expr + ') do'; });
     // continue -> goto continue label before the loop's end (simple loops: the label goes before the last `end` of the block on the same indentation)
     if (/\bcontinue\b/.test(src)) {
       var lines = src.split('\n'), stack = [];
@@ -172,6 +175,7 @@
         case 'sound': if (/^ast_[a-f0-9]{10}$/.test(o.name)) { if (A.playAsset) A.playAsset(o.name, o.volume, o.loop, o.key); } else A.sfx(o.name); break;
         case 'admin': if (A.adminOp) A.adminOp(o); break;
         case 'spawn': A.setSpawn([o.x, o.y, o.z]); break;
+        case 'gravity': if (A.gravity) A.gravity(o.value); break;
         case 'sky': if (A.setSky && /^(day|warm|storm|night|lava)$/.test(o.sky)) A.setSky(o.sky); break;
         case 'team': if (A.setTeam) A.setTeam(String(o.id), String(o.name || '')); break;
         case 'save': A.save(o.key, o.v); break;
@@ -185,6 +189,7 @@
           else if (o.cmd === 'heal') { a.hp = Math.min(100, a.hp + (o.a || 100)); }
           else if (o.cmd === 'kill') A.kill(a);
           else if (o.cmd === 'speed') a.speed = o.a;
+          else if (o.cmd === 'jumpNow') a.luaJump = true;
           else if (o.cmd === 'jump') a.jumpPower = o.a;
           else if (o.cmd === 'toast' && a.isMe) A.toast(clean(o.a), o.b ? clean(o.b) : '');
           break;

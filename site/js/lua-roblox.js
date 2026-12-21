@@ -9,6 +9,10 @@
   root.EggLuaRoblox = String.raw`
 ;(function()
 local R = rbxEnv
+R.__eggIter = function(first, ...)
+  if type(first) == "table" and select("#", ...) == 0 then return pairs(first) end
+  return first, ...
+end
 local X = {} -- helpers shared inside this file (not visible to scripts)
 local function hex(h) h = tostring(h or "#a3a2a5") return tonumber(h:sub(2, 3), 16) or 163, tonumber(h:sub(4, 5), 16) or 162, tonumber(h:sub(6, 7), 16) or 165 end
 local warned = {}
@@ -275,6 +279,7 @@ function M.Destroy(t)
   fire(t, "Destroying")
   for _, c in ipairs(M.GetChildren(t)) do M.Destroy(c) end
   if d.noDestroy then return end
+  if d.tags then for _, name in ipairs(M.GetTags(t)) do M.RemoveTag(t, name) end end
   setParent(t, nil) d.locked = true d.destroyed = true
 end
 function M.Remove(t) setParent(t, nil) end
@@ -285,7 +290,7 @@ function M.GetAttributes(t) local r = {} for k, v in pairs(D(t).attr or {}) do r
 function M.GetAttributeChangedSignal(t, k) local d = D(t) d.ac = d.ac or {} d.ac[k] = d.ac[k] or newSignal() return rsig(d.ac[k]) end
 function M.GetPropertyChangedSignal(t, k) local d = D(t) d.pc = d.pc or {} d.pc[k] = d.pc[k] or newSignal() return rsig(d.pc[k]) end
 function M.GetActor() return nil end
-function M.GetTags(t) return {} end function M.HasTag() return false end function M.AddTag() end function M.RemoveTag() end
+
 local cloneOne
 function M.Clone(t)
   local d = D(t) if d.noClone or d.pl then return nil end
@@ -547,7 +552,7 @@ local charOf
 local function humanoidGet(t, d, k)
   local pl = d.pl
   if k == "Health" then return pl.health, true elseif k == "MaxHealth" then return d.maxHealth or 100, true
-  elseif k == "WalkSpeed" then return d.speed or 16, true elseif k == "JumpPower" then return d.jump or 50, true elseif k == "JumpHeight" then return 7.2, true
+  elseif k == "WalkSpeed" then return d.speed or 16, true elseif k == "JumpPower" then return d.jump or 50, true elseif k == "JumpHeight" then return d.height or 7.2, true
   elseif k == "RootPart" then return M.FindFirstChild(charOf(pl), "HumanoidRootPart"), true
   elseif k == "DisplayName" then return pl.name, true elseif k == "RigType" then return "R6", true
   elseif k == "Sit" then return X.__seatOf(pl) ~= nil, true elseif k == "SeatPart" then return X.__seatOf(pl), true
@@ -563,7 +568,7 @@ local function humanoidGet(t, d, k)
     local goal = toV(pos)
     if pl == me then out({ op = "player", id = pl.id, cmd = "moveTo", x = goal.X, z = goal.Z }) end
   end, true
-  elseif k == "GetState" then return function() return pl.dead and "Dead" or "Running" end, true
+  elseif k == "GetState" then return function() return pl.dead and "Dead" or d.state or "Running" end, true
   elseif k == "ChangeState" or k == "SetStateEnabled" or k == "AddAccessory" or k == "RemoveAccessories" or k == "BuildRigFromAttachments" or k == "ApplyDescription" then return function() end, true
   elseif k == "GetAccessories" then return function() return {} end, true
   end
@@ -574,15 +579,34 @@ local function humanoidSet(t, d, k, v)
   if k == "Health" then v = tonumber(v) or 0 if v <= 0 then pl:kill() elseif v < pl.health then pl:damage(pl.health - v) elseif v > pl.health then pl:heal(v - pl.health) end fire(t, "HealthChanged", v) return true
   elseif k == "MaxHealth" then d.maxHealth = tonumber(v) or 100 return true
   elseif k == "WalkSpeed" then d.speed = tonumber(v) or 16 pl:setSpeed(d.speed) return true
-  elseif k == "JumpPower" then d.jump = tonumber(v) or 50 pl:setJump(d.jump * 0.72) return true
-  elseif k == "JumpHeight" then pl:setJump(math.sqrt(2 * 115 * (tonumber(v) or 7.2))) return true
+  elseif k == "JumpPower" then d.jump = tonumber(v) or 50 pl:setJump(d.jump * (X.nativeGravity and 1 or 0.72)) return true
+  elseif k == "JumpHeight" then d.height = math.max(0, tonumber(v) or 7.2) pl:setJump(math.sqrt(2 * (X.nativeGravity and ws.Gravity or 115) * d.height)) return true
   elseif (k == "Sit" and v == false or k == "Jump" and v == true) and X.__seatOf(pl) and pl == me then out({ op = "sit", pid = 0 }) return true
+  elseif k == "Jump" and v == true and pl == me then out({op="player",id=pl.id,cmd="jumpNow"}) return true
   elseif k == "Sit" or k == "Jump" or k == "PlatformStand" or k == "AutoRotate" or k == "DisplayDistanceType" or k == "NameDisplayDistance" or k == "HealthDisplayDistance" or k == "BreakJointsOnDeath" or k == "RequiresNeck" then d.props[k] = v return true
   end
   return false
 end
-GET.Humanoid = function(t, d, k) if d.pl then return humanoidGet(t, d, k) end if k == "Health" then return d.props.Health or 100, true elseif k == "TakeDamage" then return function(_, n) d.props.Health = math.max(0, (d.props.Health or 100) - (tonumber(n) or 0)) if d.props.Health <= 0 then fire(t, "Died") end end, true elseif k == "Died" or k == "HealthChanged" then return rsig(sig(t, k)), true elseif k == "LoadAnimation" then return function(_, a) return loadAnim({}, a) end, true end return nil, false end
-SET.Humanoid = function(t, d, k, v) if d.pl then return humanoidSet(t, d, k, v) end if k == "Health" then d.props.Health = tonumber(v) or 0 if d.props.Health <= 0 then fire(t, "Died") end return true end return false end
+GET.Humanoid = function(t, d, k)
+  if d.pl then return humanoidGet(t, d, k) end
+  if k == "Health" then return d.props.Health or 100, true
+  elseif k == "MaxHealth" then return d.props.MaxHealth or 100, true
+  elseif k == "TakeDamage" then return function(_, amount) t.Health = t.Health - math.max(0, tonumber(amount) or 0) end, true
+  elseif k == "Died" or k == "HealthChanged" then return rsig(sig(t,k)), true
+  elseif k == "LoadAnimation" then return function(_, a) return loadAnim({}, a) end, true end
+  return nil, false
+end
+SET.Humanoid = function(t, d, k, v)
+  if d.pl then return humanoidSet(t,d,k,v) end
+  if k == "Health" then
+    local old = t.Health
+    d.props.Health = math.max(0, math.min(t.MaxHealth, tonumber(v) or 0))
+    if old ~= t.Health then fire(t,"HealthChanged",t.Health) end
+    if old > 0 and t.Health == 0 then fire(t,"Died") end
+    return true
+  end
+  return false
+end
 GET.Animator = function(t, d, k) if k == "LoadAnimation" then return function(_, a) local h = D(t).parent return loadAnim(isInst(h) and D(h).pl or {}, a) end, true elseif k == "GetPlayingAnimationTracks" then return function() return {} end, true end return nil, false end
 charOf = function(pl)
   local c = chars[pl] if c then return c end
@@ -752,11 +776,48 @@ local Market = { UserOwnsGamePassAsync = function() return true end, PlayerOwnsA
   PromptProductPurchase = function() ui.toast("Everything in Eggverse is free", "No purchase needed") end, GetProductInfo = function(_, id) return { Name = tostring(id), PriceInRobux = 0, IsForSale = false } end,
   PromptGamePassPurchaseFinished = rsig(newSignal()), PromptProductPurchaseFinished = rsig(newSignal()) }
 local Badges = { AwardBadge = function(_, uid, id) ui.toast("Badge earned!", tostring(id)) return true end, UserHasBadgeAsync = function() return false end, GetBadgeInfoAsync = function(_, id) return { Name = tostring(id), IsEnabled = true } end }
-local tags = {}
-local Collection = { AddTag = function(_, o, t) tags[t] = tags[t] or {} tags[t][o] = true end, RemoveTag = function(_, o, t) if tags[t] then tags[t][o] = nil end end,
-  HasTag = function(_, o, t) return tags[t] ~= nil and tags[t][o] == true end, GetTagged = function(_, t) local r = {} for o in pairs(tags[t] or {}) do r[#r + 1] = o end return r end,
-  GetTags = function(_, o) local r = {} for t, l in pairs(tags) do if l[o] then r[#r + 1] = t end end return r end,
-  GetInstanceAddedSignal = function() return rsig(newSignal()) end, GetInstanceRemovedSignal = function() return rsig(newSignal()) end }
+local Collection = {}
+do
+  local index, added, removed = {}, {}, {}
+  function M.GetTags(o)
+    local r = {}
+    for name in pairs(D(o).tags or {}) do r[#r+1] = name end
+    return r
+  end
+  function M.HasTag(o, name) return (D(o).tags or {})[name] == true end
+  function M.AddTag(o, name)
+    if type(name) ~= "string" or M.HasTag(o, name) then return end
+    local d = D(o)
+    d.tags = d.tags or {} d.tags[name] = true
+    index[name] = index[name] or {} index[name][o] = true
+    if added[name] then added[name]:fire(o) end
+  end
+  function M.RemoveTag(o, name)
+    if not M.HasTag(o, name) then return end
+    D(o).tags[name] = nil index[name][o] = nil
+    if removed[name] then removed[name]:fire(o) end
+  end
+  function Collection:AddTag(o, name) M.AddTag(o, name) end
+  function Collection:RemoveTag(o, name) M.RemoveTag(o, name) end
+  function Collection:HasTag(o, name) return M.HasTag(o, name) end
+  function Collection:GetTags(o) return M.GetTags(o) end
+  function Collection:GetTagged(name)
+    local r = {}
+    for o in pairs(index[name] or {}) do if M.IsDescendantOf(o, gameI) then r[#r+1] = o end end
+    return r
+  end
+  function Collection:GetAllTags()
+    local r = {}
+    for name, set in pairs(index) do if next(set) then r[#r+1] = name end end
+    return r
+  end
+  function Collection:GetInstanceAddedSignal(name)
+    added[name] = added[name] or newSignal() return rsig(added[name])
+  end
+  function Collection:GetInstanceRemovedSignal(name)
+    removed[name] = removed[name] or newSignal() return rsig(removed[name])
+  end
+end
 local TextS = { FilterStringAsync = function(_, s) return { GetNonChatStringForBroadcastAsync = function() return s end, GetChatForUserAsync = function() return s end, GetNonChatStringForUserAsync = function() return s end } end, GetTextSize = function() return V2n(100, 20) end }
 ---------------------------------------------------------------- remotes and bindables (everyone runs the game's scripts, so "server" and "client" meet here)
 local function meP() return me and plrInst(me) or nil end
@@ -789,11 +850,12 @@ local function explode(t)
   delay(1, function() if not d.destroyed then M.Destroy(t) end end)
 end
 GET.ClickDetector = function(t, d, k) if k == "MouseClick" or k == "RightMouseClick" or k == "MouseHoverEnter" or k == "MouseHoverLeave" then return rsig(sig(t, k)), true elseif k == "MaxActivationDistance" then return d.props.MaxActivationDistance or 32, true end return nil, false end
-local function partAncestor(t) local p = D(t).parent local g = 0 while isInst(p) and g < 5 do if D(p).geo and D(p).part then return p end if D(p).cls == "Attachment" then p = D(p).parent else return nil end g = g + 1 end return nil end
+local function partAncestor(t) local p = D(t).parent local g = 0 while isInst(p) and g < 5 do if D(p).geo and D(p).part then return p end if D(p).cls == "Model" then return modelPrimary(p,D(p)) end
+    if D(p).cls == "Attachment" then p = D(p).parent else return nil end g = g + 1 end return nil end
 local function regPrompt(t)
   local d = D(t) local part = partAncestor(t)
-  if part and not d.destroyed and d.props.Enabled ~= false then
-    out({ op = "prompt", id = d.uid, pid = D(part).part.id, text = tostring(d.props.ActionText or "Interact"):sub(1, 40), obj = tostring(d.props.ObjectText or ""):sub(1, 40), key = tostring(d.props.KeyboardKeyCode or "E"), dist = tonumber(d.props.MaxActivationDistance) or 10, hold = tonumber(d.props.HoldDuration) or 0 })
+  if part and D(part).part and not d.destroyed and d.props.Enabled ~= false then
+    out({ op = "prompt", id = d.uid, pid = D(part).part.id, text = tostring(d.props.ActionText or "Interact"):sub(1, 40), obj = tostring(d.props.ObjectText or ""):sub(1, 40), key = tostring(d.props.KeyboardKeyCode or "E"):match("[%w_]+$"), dist = tonumber(d.props.MaxActivationDistance) or 10, hold = tonumber(d.props.HoldDuration) or 0 })
   else out({ op = "promptdel", id = d.uid }) end
 end
 GET.ProximityPrompt = function(t, d, k)
@@ -914,7 +976,7 @@ GET.Workspace = function(t, d, k)
   end
   return nil, false
 end
-SET.Workspace = function(t, d, k, v) if k == "Gravity" then d.props.Gravity = tonumber(v) or 196.2 return true end return false end
+SET.Workspace = function(t, d, k, v) if k == "Gravity" then d.props.Gravity = math.max(0,math.min(1000,tonumber(v) or 196.2)) X.nativeGravity = true out({op="gravity",value=d.props.Gravity}) return true end return false end
 ---------------------------------------------------------------- Lighting: the time of day picks the sky
 local function skyFor(h) sky((h < 6 or h > 18.5) and "night" or (h < 8 or h > 17) and "warm" or "day") end
 GET.Lighting = function(t, d, k)
@@ -1004,6 +1066,7 @@ cloneOne = function(t)
   local d = D(t) local props = {} for k, v in pairs(d.props) do props[k] = v end
   local c = newInst(d.cls, d.name, props) local cd = D(c)
   cd.geo = cpGeo(d.geo) cd.rc = d.rc cd.node = nil
+  for name in pairs(d.tags or {}) do M.AddTag(c, name) end
   if d.attr then cd.attr = {} for k, v in pairs(d.attr) do cd.attr[k] = v end end
   if srcOf[t] then srcOf[c] = srcOf[t] end
   return c
@@ -1061,11 +1124,24 @@ rbxHooks.player = function(pd)
   if pd.isMe then me = pl end
   delay(0.2, function() if plrs[pl] then fire(plrs[pl], "CharacterAdded", charOf(pl)) fire(plrs[pl], "CharacterAppearanceLoaded", charOf(pl)) end end)
 end
-rbxHooks.motion = function(pd, oldHealth, direction)
+rbxHooks.motion = function(pd, oldHealth, sample)
   local ch = chars[pp(pd)]
   local h = ch and M.FindFirstChild(ch, "Humanoid")
   if not h then return end
-  if direction then D(h).direction = V(direction[1], 0, direction[2]) end
+  local d, direction = D(h), sample.direction
+  if direction then d.direction = V(direction[1], 0, direction[2]) end
+  local state = pd.health <= 0 and "Dead" or sample.climbing and "Climbing" or sample.airborne and ((sample.vy or 0)>0 and "Jumping" or "Freefall") or "Running"
+  if state ~= d.state then
+    local old = d.state or "Running"
+    d.state = state
+    if old ~= state then
+      fire(h, "StateChanged", old, state)
+      if state == "Jumping" or old == "Jumping" then fire(h, "Jumping", state == "Jumping") end
+      if state == "Freefall" or old == "Freefall" then fire(h, "FreeFalling", state == "Freefall") end
+    end
+  end
+  local speed = state == "Running" and (sample.speed or 0) or 0
+  if math.abs(speed-(d.lastSpeed or 0)) > 0.05 then d.lastSpeed = speed fire(h,"Running",speed) end
   if oldHealth ~= pd.health then fire(h, "HealthChanged", pd.health) changed(h, "Health", pd.health) end
 end
 rbxHooks.respawn = function(pd) local pl = pp(pd) if plrs[pl] then fire(plrs[pl], "CharacterAdded", charOf(pl)) end end
@@ -1091,15 +1167,16 @@ rbxHooks.init = function(m)
       local a = n.a or {}
       if n.k ~= nil and byK[n.k] then local pd = parts[byK[n.k].id] if pd then d.geo = geoFrom(pd) d.part = placedPart(pd) byPid[pd.id] = t used[pd.id] = true end
       elseif n.g then d.geo = geoFrom(n.g) end
-      if a.v ~= nil then local v = a.v if type(v) == "table" then v = n.c == "CFrameValue" and CFr(V(v[1], v[2], v[3])) or V(v[1], v[2], v[3]) elseif n.c == "Color3Value" or n.c == "BrickColorValue" then v = n.c == "Color3Value" and hexC(v) or bcHex(v) end
+      if a.v ~= nil then local v = a.v if type(v) == "table" then v = n.c == "CFrameValue" and CFr(V(v[1], v[2], v[3]), a.rot) or V(v[1], v[2], v[3]) elseif n.c == "Color3Value" or n.c == "BrickColorValue" then v = n.c == "Color3Value" and hexC(v) or bcHex(v) end
         if n.c == "IntValue" and type(v) == "number" then v = math.floor(v) end if n.c == "Message" or n.c == "Hint" then d.props.Text = v else d.props.Value = v end end
-      if a.off then d.props.Disabled = true end
+      if a.off then d.props.Disabled = true if n.c == "ProximityPrompt" then d.props.Enabled = false end end
       if a.sid then d.props.SoundId = a.sid end if a.vol then d.props.Volume = a.vol end if a.loop then d.props.Looped = true end
       if a.aid then d.props.AnimationId = a.aid end
       if a.grip then local g = a.grip d.props.Grip = CFr(V(g[1], g[2], g[3]), { g[4], g[5], g[6], g[7], g[8], g[9], g[10], g[11], g[12] }) end
       if a.meshId then d.props.MeshId = a.meshId d.props.MeshContent = a.meshId end
       if a.noHandle then d.props.RequiresHandle = false end if a.tip then d.props.ToolTip = a.tip end if a.tex then d.props.TextureId = a.tex end
       if a.mh then d.props.Health = a.mh d.maxHealth = a.mh end if a.ws then d.props.WalkSpeed = a.ws end
+      if a.key then d.props.KeyboardKeyCode = a.key end
       if a.dist then d.props.MaxActivationDistance = a.dist end
       if a.act then d.props.ActionText = a.act end if a.obj then d.props.ObjectText = a.obj end if a.hold then d.props.HoldDuration = a.hold end
       if a.rc then d.rc = a.rc end
@@ -1114,9 +1191,38 @@ rbxHooks.init = function(m)
       local parent = nodes[n.p] or ws
       attach(t, parent)
     end
+    local meta, data = n.a or {}, D(t)
+    if n.c == "Workspace" and meta.Gravity then data.props.Gravity = meta.Gravity X.nativeGravity = true end
+    if n.c == "StarterPlayer" then
+      for _, key in ipairs({"CharacterWalkSpeed","CharacterJumpPower","CharacterJumpHeight","CharacterUseJumpPower"}) do data.props[key] = meta[key] end
+      if meta.CharacterJumpPower or meta.CharacterJumpHeight or meta.CharacterUseJumpPower ~= nil then X.nativeGravity = true end
+      if me then
+        local hd = D(M.FindFirstChild(charOf(me),"Humanoid"))
+        hd.speed, hd.jump, hd.height = meta.CharacterWalkSpeed, meta.CharacterJumpPower, meta.CharacterJumpHeight
+      end
+    end
+    if n.c == "Lighting" and meta.hour then data.props.ClockTime = meta.hour end
+    if n.c == "Humanoid" then
+      data.props.MaxHealth = meta.mh or 100
+      data.props.Health = meta.health or data.props.MaxHealth
+      data.props.WalkSpeed = meta.ws or 16
+      data.props.JumpPower = meta.jump or 50
+    end
+    for _, tag in ipairs(meta.tags or {}) do M.AddTag(t, tag) end
+    for _, attr in ipairs(meta.attrs or {}) do
+      local ty, v = attr[2], attr[3]
+      if ty == 15 then v = C(v[1],v[2],v[3])
+      elseif ty == 16 then v = V2n(v[1],v[2])
+      elseif ty == 17 then v = V(v[1],v[2],v[3]) end
+      M.SetAttribute(t, attr[1], v)
+    end
     nodes[i - 1] = t
   end
-  for i, n in ipairs(m.tree or {}) do if n.a and n.a.ref ~= nil and nodes[n.a.ref] then D(nodes[i - 1]).props.Value = nodes[n.a.ref] end end
+  for i, n in ipairs(m.tree or {}) do
+    local meta, props = n.a or {}, D(nodes[i-1]).props
+    if meta.ref ~= nil then props.Value = nodes[meta.ref] end
+    for key, ref in pairs(meta.links or {}) do props[key] = nodes[ref] end
+  end
   -- parts made in Eggverse Studio (not from an imported file) are plain parts in Workspace
   for id, pd in pairs(parts) do if not used[id] then local t = newInst("Part", pd.name) D(t).geo = geoFrom(pd) D(t).part = proxy(pd) byPid[id] = t attach(t, ws) end end
   for _, tm in ipairs(teams.list()) do if not M.FindFirstChild(TeamsI, tm.name) then attach(newInst("Team", tm.name), TeamsI) end end
@@ -1139,12 +1245,16 @@ end
 ---------------------------------------------------------------- screen GUIs (ScreenGui, Frame, TextLabel, TextButton, TextBox, ImageLabel...), drawn by the page over the game
 local guiEvent
 do
-  local GC = { ScreenGui = "LayerCollector", Frame = "GuiObject", ScrollingFrame = "GuiObject", TextLabel = "GuiLabel", TextButton = "GuiButton", TextBox = "GuiObject",
+  local GC = { CanvasGroup = "GuiObject", ScreenGui = "LayerCollector", Frame = "GuiObject", ScrollingFrame = "GuiObject", TextLabel = "GuiLabel", TextButton = "GuiButton", TextBox = "GuiObject",
     ImageLabel = "GuiLabel", ImageButton = "GuiButton", GuiButton = "GuiObject", GuiLabel = "GuiObject", GuiObject = "GuiBase2d", LayerCollector = "GuiBase2d", GuiBase2d = "Instance",
     UICorner = "UIComponent", UIStroke = "UIComponent", UIListLayout = "UIComponent", UIGridLayout = "UIComponent", UIPadding = "UIComponent", UIScale = "UIComponent", UIAspectRatioConstraint = "UIComponent", UIGradient = "UIComponent", UIComponent = "Instance" }
   for k, v in pairs(GC) do BASE[k] = v end
   local UD = function(a, b, c, d) return R.UDim2.new(a, b, c, d) end
-  local DEF = { Size = function(c) return c == "ScreenGui" and nil or UD(0, 100, 0, 100) end, Position = function() return UD(0, 0, 0, 0) end, AnchorPoint = function() return V2n(0, 0) end,
+  local DEF = {
+    CellSize = function() return UD(0,100,0,100) end, CellPadding = function() return UD(0,5,0,5) end,
+    Scale = function() return 1 end, AspectRatio = function() return 1 end, DominantAxis = function() return "Width" end,
+    GroupTransparency = function() return 0 end, LayoutOrder = function() return 0 end,
+    Size = function(c) return c == "ScreenGui" and nil or UD(0, 100, 0, 100) end, Position = function() return UD(0, 0, 0, 0) end, AnchorPoint = function() return V2n(0, 0) end,
     BackgroundColor3 = function() return C(163 / 255, 162 / 255, 165 / 255) end, BackgroundTransparency = function() return 0 end, Visible = function() return true end, Enabled = function() return true end,
     ZIndex = function() return 1 end, TextColor3 = function() return C(27 / 255, 42 / 255, 53 / 255) end, TextSize = function() return 14 end, TextScaled = function() return false end, TextTransparency = function() return 0 end,
     TextWrapped = function() return false end, BorderSizePixel = function() return 1 end, BorderColor3 = function() return C(27 / 255, 42 / 255, 53 / 255) end, Rotation = function() return 0 end,
@@ -1198,10 +1308,16 @@ do
         if c == "TextBox" then n.ph = tostring(t.PlaceholderText or ""):sub(1, 200) n.clr = t.ClearTextOnFocus ~= false end
       end
       if c == "ImageLabel" or c == "ImageButton" then n.img = img(t.Image) n.it = tonumber(t.ImageTransparency) or 0 end
+      if c == "CanvasGroup" then n.transparency = tonumber(t.GroupTransparency) or 0 n.clip = true end
       if c == "ScrollingFrame" then n.scroll = true end
     else
       if c == "UICorner" then n.r = u1(t.CornerRadius)
       elseif c == "UIStroke" then n.th = tonumber(t.Thickness) or 1 n.sc = hx(t.Color)
+      elseif c == "UIGridLayout" then
+        n.cell = ud(t.CellSize) n.gap = ud(t.CellPadding) n.limit = tonumber(t.FillDirectionMaxCells) or 0
+        n.dir = tostring(t.FillDirection):match("[%a]+$")
+      elseif c == "UIScale" then n.scale = tonumber(t.Scale) or 1
+      elseif c == "UIAspectRatioConstraint" then n.ratio = tonumber(t.AspectRatio) or 1 n.byHeight = tostring(t.DominantAxis):match("Height$") ~= nil
       elseif c == "UIListLayout" then n.dir = tostring(t.FillDirection):match("[%a]+$") n.pad = u1(t.Padding)
       elseif c == "UIPadding" then n.pl = u1(t.PaddingLeft) n.pr = u1(t.PaddingRight) n.pt = u1(t.PaddingTop) n.pb = u1(t.PaddingBottom)
       else return nil end
@@ -1318,7 +1434,19 @@ rbxHooks.event = function(m)
       fire(cd, ev, plrInst(me))
     end
   elseif t == "prompt" then
-    local pr = byUid[m.id] if pr and me and pr.Enabled ~= false then fire(pr, "Triggered", plrInst(me)) fire(pr, "TriggerEnded", plrInst(me)) end
+    local pr = byUid[m.id]
+    if pr and me then
+      local player = plrInst(me)
+      if m.phase == "shown" then fire(pr,"PromptShown")
+      elseif m.phase == "hidden" then fire(pr,"PromptHidden")
+      elseif m.phase == "begin" then fire(pr,"PromptButtonHoldBegan",player)
+      elseif m.phase == "cancel" then fire(pr,"PromptButtonHoldEnded",player)
+      elseif m.phase == "release" then fire(pr,"PromptButtonHoldEnded",player) fire(pr,"TriggerEnded",player)
+      elseif pr.Enabled ~= false then
+        fire(pr,"Triggered",player)
+        if m.phase ~= "held" then fire(pr,"TriggerEnded",player) end
+      end
+    end
   end
 end
 -- things for Executor runs

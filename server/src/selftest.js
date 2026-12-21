@@ -159,9 +159,12 @@ server.on('listening', async () => {
   const tv = new Uint8Array(8 * 2 * 8); tv.fill(1, 0, 64); tv.fill(5, 64, 72);
   const terNest = { parts: [], scripts: [], settings: { terrain: { r: 4, o: [-16, -8, -16], n: [8, 2, 8], d: TER.encode(tv) } },
     tree: [{ c: 'StarterGui', n: 'StarterGui', p: -1 }, { c: 'ScreenGui', n: 'Hud', p: 0 }, { c: 'TextLabel', n: 'Title', p: 1, a: { gui: { Text: 'Welcome!', Size: [0, 200, 0, 50], BackgroundColor3: '#112233', Visible: true, Bad: { x: 1 } } } }] };
+  terNest.tree.push({c:'Motor6D',n:'Joint',p:0,a:{links:{Part0:1,Part1:999},attrs:[['Score',6,2.5],['On',3,false]],tags:['Music']}});
   r = await post('/nests/publish', { title: 'Terrain Test', data: terNest }, ptok); ok(r.status === 200, 'publish terrain and GUI' + (r.status !== 200 ? ' ' + JSON.stringify(r.body) : ''));
   r = await fetch(base + '/api/nest?id=' + (r.body.nest ? r.body.nest.id : r.body.id)).then((x) => x.json());
   ok(r.nest.data.settings.terrain.d === terNest.settings.terrain.d && r.nest.data.tree[2].a.gui.Text === 'Welcome!' && r.nest.data.tree[2].a.gui.Size[1] === 200 && !r.nest.data.tree[2].a.gui.Bad, 'terrain and GUI kept, bad GUI values dropped');
+  const joint = r.nest.data.tree[3].a;
+  ok(joint.links.Part0 === 1 && !('Part1' in joint.links) && joint.attrs[1][2] === false && joint.tags[0] === 'Music', 'publish preserves tags, attributes and valid links');
   r = await post('/nests/publish', { title: 'Bad Terrain', data: { parts: [], scripts: [], settings: { terrain: { r: 4, o: [0, 0, 0], n: [2, 2, 2], d: '1*9' } } } }, ptok); ok(r.status === 400, 'broken terrain refused');
   // meshes from the creator's own files, seats
   const meshNest = { parts: [{ name: 'Blade', x: 0, y: 0, z: 0, w: 1, h: 4, d: 1, c: '#cccccc', shape: 'mesh', mesh: 'mesh_abc12', s: [1, 4, 1] }, { name: 'Chair', x: 4, y: 0, z: 0, w: 2, h: 1, d: 2, c: '#884422', seat: 1, yaw: 3.14 }], scripts: [], settings: {},

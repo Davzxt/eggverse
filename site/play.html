@@ -128,6 +128,11 @@
 <div id="gui" aria-live="polite"></div>
 <div id="cross" hidden></div>
 <div id="prompt" hidden></div>
+<dialog id="market" aria-labelledby="marketTitle">
+  <header><h2 id="marketTitle">Sunny’s Hats</h2><b id="marketBalance"></b><form method="dialog"><button aria-label="Close shop">×</button></form></header>
+  <div id="marketItems"></div>
+  <p id="marketNote" role="status"></p>
+</dialog>
 <div id="fps" hidden></div>
 
 <div id="loading" class="modal">
@@ -158,8 +163,10 @@
 <script src="/js/terrain.js"></script>
 <script src="/js/gui.js"></script>
 <script src="/js/usernest.js"></script>
+<script src="/vendor/fzstd.js"></script>
 <script src="/js/rbx-import.js"></script>
 <script src="/js/lua.js"></script>
+<script src="/js/town.js"></script>
 <script src="/js/game.js"></script>
 <script src="/js/pwa.js"></script>
 </body>
