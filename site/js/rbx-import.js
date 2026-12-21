@@ -369,7 +369,7 @@
     }
     var parts = [], scripts = [], tree = [], anims = [], nodeOf = {}, refsToFix = [];
     var counts = { seats: 0, meshed: 0, meshBad: 0, meshMissing: 0, tilted: 0, approx: 0, out: 0, clamped: 0, dropped: 0, scriptsSkipped: 0, terrain: 0, tools: 0, gui: 0, guiOther: 0, guiScripts: 0, nodesCut: 0, sounds: 0, anims: 0, store: 0 }, assets = {};
-    var teams = [], toolNames = [], scriptTotal = 0;
+    var teams = [], toolNames = [], scriptTotal = 0, emptyScripts = 0, bytecodeComments = 0;
     ids.forEach(function (tid) { var t = inst[tid]; if (t.cls === 'Team' && teams.length < 8) teams.push({ name: String(t.props.Name || 'Team').slice(0, 24), color: brickHex(t.props.TeamColor), auto: t.props.AutoAssignable !== false }); if (t.cls === 'Terrain') counts.terrain = 1; });
     // terrain saved by the Eggverse terrain exporter (a Folder "EggverseTerrain" with an Info value and the voxel data in pieces)
     var terrain = null, terrainFolder = ids.filter(function (id) { return inst[id].cls === 'Folder' && inst[id].props.Name === 'EggverseTerrain'; })[0];
@@ -447,6 +447,7 @@
         else if (typeof v === 'number' || typeof v === 'boolean') a.v = v;
       }
       if (pr.Disabled === true || (pr.Enabled === false && SCRIPTS[o.cls])) a.off = 1;
+      if (o.cls === 'BodyPosition' && Array.isArray(pr.Position)) a.targetPosition = pr.Position;
       if (o.cls === 'Sound') { counts.sounds++; if (pr.SoundId) a.sid = String(pr.SoundId).slice(0, 120); if (pr.Volume !== undefined) a.vol = r3(+pr.Volume); if (pr.Looped) a.loop = 1; if (pr.Playing) a.play = 1; if (pr.PlaybackSpeed) a.spd = r3(+pr.PlaybackSpeed); }
       if (o.cls === 'Animation' && pr.AnimationId) a.aid = String(pr.AnimationId).slice(0, 120);
       if ((o.cls === 'Tool') && pr.Grip && pr.Grip.p) a.grip = pr.Grip.p.map(r3).concat(pr.Grip.r.map(function (x) { return Math.round(x * 1e4) / 1e4; }));
@@ -461,6 +462,12 @@
         if (pr.ActionText) a.act = String(pr.ActionText).slice(0, 40); if (pr.ObjectText) a.obj = String(pr.ObjectText).slice(0, 40); if (pr.HoldDuration) a.hold = +pr.HoldDuration; }
       if (SCRIPTS[o.cls]) {
         var src = String(pr.Source || '');
+        // Some exports include redundant binary dumps as comments before the actual source.
+        src = src.replace(/^-- Bytecode \(Base64\):\r?\n-- [A-Za-z0-9+/=]{80,}\r?$/gm, function () {
+          bytecodeComments++;
+          return '\n';
+        });
+        if (/Scripts are IMPOSSIBLE to save/i.test(src) && !src.replace(/^\s*--[^\n]*/gm, '').trim()) emptyScripts++;
         if (pr.RunContext === 1) a.rc = 'server'; else if (pr.RunContext === 2) a.rc = 'client';
         if (src.trim()) {
           if (scripts.length >= MAX_SCRIPTS || src.length > SCRIPT_MAX || scriptTotal + src.length > SCRIPTS_TOTAL) counts.scriptsSkipped++;
@@ -542,6 +549,8 @@
     else if (counts.terrain) report.push('Terrain is inside the file in a format only Roblox can read. To bring it: open this place in Roblox Studio, run the Eggverse terrain exporter (Docs → Terrain), save, and import again. Or make terrain here with the Terrain tool.');
     if (counts.gui) report.push(counts.gui + ' GUI objects kept (ScreenGui, frames, text, buttons, text boxes, images): they show on the player\'s screen and their scripts run.');
     if (counts.guiOther) report.push(counts.guiOther + ' GUI objects of other kinds (SurfaceGui, BillboardGui, ViewportFrame...) were left out.');
+    if (emptyScripts) report.push(emptyScripts + ' scripts contain only an export notice. Their server code is missing from the file.');
+    if (bytecodeComments) report.push('Removed ' + bytecodeComments + ' redundant bytecode comments to make room for Lua source.');
     if (counts.scriptsSkipped) report.push(counts.scriptsSkipped + ' scripts did not fit (200 scripts, 60,000 characters each, 800,000 in all).');
     if (counts.nodesCut) report.push(counts.nodesCut + ' objects did not fit (100,000 max).');
     var al = Object.keys(assets).filter(function (k) { return k !== 'sounds' && k !== 'animations'; }).map(function (k) { return assets[k] + ' ' + k; });

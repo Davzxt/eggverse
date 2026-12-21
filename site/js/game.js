@@ -72,7 +72,58 @@
   /* ---------------- audio (tiny retro synth) ---------------- */
   var ac = null;
   var masterGain = null;
-  function master() { if (!masterGain) { masterGain = ac.createGain(); masterGain.connect(ac.destination); } masterGain.gain.value = settings.vol; return masterGain; }
+  function master() { if (!masterGain) { masterGain = ac.createGain(); masterGain.connect(ac.destination); } masterGain.gain.value = settings.sound === 'off' ? 0 : settings.vol; return masterGain; }
+  // Small original scores for offline places. Synthesize once per tune, never fetch URLs.
+  var scores = {
+    orbit: [45, 52, 59, 64, 66, 64, 59, 52, 41, 48, 55, 60, 64, 60, 55, 48],
+    lounge: [48, 55, 64, 59, 57, 64, 60, 55, 50, 57, 65, 60, 55, 62, 59, 53],
+    night: [38, 45, 50, 53, 39, 46, 51, 58, 34, 41, 46, 53, 33, 40, 45, 52],
+    chime: [76, 83, 88]
+  };
+  var rendered = {}, synths = new Map();
+  function tuneBuffer(name) {
+    if (rendered[name]) return rendered[name];
+    var notes = scores[name], step = name === 'chime' ? .28 : name === 'lounge' ? .37 : .72;
+    var rate = 22050, frames = Math.round(rate * step), length = frames * notes.length;
+    var buffer = ac.createBuffer(1, length, rate), samples = buffer.getChannelData(0);
+    notes.forEach(function (pitch, index) {
+      var freq = 440 * Math.pow(2, (pitch - 69) / 12);
+      for (var i = 0; i < frames * 3; i++) {
+        var time = i / rate, phase = 2 * Math.PI * freq * time;
+        var envelope = Math.min(1, time * 35) * Math.exp(-2.2 * time / step);
+        var at = index * frames + i;
+        if (name === 'chime' && at >= length) break;
+        samples[at % length] += .16 * envelope * (Math.sin(phase) + .22 * Math.sin(2 * phase));
+      }
+    });
+    return rendered[name] = buffer;
+  }
+  function stopBuiltin(key) {
+    var track = synths.get(key);
+    if (!track) return;
+    if (track.node) track.node.stop();
+    synths.delete(key);
+  }
+  function playBuiltin(o) {
+    var name = o.name.split('/').pop();
+    if (!Object.prototype.hasOwnProperty.call(scores, name)) return;
+    stopBuiltin(o.key);
+    if (synths.size >= 16) return;
+    synths.set(o.key, o);
+    if (!started) return;
+    if (!ac) { synths.delete(o.key); return; }
+    var source = ac.createBufferSource(), gain = ac.createGain();
+    source.buffer = tuneBuffer(name);
+    source.loop = !!o.loop;
+    gain.gain.value = Math.min(1, Math.max(0, o.volume));
+    source.connect(gain); gain.connect(master());
+    source.onended = function () {
+      source.disconnect(); gain.disconnect();
+      if (synths.get(o.key) === o) synths.delete(o.key);
+    };
+    o.node = source;
+    source.start();
+  }
   function sfx(type) {
     if (!ac || settings.sound === 'off') return;
     var t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain(); o.connect(g); g.connect(master());
@@ -968,7 +1019,7 @@
   function applyView() { cam.fov = settings.fov * Math.PI / 180; document.body.classList.toggle('nonames', !settings.names); document.body.classList.toggle('nochat', !settings.chat); $('fps').hidden = !settings.fps; $('cross').hidden = !(shiftLock && settings.cross); }
   [['optVol', 'vol', 'v'], ['optFov', 'fov', 'v'], ['optInv', 'invert', 'c'], ['optNames', 'names', 'c'], ['optChat', 'chat', 'c'], ['optCross', 'cross', 'c'], ['optFps', 'fps', 'c']].forEach(function (o) {
     var el = $(o[0]); if (o[2] === 'c') el.checked = !!settings[o[1]]; else el.value = settings[o[1]];
-    el[o[2] === 'c' ? 'onchange' : 'oninput'] = function () { settings[o[1]] = o[2] === 'c' ? el.checked : +el.value; saveSettings(); applyView(); if (masterGain) masterGain.gain.value = settings.vol; };
+    el[o[2] === 'c' ? 'onchange' : 'oninput'] = function () { settings[o[1]] = o[2] === 'c' ? el.checked : +el.value; saveSettings(); applyView(); if (masterGain) masterGain.gain.value = settings.sound === 'off' ? 0 : settings.vol; };
   });
   applyView();
   $('menu').querySelector('.mtabs').addEventListener('click', function (e) {
@@ -984,7 +1035,7 @@
   $('mpeople').addEventListener('click', function (e) { var b = e.target.closest('[data-pid]'); if (!b) return; closeMenu(); var row = $('plist').querySelector('[data-id="' + b.dataset.pid + '"]'); if (row) { $('players').classList.remove('closed'); row.click(); } });
   var fpsN = 0, fpsT = 0, wantShot = false;
   $('optQ').onchange = function () { settings.q = this.value; saveSettings(); resize(); };
-  $('optS').onchange = function () { settings.sound = this.value; saveSettings(); };
+  $('optS').onchange = function () { settings.sound = this.value; saveSettings(); if (masterGain) master(); };
   $('optCam').oninput = function () { settings.cam = +this.value; saveSettings(); };
   $('menu').addEventListener('click', function (e) {
     var b = e.target.closest('[data-act]'); if (!b) { if (e.target === $('menu')) closeMenu(); return; }
@@ -1136,6 +1187,11 @@
       movers.forEach(function (b) { var nx = b.mover.ox + Math.sin(now * b.mover.speed) * b.mover.amp; b.mdx = nx - b.x; b.x = nx; });
       me.inp = [ix, iz];
       var mx = fx * iz + rx * ix, mz = fz * iz + rz * ix;
+      if (!l && me.scriptMove && !typing() && $('menu').hidden) {
+        var motion = me.scriptMove;
+        mx = motion.relative ? rx * motion.x - fx * motion.z : motion.x;
+        mz = motion.relative ? rz * motion.x - fz * motion.z : motion.z;
+      }
       if (me.goal) {
         var dx = me.goal.x - me.p[0], dz = me.goal.z - me.p[2], dist = Math.hypot(dx, dz);
         me.goal.remaining -= dt;
@@ -1301,6 +1357,7 @@
   $('go').onclick = function () {
     try { var A = window.AudioContext || window.webkitAudioContext; if (A) ac = new A(); } catch (e) {}
     $('loading').remove(); $('hud').hidden = false; started = true; cv.focus();
+    Array.from(synths.values()).forEach(playBuiltin);
     startupAudio.splice(0).forEach(function (a) { a.play().catch(function () {}); });
     Store.visit(nest.id);
     log('Eggverse', 'Welcome to ' + nest.name + ', ' + profile.name + '!', true);
@@ -1354,8 +1411,9 @@
       toast: function (t, sub) { if (t) toast(t, sub); },
       status: function (t) { status(t ? esc(t) : ''); },
       announce: luaAnnounce,
+      playBuiltin: playBuiltin,
       playAsset: function (id, v, loop, key) { playAsset(id, v, loop, key); },
-      stopSound: function (key) { var a = loopSounds[key]; if (a) { startupAudio = startupAudio.filter(function (c) { return c !== a; }); try { a.pause(); } catch (e) {} delete loopSounds[key]; } },
+      stopSound: function (key) { stopBuiltin(key); var a = loopSounds[key]; if (a) { startupAudio = startupAudio.filter(function (c) { return c !== a; }); try { a.pause(); } catch (e) {} delete loopSounds[key]; } },
       sit: function (pid) { if (!me || me.dead) return; if (!pid) leaveSeat(me, false); else { var sb = byPid[pid]; if (sb) sitOn(me, sb, true); } },
       gear: function (list) {
         var cur = toolName();

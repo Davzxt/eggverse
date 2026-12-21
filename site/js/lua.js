@@ -103,7 +103,7 @@
       // the target: a name with .field, :method and [index] parts, right before the operator
       var j = at; while (j > 0 && /[ \t]/.test(src[j - 1])) j--;
       var end = j, depth = 0;
-      while (j > 0) { var c = src[j - 1]; if (c === ']') depth++; else if (c === '[') { if (!depth) break; depth--; } else if (!depth && !/[\w.:\u0001\u0002]/.test(c)) break; j--; }
+      while (j > 0) { var c = src[j - 1]; if (c === ']' || c === ')') depth++; else if (c === '[' || c === '(') { if (!depth) break; depth--; } else if (!depth && !/[\w.:\u0001\u0002]/.test(c)) break; j--; }
       var lhs = src.slice(j, end);
       if (!/^[A-Za-z_]/.test(lhs) || i > j) continue;
       // the value: up to the end of the line, a ";" or the next statement word, with brackets balanced
@@ -131,17 +131,24 @@
     src = String(src);
     var strs = [], k = 0;
     // keep long strings and comments untouched
-    src = src.replace(/--\[(=*)\[[\s\S]*?\]\1\]|\[(=*)\[[\s\S]*?\]\2\]|--[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g, function (m) { strs.push(m); return '\u0001' + (k++) + '\u0002'; });
-    src = src.replace(/`([^`\n]*)`/g, function (m, body) { return '(' + ('"' + body.replace(/"/g, '\\"').replace(/\{([^{}]+)\}/g, '" .. tostring($1) .. "') + '"') + ')'; });
+    src = src.replace(/`[^`\n]*`|--\[(=*)\[[\s\S]*?\]\1\]|\[(=*)\[[\s\S]*?\]\2\]|--[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g, function (m) { if (m[0] === '`') return m; strs.push(m); return '\u0001' + (k++) + '\u0002'; });
+    src = src.replace(/`([^`\n]*)`/g, function (_, body) {
+      var parts = body.split(/\{([^{}]+)\}/g);
+      return '(' + parts.map(function (part, i) {
+        if (i % 2) return 'tostring(' + part + ')';
+        strs.push('"' + part.replace(/\\.|"/g, function (v) { return v === '"' ? '\\"' : v; }) + '"');
+        return '\u0001' + (k++) + '\u0002';
+      }).join(' .. ') + ')';
+    });
     // Strip balanced multi-line type declarations, retaining diagnostic line numbers.
     var depth = 0, alias = false;
-    src = src.split('\n').map(function (line) {
+    src = src.split('\n').map(function (line, index, lines) {
       if (!alias && !/^\s*(?:export\s+)?type\s+\w+(?:<[^>]*>)?\s*=/.test(line)) return line;
       for (var i = 0; i < line.length; i++) {
         if ('({['.includes(line[i])) depth++;
         if (')}]'.includes(line[i])) depth = Math.max(0, depth - 1);
       }
-      alias = depth > 0 || /[=|&]\s*$/.test(line);
+      alias = depth > 0 || /[=|&]\s*$/.test(line) || /^\s*[|&]/.test(lines[index + 1] || '');
       return '';
     }).join('\n');
     src = compound(src);
@@ -151,7 +158,7 @@
     src = src.replace(/([,(][ \t]*)if\s+([^\n]+?)\s+then\s+([^\n]+?)\s+else\s+([^()\n]+?)\)/g,
       '$1(function() if $2 then return $3 else return $4 end end)())');
     // Return from the selected branch so nil and false are preserved.
-    src = src.replace(/([=,]|\breturn)[ \t]+if[ \t]+([^\n]+?)[ \t]+then\s+([^\n;]+?(?:\r?\n[ \t]+[^\n;]+?){0,3}?)[ \t]+else[ \t]+([^\n;]+?)([ \t]*(?:\x01\d+\x02)?[ \t]*\r?)$/gm,
+    src = src.replace(/([=,+-]|\breturn)[ \t]+if[ \t]+([^\n]+?)[ \t]+then\s+([^\n;]+?(?:\r?\n[ \t]+[^\n;]+?){0,3}?)[ \t]+else[ \t]+([^\n;]+?)([ \t]*(?:\x01\d+\x02)?[ \t]*\r?)$/gm,
       function (_, head, cond, yes, no, tail) {
         if (tail.trim() && !/^--/.test(strs[Number(tail.trim().slice(1,-1))])) { no += tail; tail = ''; }
         if (no.endsWith(',')) { no = no.slice(0,-1); tail = ',' + tail; }
@@ -162,6 +169,7 @@
     });
     src = src.replace(/\blocal[ \t]+([A-Za-z_]\w*)[ \t]*:[ \t]*[^=\n]+?[ \t]*(?==|\n|$)/g, 'local $1 ');
     src = src.replace(/([\w)\]}])[ \t]*::[ \t]*(?:[A-Za-z_][\w.]*(?:<[^>\n]*>)?|\{[^}\n]*\}|\(\([^()\n]*\)\s*->\s*\([^()\n]*\)\))\??(?![\w.]|[ \t]*::)/g, '$1'); // (x :: Type) casts
+    src = src.replace(/(\w+)[ \t]*:[ \t]*\([^()\n]*\)[ \t]*->[ \t]*\([^()\n]*\)/g, '$1');
     src = src.replace(/(\w+)[ \t]*:[ \t]*\(\([^()\n]*\)[ \t]*->[ \t]*\([^()\n]*\)\)\??/g, '$1');
     src = src.replace(/(function[ \t]*[\w.:]*[ \t]*\()([^)]*)\)([ \t]*:[ \t]*(?:\([^()\n]*\)|\{[^}\n]*\}|[A-Za-z_][\w.]*(?:<[^>\n]*>)?\??)(?:[ \t]*\|[ \t]*[\w.]+\??)*)?/g, function (m, head, params) { return head + params.replace(/([A-Za-z_]\w*|\.\.\.)[ \t]*:[ \t]*[^,]+/g, '$1') + ')'; });
     // Luau permits direct iteration over tables. Keep iterator triples intact.
@@ -210,7 +218,7 @@
         case 'new': A.addPart(o.part); dirty = true; break;
         case 'del': { var dl = A.partById(o.id); if (dl) { A.removePart(dl); dirty = true; } delete watched[o.id]; break; }
         case 'ui': if (o.kind === 'toast') A.toast(clean(o.text), o.sub ? clean(o.sub) : ''); else if (o.kind === 'image') { if (A.showImage && /^ast_[a-f0-9]{10}$/.test(o.id)) A.showImage(o.id, o.secs); } else if (o.kind === 'status') A.status(clean(o.text)); else A.announce(clean(o.text), o.secs); break;
-        case 'sound': if (/^ast_[a-f0-9]{10}$/.test(o.name)) { if (A.playAsset) A.playAsset(o.name, o.volume, o.loop, o.key); } else A.sfx(o.name); break;
+        case 'sound': if (/^eggverse:\/\/audio\/[a-z]+$/.test(o.name)) { if (A.playBuiltin) A.playBuiltin(o); } else if (/^ast_[a-f0-9]{10}$/.test(o.name)) { if (A.playAsset) A.playAsset(o.name, o.volume, o.loop, o.key); } else A.sfx(o.name); break;
         case 'admin': if (A.adminOp) A.adminOp(o); break;
         case 'spawn': A.setSpawn([o.x, o.y, o.z]); break;
         case 'gravity': if (A.gravity) A.gravity(o.value); break;
@@ -221,7 +229,10 @@
         case 'player': {
           var a = A.actorById(String(o.id)); if (!a) break;
           if (a.remote) { if ((o.cmd === 'damage' || o.cmd === 'kill') && A.hitRemote) A.hitRemote(a, o.cmd === 'kill' ? 100 : o.a); break; } // other players: the server checks the hit
-          if (o.cmd === 'moveTo' && a.isMe && Number.isFinite(o.x) && Number.isFinite(o.z)) a.goal = {x:o.x, z:o.z, remaining:8};
+          if (o.cmd === 'move' && a.isMe && Number.isFinite(o.x) && Number.isFinite(o.z)) {
+            var length = Math.max(1, Math.hypot(o.x, o.z));
+            a.scriptMove = o.x || o.z ? { x: o.x / length, z: o.z / length, relative: o.relative } : null;
+          } else if (o.cmd === 'moveTo' && a.isMe && Number.isFinite(o.x) && Number.isFinite(o.z)) a.goal = {x:o.x, z:o.z, remaining:8};
           else if (o.cmd === 'teleport' && o.a) { a.p = [o.a.x, o.a.y, o.a.z]; a.v = [0, 0, 0]; }
           else if (o.cmd === 'damage') A.damage(a, o.a);
           else if (o.cmd === 'heal') { a.hp = Math.min(100, a.hp + (o.a || 100)); }

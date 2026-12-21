@@ -21,8 +21,8 @@ local function warnOnce(key, text) if warned[key] then return end warned[key] = 
 local V3 = {}
 local function V(x, y, z) return setmetatable({ X = tonumber(x) or 0, Y = tonumber(y) or 0, Z = tonumber(z) or 0 }, V3) end
 V3.__index = function(t, k)
-  if k == "Magnitude" then return math.sqrt(t.X * t.X + t.Y * t.Y + t.Z * t.Z)
-  elseif k == "Unit" then local m = math.sqrt(t.X * t.X + t.Y * t.Y + t.Z * t.Z) if m == 0 then return V(0, 0, 0) end return V(t.X / m, t.Y / m, t.Z / m)
+  if k == "Magnitude" or k == "magnitude" then return math.sqrt(t.X * t.X + t.Y * t.Y + t.Z * t.Z)
+  elseif k == "Unit" or k == "unit" then local m = math.sqrt(t.X * t.X + t.Y * t.Y + t.Z * t.Z) if m == 0 then return V(0, 0, 0) end return V(t.X / m, t.Y / m, t.Z / m)
   elseif k == "x" then return t.X elseif k == "y" then return t.Y elseif k == "z" then return t.Z end
   return V3[k]
 end
@@ -46,7 +46,7 @@ local function toVec(v) v = toV(v) return vec(v.X, v.Y, v.Z) end
 R.Vector3 = { new = V, zero = V(0, 0, 0), one = V(1, 1, 1), xAxis = V(1, 0, 0), yAxis = V(0, 1, 0), zAxis = V(0, 0, 1),
   FromNormalId = function(n) local m = { Top = V(0, 1, 0), Bottom = V(0, -1, 0), Front = V(0, 0, -1), Back = V(0, 0, 1), Right = V(1, 0, 0), Left = V(-1, 0, 0) } return m[tostring(n)] or V(0, 0, 0) end }
 R.Vector3int16 = R.Vector3
-local V2 = {} V2.__index = function(t, k) if k == "Magnitude" then return math.sqrt(t.X * t.X + t.Y * t.Y) elseif k == "Unit" then local m = math.sqrt(t.X * t.X + t.Y * t.Y) if m == 0 then return t end return setmetatable({ X = t.X / m, Y = t.Y / m }, V2) end return V2[k] end
+local V2 = {} V2.__index = function(t, k) if k == "Magnitude" or k == "magnitude" then return math.sqrt(t.X * t.X + t.Y * t.Y) elseif k == "Unit" or k == "unit" then local m = math.sqrt(t.X * t.X + t.Y * t.Y) if m == 0 then return t end return setmetatable({ X = t.X / m, Y = t.Y / m }, V2) end return V2[k] end
 local function V2n(x, y) return setmetatable({ X = tonumber(x) or 0, Y = tonumber(y) or 0 }, V2) end
 V2.__add = function(a, b) return V2n(a.X + b.X, a.Y + b.Y) end V2.__sub = function(a, b) return V2n(a.X - b.X, a.Y - b.Y) end
 V2.__mul = function(a, b) if type(a) == "number" then return V2n(b.X * a, b.Y * a) end if type(b) == "number" then return V2n(a.X * b, a.Y * b) end return V2n(a.X * b.X, a.Y * b.Y) end
@@ -511,7 +511,7 @@ local soundMap, soundN = {}, 0
 local function audioFor(d)
   local sid = tostring(d.props.SoundId or "")
   local a = sid:match("ast_%x%x%x%x%x%x%x%x%x%x") if a then return a end
-  return soundMap[sid] or soundMap[d.name]
+  return soundMap[sid] or soundMap[d.name] or sid:match("^eggverse://audio/%a+$")
 end
 GET.Sound = function(t, d, k)
   if k == "Play" or k == "Resume" then return function()
@@ -649,8 +649,25 @@ local function plrInst(pl)
 end
 X.__backpack = function(pl) return M.FindFirstChild(plrInst(pl), "Backpack") end
 local function uidOf(name) local h = 7 for i = 1, #name do h = (h * 31 + name:byte(i)) % 2147483647 end return h end
+GET.BodyPosition = function(t, d, k)
+  if k == "Position" or k == "position" then
+    return d.props.Position or (d.parent and d.parent.Position) or V(0,0,0), true
+  end
+  return nil, false
+end
+SET.BodyPosition = function(t, d, k, v)
+  if k ~= "Position" and k ~= "position" then return false end
+  d.props.Position = toV(v)
+  local parent = d.parent
+  if parent and D(parent).geo and not parent.Anchored then parent.Position = d.props.Position end
+  return true
+end
 GET.Player = function(t, d, k)
   local pl = d.plr
+  if k == "Move" then return function(_, direction, relative)
+    local v = toV(direction)
+    if pl == me then out({ op = "player", id = pl.id, cmd = "move", x = v.X, z = v.Z, relative = relative == true }) end
+  end, true end
   if k == "UserId" or k == "userId" then return uidOf(pl.name), true elseif k == "DisplayName" then return pl.name, true elseif k == "AccountAge" then return 365, true elseif k == "MembershipType" then return "None", true
   elseif k == "Character" or k == "character" then return charOf(pl), true
   elseif k == "Team" then local nm = pl.team if not nm then return nil, true end return X.__teamInst(nm), true
@@ -722,7 +739,10 @@ end }
 -- input: Enum.KeyCode.E is "E", Space is "Space"
 local function inp(k) return { KeyCode = k, UserInputType = "Keyboard", Name = k } end
 local pointerChanged, focused, blurred = newSignal(), newSignal(), newSignal()
-local UIS = { WindowFocused = rsig(focused), WindowFocusReleased = rsig(blurred), InputChanged = rsig(pointerChanged), InputBegan = rsig(input.keyDown, function(k) return inp(k), false end), InputEnded = rsig(input.keyUp, function(k) return inp(k), false end),
+local UIS = {
+  GamepadConnected = rsig(newSignal()), GamepadDisconnected = rsig(newSignal()),
+  GetConnectedGamepads = function() return {} end, GetGamepadConnected = function() return false end,
+  WindowFocused = rsig(focused), WindowFocusReleased = rsig(blurred), InputChanged = rsig(pointerChanged), InputBegan = rsig(input.keyDown, function(k) return inp(k), false end), InputEnded = rsig(input.keyUp, function(k) return inp(k), false end),
   IsKeyDown = function(_, k) return input.isDown(k) end, KeyboardEnabled = true, MouseEnabled = true, TouchEnabled = false, GamepadEnabled = false,
   GetMouseLocation = function() return V(0, 0, 0) end }
 local actions = {}
@@ -795,6 +815,7 @@ local Market = { UserOwnsGamePassAsync = function() return true end, PlayerOwnsA
   PromptProductPurchase = function() ui.toast("Everything in Eggverse is free", "No purchase needed") end, GetProductInfo = function(_, id) return { Name = tostring(id), PriceInRobux = 0, IsForSale = false } end,
   PromptGamePassPurchaseFinished = rsig(newSignal()), PromptProductPurchaseFinished = rsig(newSignal()) }
 local Badges = { AwardBadge = function(_, uid, id) ui.toast("Badge earned!", tostring(id)) return true end, UserHasBadgeAsync = function() return false end, GetBadgeInfoAsync = function(_, id) return { Name = tostring(id), IsEnabled = true } end }
+Badges.UserHasBadge = Badges.UserHasBadgeAsync
 local Collection = {}
 do
   local index, added, removed = {}, {}, {}
@@ -1076,6 +1097,17 @@ local tableServices = {
   PhysicsService = Physics, ProximityPromptService = PPS, PolicyService = Policy, GuiService = { MenuOpened = rsig(newSignal()), MenuClosed = rsig(newSignal()), IsTenFootInterface = function() return false end, GetGuiInset = function() return V2n(0, 36), V2n(0, 0) end } }
 local svcCls = { "Workspace", "Players", "Lighting", "ReplicatedStorage", "ReplicatedFirst", "ServerScriptService", "ServerStorage", "StarterPack", "StarterGui", "StarterPlayer", "SoundService", "Teams", "Chat", "TextChatService", "MaterialService" }
 gameI = newInst("DataModel", "Game")
+do
+  local balances = {}
+  tableServices.PointsService = {
+    GetGamePointBalance = function(_, id) return balances[id] or 0 end,
+    AwardPoints = function(_, id, amount)
+      amount = math.floor(tonumber(amount) or 0)
+      balances[id] = (balances[id] or 0) + amount
+      return id, amount, balances[id], balances[id]
+    end
+  }
+end
 local svc = {}
 for _, c in ipairs(svcCls) do local s = newInst(c, c) D(s).noDestroy = true D(s).locked = true D(s).noClone = true svc[c] = s D(s).parent = gameI table.insert(D(gameI).kids, s) end
 D(gameI).noDestroy = true
@@ -1083,6 +1115,44 @@ ws, PlayersI, TeamsI = svc.Workspace, svc.Players, svc.Teams
 for _, c in ipairs({ "StarterPlayerScripts", "StarterCharacterScripts" }) do local s = newInst(c, c) D(s).parent = svc.StarterPlayer table.insert(D(svc.StarterPlayer).kids, s) svc[c] = s end
 do local cam = newInst("Camera", "Camera") D(cam).parent = ws table.insert(D(ws).kids, cam) local ter = newInst("Terrain", "Terrain") D(ter).noDestroy = true D(ter).parent = ws table.insert(D(ws).kids, ter) end
 GET.Terrain = function(t, d, k) if k == "FillBlock" or k == "FillBall" or k == "FillRegion" or k == "Clear" or k == "FillCylinder" or k == "FillWedge" or k == "ReplaceMaterial" then return function() warnOnce("terrain", "Terrain is not in Eggverse yet: build with parts.") end, true end return nil, false end
+-- Classic paired Flag / FlagStand models. Scoring is local to this simulation.
+do
+  local held = {}
+  function X.returnFlag(pl)
+    local flag = held[pl]
+    if not flag then return end
+    flag.handle.Transparency = flag.alpha
+    held[pl] = nil
+  end
+  function X.bindFlag(stand)
+    local d = D(stand)
+    local flag = d.parent and M.FindFirstChildOfClass(d.parent, "Flag")
+    local handle = flag and M.FindFirstChild(flag, "Handle")
+    if not handle or not D(handle).geo or not d.part then return end
+    local color = D(handle).geo.c
+    d.part.touched:connect(function(pl)
+      if pl ~= me or not pl.teamColor then return end
+      if pl.teamColor == color then
+        if held[pl] and held[pl].color ~= color then
+          X.returnFlag(pl)
+          fire(stand, "FlagCaptured", plrInst(pl))
+          ui.toast("Flag captured!")
+        end
+      elseif not held[pl] then
+        held[pl] = {handle = handle, alpha = handle.Transparency, color = color}
+        handle.Transparency = 1
+        ui.toast("Flag taken", "Return to your team's stand")
+      end
+    end)
+  end
+end
+GET.Chat = function(t, d, k)
+  if k == "Chat" then return function(_, part, message)
+    local speaker = isInst(part) and D(part).parent
+    ui.toast(speaker and D(speaker).name or "Chat", tostring(message))
+  end, true end
+  return nil, false
+end
 GET.FlagStand = function(t, d, k)
   if k == "FlagCaptured" then return rsig(sig(t, k)), true end
   return nil, false
@@ -1172,6 +1242,7 @@ rbxHooks.player = function(pd)
   delay(0.2, function() if plrs[pl] then fire(plrs[pl], "CharacterAdded", charOf(pl)) fire(PlayersI, "PlayerSpawned", plrs[pl]) fire(plrs[pl], "CharacterAppearanceLoaded", charOf(pl)) end end)
 end
 rbxHooks.motion = function(pd, oldHealth, sample)
+  if sample.dead or pd.health <= 0 then X.returnFlag(pp(pd)) end
   local ch = chars[pp(pd)]
   local h = ch and M.FindFirstChild(ch, "Humanoid")
   if not h then return end
@@ -1218,6 +1289,7 @@ rbxHooks.init = function(m)
       if a.v ~= nil then local v = a.v if type(v) == "table" then v = n.c == "CFrameValue" and CFr(V(v[1], v[2], v[3]), a.rot) or V(v[1], v[2], v[3]) elseif n.c == "Color3Value" or n.c == "BrickColorValue" then v = n.c == "Color3Value" and hexC(v) or bcHex(v) end
         if n.c == "IntValue" and type(v) == "number" then v = math.floor(v) end if n.c == "Message" or n.c == "Hint" then d.props.Text = v else d.props.Value = v end end
       if a.off then d.props.Disabled = true if n.c == "ProximityPrompt" then d.props.Enabled = false end end
+      if a.targetPosition then d.props.Position = V(a.targetPosition[1], a.targetPosition[2], a.targetPosition[3]) end
       if a.sid then d.props.SoundId = a.sid end if a.vol then d.props.Volume = a.vol end if a.loop then d.props.Looped = true end
       if a.aid then d.props.AnimationId = a.aid end
       if a.grip then local g = a.grip d.props.Grip = CFr(V(g[1], g[2], g[3]), { g[4], g[5], g[6], g[7], g[8], g[9], g[10], g[11], g[12] }) end
@@ -1268,6 +1340,7 @@ rbxHooks.init = function(m)
   end
   for i, n in ipairs(m.tree or {}) do
     local meta, props = n.a or {}, D(nodes[i-1]).props
+    if n.c == "FlagStand" then X.bindFlag(nodes[i-1]) end
     if meta.ref ~= nil then props.Value = nodes[meta.ref] end
     for key, ref in pairs(meta.links or {}) do props[key] = nodes[ref] end
   end
@@ -1343,8 +1416,22 @@ do
   local function ud(u) if type(u) ~= "table" or not u.X then return nil end return { u.X.Scale or 0, u.X.Offset or 0, u.Y.Scale or 0, u.Y.Offset or 0 } end
   local function u1(u) if type(u) ~= "table" then return nil end return { u.Scale or 0, u.Offset or 0 } end
   local function img(s) s = tostring(s or "") return s:match("ast_%x%x%x%x%x%x%x%x%x%x") end
-  local function snap(t, pid)
-    local d, c = D(t), D(t).cls
+  -- Read the stored GUI properties directly and share the defaults by class.
+  -- Large interfaces otherwise traverse the full Instance inheritance chain per field.
+  local defaults = {}
+  local function snap(obj, pid)
+    local d, c = D(obj), D(obj).cls
+    if d.snapshot and d.snapshot.p == pid then return d.snapshot end
+    if not defaults[c] then
+      local fallback = {}
+      for k, fn in pairs(DEF) do fallback[k] = fn(c) end
+      defaults[c] = fallback
+    end
+    local t = setmetatable({}, { __index = function(_, k)
+      local value = d.props[k]
+      if value ~= nil then return value end
+      return defaults[c][k]
+    end })
     local n = { id = d.uid, p = pid, c = c, n = d.name:sub(1, 40) }
     if c == "ScreenGui" then n.vis = t.Enabled ~= false n.z = tonumber(t.DisplayOrder) or 0
     elseif isA(c, "GuiObject") then
@@ -1371,6 +1458,7 @@ do
       elseif c == "UIPadding" then n.pl = u1(t.PaddingLeft) n.pr = u1(t.PaddingRight) n.pt = u1(t.PaddingTop) n.pb = u1(t.PaddingBottom)
       else return nil end
     end
+    d.snapshot = n
     return n
   end
   local function send()
@@ -1385,7 +1473,10 @@ do
   end
   local function touches(t) local p = pg() return p ~= nil and isInst(t) and (t == p or M.IsDescendantOf(t, p)) end
   hooks.reparent[#hooks.reparent + 1] = function(t, old, new) if GC[D(t).cls] and (touches(old) or touches(new) or touches(t)) then send() end end
-  X.onChange = function(t, k) local c = D(t).cls if GC[c] and touches(t) then send() end end
+  X.onChange = function(t, k)
+    local d = D(t)
+    if GC[d.cls] then d.snapshot = nil if touches(t) then send() end end
+  end
   guiEvent = function(m)
     if m.ev == "screen" then screen = V2n(tonumber(m.w) or 1280, tonumber(m.h) or 720) return end
     local t = byUid[tonumber(m.id) or -1] if not t or not touches(t) then return end
@@ -1511,6 +1602,8 @@ R.table = setmetatable({ find = function(t, v, init) for i = init or 1, #t do if
   getn = function(t) return #t end, foreach = function(t, f) for k, v in pairs(t) do f(k, v) end end }, { __index = table })
 R.typeof = function(v) if isV(v) then return "Vector3" elseif getmetatable(v) == C3 then return "Color3" elseif isCF(v) then return "CFrame" elseif isInst(v) then return "Instance" elseif getmetatable(v) == BCm then return "BrickColor" elseif getmetatable(v) == V2 then return "Vector2" end return type(v) end
 R.wait = function(s) local t0 = time() wait(s or 0.03) return time() - t0, time() end R.spawn = function(f) spawn(f) end R.delay = function(s, f) delay(s, f) end
+-- Only support profiling markers. The Lua debug library remains private.
+R.debug = { profilebegin = function() end, profileend = function() end }
 R.Spawn = R.spawn R.Delay = R.delay R.Wait = R.wait
 R.task = { wait = function(s) local t0 = time() wait(s or 0.03) return time() - t0 end, spawn = function(f, ...) if type(f) == "thread" then error("task.spawn with a thread is not supported yet", 2) end spawn(f, ...) end,
   defer = function(f, ...) spawn(f, ...) end, delay = function(s, f, ...) delay(s, f, ...) end, cancel = function() end, synchronize = function() end, desynchronize = function() end }
