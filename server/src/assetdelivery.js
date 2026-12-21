@@ -1,0 +1,264 @@
+'use strict';
+/* Eggverse Asset Delivery.
+ *
+ * Every asset a game uses (images, meshes, sounds, animations) lives on this server. Creators upload them; nothing is
+ * ever downloaded from another platform. Each asset has a numeric id and a list of versions. The bytes are stored once,
+ * by content hash, in DATA_DIR/cdn/<sha256>.<ext>.
+ *
+ *   GET  /asset/<id>.<ext>                 latest approved version
+ *   GET  /asset/<id>/v<n>.<ext>            a given version (cached for a long time: it never changes)
+ *   GET  /asset/?id=<id>[&version=<n>]     the same, in the classic form
+ *   GET  /asset/p/<key>/<id>/v<n>.<ext>    the owner's preview while the asset waits for staff review
+ *
+ *   POST /api/ad/upload        { kind, name, data(base64) | clip(object), id? }  (id = add a version to your asset)
+ *   GET  /api/ad/info?id=N     GET /api/ad/mine     GET /api/ad/queue (staff)     POST /api/ad/review (staff)
+ *
+ * Games made with the new client are stored as bundles (DATA_DIR/bundles/<nest>.json.gz):
+ *   POST /api/nests/publish-bundle  { id?, title, desc, tag, color, bundle }   (gzipped body with ?z=1)
+ *   POST /api/nests/assetmap        { id, map: { "<content id in the game>": <asset id> } }
+ *   GET  /api/nests/bundle?id=      the bundle, with every content id the creator linked pointing at Asset Delivery
+ *
+ * Images and sounds wait for staff review before other people get them; meshes and animations are data only and are
+ * available right away (staff can still take them down). */
+const fs = require('fs');
+const path = require('path');
+const zlib = require('zlib');
+const crypto = require('crypto');
+
+const KINDS = {
+  image: { exts: ['png', 'jpg', 'gif', 'webp'], max: 2e6, review: true },
+  sound: { exts: ['mp3', 'ogg', 'wav'], max: 6e6, review: true },
+  mesh: { exts: ['glb', 'gltf', 'obj'], max: 6e6, review: false },
+  animation: { exts: ['json'], max: 512e3, review: false },
+};
+const MIME = { png: 'image/png', jpg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', mp3: 'audio/mpeg', ogg: 'audio/ogg', wav: 'audio/wav', glb: 'model/gltf-binary', gltf: 'model/gltf+json', obj: 'text/plain; charset=utf-8', json: 'application/json' };
+const TAGS = ['Obby', 'Build', 'Hangout', 'Survival', 'Hunt', 'Racing', 'Puzzle', 'Fighting', 'Roleplay', 'Other'];
+const HEX = /^#[0-9a-fA-F]{6}$/;
+const MAX_INSTANCES = 200000, MAX_SCRIPTS = 5000;
+
+/* what kind of file the bytes really are (never trust the name) */
+function sniff(b) {
+  if (b.length < 4) return null;
+  const s4 = b.subarray(0, 4).toString('latin1'), s12 = b.subarray(8, 12).toString('latin1');
+  if (b[0] === 0x89 && s4.slice(1) === 'PNG') return 'png';
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'jpg';
+  if (s4 === 'GIF8') return 'gif';
+  if (s4 === 'RIFF' && s12 === 'WEBP') return 'webp';
+  if (s4 === 'RIFF' && s12 === 'WAVE') return 'wav';
+  if (s4 === 'OggS') return 'ogg';
+  if (s4.slice(0, 3) === 'ID3' || (b[0] === 0xff && (b[1] & 0xe0) === 0xe0)) return 'mp3';
+  if (s4 === 'glTF') return 'glb';
+  const head = b.subarray(0, 4096).toString('utf8');
+  if (/^\s*\{/.test(head) && /"asset"\s*:/.test(head)) return 'gltf';
+  if (/^(\s*(#.*|o .*|g .*|s .*|mtllib .*|usemtl .*|v( -?[\d.e+-]+){3,}.*|vt .*|vn .*|f .*)?\r?\n)+/.test(head) && /^v\s/m.test(head) && /^f\s/m.test(b.toString('utf8'))) return 'obj';
+  return null;
+}
+/* the same checks the client does when it reads a clip (animation/animation.ts) */
+function clipOk(c) {
+  if (!c || typeof c !== 'object' || !Array.isArray(c.keyframes) || !c.keyframes.length || c.keyframes.length > 2000) return false;
+  let poses = 0;
+  const walk = (l) => Array.isArray(l) && l.every((p) => p && typeof p.name === 'string' && p.name && p.name.length < 100 && ++poses <= 20000 && (p.children === undefined || walk(p.children)));
+  return c.keyframes.every((k) => k && typeof k.time === 'number' && k.time >= 0 && k.time <= 3600 && walk(k.poses));
+}
+/* content ids a game can use: rbxassetid://N, ...?id=N (imported games) and eggasset://N (our own) */
+const EGG_URI = /^eggasset:\/\/(\d{1,12})$/;
+
+function create(d) {
+  const { db, send, limited, F, now, isStaff, nextId, log, modlog, DATA_DIR } = d;
+  const CDN = path.join(DATA_DIR, 'cdn'), BUNDLES = path.join(DATA_DIR, 'bundles');
+  fs.mkdirSync(CDN, { recursive: true }); fs.mkdirSync(BUNDLES, { recursive: true });
+  const get = (id) => db.kvGet('ad', String(id));
+  const put = (a) => db.kvSet('ad', String(a.id), a);
+  const latest = (a) => a.versions[a.versions.length - 1];
+  const live = (a) => a && !a.removed && a.status === 'approved';
+  const pathOf = (a, v) => '/gs/asset/' + a.id + '/v' + v.v + '.' + v.ext;
+  const previewOf = (a, v) => '/gs/asset/p/' + a.key + '/' + a.id + '/v' + v.v + '.' + v.ext;
+  function card(a, viewer) {
+    const v = latest(a), mine = viewer && viewer.id === a.owner;
+    return { id: a.id, kind: a.kind, name: a.name, owner: a.ownerName, version: v.v, size: v.size, created: a.created, updated: v.at, status: a.removed ? 'removed' : a.status, reason: a.reason || undefined,
+      url: live(a) ? pathOf(a, v) : undefined, preview: mine || (viewer && isStaff(viewer)) ? previewOf(a, v) : undefined, uri: 'eggasset://' + a.id };
+  }
+
+  function upload(res, origin, u, body) {
+    const kind = String(body.kind || ''), K = KINDS[kind];
+    if (!K) return send(res, 400, { error: 'Kind must be image, sound, mesh or animation' }, origin);
+    if (limited('ad:' + u.id, 60, 3600e3)) return send(res, 429, { error: 'Too many uploads. Try again in a while.' }, origin);
+    const name = String(body.name || '').trim().slice(0, 50) || 'Asset';
+    if (F.check(name).action !== 'ok') return send(res, 400, { error: 'That name breaks the Community Rules' }, origin);
+    let buf, ext;
+    if (kind === 'animation') {
+      if (!clipOk(body.clip)) return send(res, 400, { error: 'That is not an animation (it needs keyframes with poses)' }, origin);
+      buf = Buffer.from(JSON.stringify(body.clip)); ext = 'json';
+    } else {
+      try { buf = Buffer.from(String(body.data || ''), 'base64'); } catch (e) { buf = Buffer.alloc(0); }
+      ext = sniff(buf);
+      if (!ext || !K.exts.includes(ext)) return send(res, 400, { error: 'Use ' + K.exts.join(', ') + ' for a ' + kind }, origin);
+    }
+    if (!buf.length || buf.length > K.max) return send(res, 400, { error: 'A ' + kind + ' can be up to ' + (K.max >= 1e6 ? K.max / 1e6 + ' MB' : K.max / 1e3 + ' KB') }, origin);
+    let a = body.id ? get(body.id) : null;
+    if (body.id && (!a || a.owner !== u.id || a.removed)) return send(res, 404, { error: 'That asset is not yours' }, origin);
+    if (a && a.kind !== kind) return send(res, 400, { error: 'A new version must be the same kind (' + a.kind + ')' }, origin);
+    const used = db.kvAll('ad').reduce((s, r) => s + (r.val.owner === u.id ? r.val.bytes || 0 : 0), 0);
+    if (used + buf.length > (isStaff(u) ? 2e9 : 300e6)) return send(res, 400, { error: 'You used all your space (300 MB). Delete or replace some assets first.' }, origin);
+    const hash = crypto.createHash('sha256').update(buf).digest('hex'), file = path.join(CDN, hash + '.' + ext);
+    if (!fs.existsSync(file)) fs.writeFileSync(file, buf);
+    if (!a) {
+      a = { id: nextId('ad'), kind, owner: u.id, ownerName: u.name, created: now(), key: crypto.randomBytes(12).toString('hex'), versions: [], bytes: 0 };
+    }
+    a.name = name;
+    a.versions.push({ v: a.versions.length + 1, hash, ext, size: buf.length, at: now() });
+    a.bytes = (a.bytes || 0) + buf.length;
+    // staff-made assets and data-only kinds are live at once; images and sounds wait for a reviewer
+    a.status = !K.review || isStaff(u) ? 'approved' : 'pending'; delete a.reason;
+    put(a);
+    log('asset upload', a.id, kind, ext, buf.length, 'by', u.name);
+    return send(res, 200, { asset: card(a, u) }, origin);
+  }
+
+  /* bundle storage */
+  const bundleFile = (id) => path.join(BUNDLES, String(id).replace(/[^a-z0-9]/g, '') + '.json.gz');
+  function checkBundle(b) {
+    if (!b || typeof b !== 'object' || !Array.isArray(b.instances) || !Array.isArray(b.scripts) || !Array.isArray(b.assets) || !b.meta) return 'That is not an Eggverse game file';
+    if (!b.instances.length || b.instances.length > MAX_INSTANCES) return 'A game can have up to ' + MAX_INSTANCES.toLocaleString('en-US') + ' objects';
+    if (b.scripts.length > MAX_SCRIPTS) return 'A game can have up to ' + MAX_SCRIPTS + ' scripts';
+    const ids = new Set();
+    for (const i of b.instances) {
+      if (!i || typeof i.id !== 'string' || typeof i.className !== 'string' || typeof i.name !== 'string' || ids.has(i.id)) return 'The game file is damaged';
+      ids.add(i.id);
+    }
+    for (const s of b.scripts) if (!s || !ids.has(s.instanceId) || typeof s.source !== 'string' || s.source.length > 400000) return 'A script is damaged or too long';
+    // text people see: object names and the strings inside scripts go through the same filter as chat
+    for (const i of b.instances) {
+      const t = i.properties && typeof i.properties.Text === 'string' ? i.properties.Text : '';
+      if (t && F.check(t.slice(0, 300)).action === 'blocked') return 'Text in "' + i.name.slice(0, 40) + '" breaks the Community Rules';
+    }
+    for (const s of b.scripts) for (const str of s.source.match(d.LUA_STR) || []) {
+      const inner = str.replace(/^\[=*\[|\]=*\]$|^["']|["']$/g, '');
+      if (inner.length > 300 || !/[a-z]{3}/i.test(inner)) continue;
+      if (F.check(inner).action === 'blocked') return 'Text in a script breaks the Community Rules: ' + inner.slice(0, 40);
+    }
+    return null;
+  }
+  function publishBundle(res, origin, u, body) {
+    if (limited('publish:' + u.id, 20, 3600e3)) return send(res, 429, { error: 'You published a lot. Try again in a while.' }, origin);
+    const title = String(body.title || '').trim(), desc = String(body.desc || '').trim().slice(0, 300);
+    if (title.length < 3 || title.length > 40) return send(res, 400, { error: 'Titles use 3 to 40 characters' }, origin);
+    if (F.check(title).action !== 'ok') return send(res, 400, { error: 'That title is not allowed' }, origin);
+    const dc = F.check(desc, { max: 300 }); if (dc.action === 'blocked') return send(res, 400, { error: 'The description breaks the Community Rules' }, origin);
+    const err = checkBundle(body.bundle); if (err) return send(res, 400, { error: err }, origin);
+    let n = body.id ? db.kvGet('nests', String(body.id)) : null;
+    if (n && n.owner !== u.id) return send(res, 403, { error: 'Not your Nest' }, origin);
+    if (!n) {
+      if (db.kvAll('nests').filter((r) => r.val.owner === u.id).length >= 25) return send(res, 400, { error: 'You can publish up to 25 Nests' }, origin);
+      n = { id: crypto.randomBytes(5).toString('hex'), owner: u.id, ownerName: u.name, created: now(), plays: 0, assetMap: {} };
+      d.bump(u, 'published'); db.saveUser(u);
+    }
+    const b = body.bundle;
+    Object.assign(n, { title, desc: dc.text, engine: 'client', data: null, updated: now(), color: HEX.test(body.color) ? body.color : '#1fa39a', tag: TAGS.includes(body.tag) ? body.tag : 'Other',
+      stats: { objects: b.instances.length, scripts: b.scripts.length, assets: b.assets.length } });
+    fs.writeFileSync(bundleFile(n.id), zlib.gzipSync(JSON.stringify(b)));
+    db.kvSet('nests', n.id, n);
+    log('publish bundle', n.id, title, b.instances.length, 'objects by', u.name);
+    return send(res, 200, { nest: Object.assign(d.nestSummary(n), { engine: 'client' }), missing: missingOf(n, b, u) }, origin);
+  }
+  /* the content ids the game uses that still have no asset */
+  function missingOf(n, b, viewer) {
+    return b.assets.filter((x) => !resolve(n, x.assetId, x.kind, viewer)).map((x) => ({ uri: x.assetId, kind: x.kind || 'image' })).slice(0, 2000);
+  }
+  function resolve(n, uri, kind, viewer) {
+    const m = EGG_URI.exec(uri); const id = m ? m[1] : n.assetMap && n.assetMap[uri];
+    const a = id && get(id); if (!a || a.removed || (kind && a.kind !== kind)) return null;
+    const v = latest(a);
+    if (live(a)) return pathOf(a, v);
+    if (viewer && (viewer.id === a.owner || isStaff(viewer))) return previewOf(a, v);
+    return null;
+  }
+  function readBundle(n) { try { return JSON.parse(zlib.gunzipSync(fs.readFileSync(bundleFile(n.id))).toString('utf8')); } catch (e) { return null; } }
+
+  function apiGet(req, res, route, origin, q, u) {
+    if (route === '/ad/info') {
+      const a = get(q.get('id')); if (!a || (a.removed && !(u && isStaff(u)))) return send(res, 404, { error: 'No such asset' }, origin);
+      return send(res, 200, { asset: card(a, u) }, origin);
+    }
+    if (route === '/ad/mine') {
+      if (!u) return send(res, 401, { error: 'Unauthorized' }, origin);
+      const l = db.kvAll('ad').map((r) => r.val).filter((a) => a.owner === u.id && !a.removed).sort((a, b) => latest(b).at - latest(a).at);
+      return send(res, 200, { assets: l.slice(0, 500).map((a) => card(a, u)), used: l.reduce((s, a) => s + (a.bytes || 0), 0), quota: isStaff(u) ? 2e9 : 300e6 }, origin);
+    }
+    if (route === '/ad/queue') {
+      if (!u || !isStaff(u)) return send(res, 403, { error: 'Staff only' }, origin);
+      const l = db.kvAll('ad').map((r) => r.val).filter((a) => a.status === 'pending' && !a.removed).sort((a, b) => latest(a).at - latest(b).at);
+      return send(res, 200, { assets: l.slice(0, 200).map((a) => card(a, u)) }, origin);
+    }
+    if (route === '/nests/bundle') {
+      const n = db.kvGet('nests', String(q.get('id') || '').replace(/^u-/, ''));
+      if (!n || n.engine !== 'client' || (n.hidden && !(u && (u.id === n.owner || isStaff(u))))) return send(res, 404, { error: 'Nest not found' }, origin);
+      const b = readBundle(n); if (!b) return send(res, 404, { error: 'This Nest has no game file' }, origin);
+      b.assets = b.assets.map((x) => { const p = resolve(n, x.assetId, x.kind, u); return p ? { assetId: x.assetId, kind: x.kind, placeholder: false, localPath: p } : { assetId: x.assetId, kind: x.kind, placeholder: true }; });
+      const mine = u && u.id === n.owner;
+      return send(res, 200, { nest: Object.assign(d.nestSummary(n, u), { engine: 'client' }), bundle: b, assetMap: mine ? n.assetMap || {} : undefined, missing: mine ? missingOf(n, b, u) : undefined }, origin);
+    }
+    return false;
+  }
+  function apiPost(req, res, route, origin, q, u, body) {
+    if (!['/ad/upload', '/ad/review', '/ad/delete', '/nests/publish-bundle', '/nests/assetmap'].includes(route)) return false;
+    if (!u) return send(res, 401, { error: 'Log in first' }, origin);
+    if (route === '/ad/upload') return upload(res, origin, u, body);
+    if (route === '/nests/publish-bundle') return publishBundle(res, origin, u, body);
+    if (route === '/ad/delete') {
+      const a = get(body.id); if (!a || (a.owner !== u.id && !isStaff(u))) return send(res, 404, { error: 'No such asset' }, origin);
+      a.removed = true; a.reason = a.owner === u.id ? 'Deleted by the owner' : String(body.reason || 'Breaks the Community Rules').slice(0, 120); put(a);
+      if (a.owner !== u.id) modlog(u, 'asset remove', { name: a.ownerName }, '#' + a.id + ' ' + a.reason);
+      return send(res, 200, { ok: true }, origin);
+    }
+    if (route === '/ad/review') {
+      if (!isStaff(u)) return send(res, 403, { error: 'Staff only' }, origin);
+      const a = get(body.id); if (!a) return send(res, 404, { error: 'No such asset' }, origin);
+      a.status = body.ok ? 'approved' : 'rejected'; a.reason = body.ok ? undefined : String(body.reason || 'Breaks the Community Rules').slice(0, 120); a.reviewedBy = u.name; put(a);
+      modlog(u, body.ok ? 'asset approve' : 'asset reject', { name: a.ownerName }, '#' + a.id + ' ' + a.name + (a.reason ? ' · ' + a.reason : ''));
+      return send(res, 200, { asset: card(a, u) }, origin);
+    }
+    if (route === '/nests/assetmap') {
+      const n = db.kvGet('nests', String(body.id || '').replace(/^u-/, ''));
+      if (!n || n.owner !== u.id || n.engine !== 'client') return send(res, 404, { error: 'Not your Nest' }, origin);
+      const map = Object.assign({}, n.assetMap || {});
+      for (const [uri, id] of Object.entries(body.map || {}).slice(0, 2000)) {
+        if (typeof uri !== 'string' || uri.length > 300) continue;
+        if (id === null || id === 0 || id === '') { delete map[uri]; continue; }
+        const a = get(id); if (!a || a.removed) return send(res, 400, { error: 'Asset ' + id + ' does not exist' }, origin);
+        if (a.owner !== u.id && a.status !== 'approved') return send(res, 400, { error: 'Asset ' + id + ' is not public yet' }, origin);
+        map[uri] = a.id;
+      }
+      n.assetMap = map; db.kvSet('nests', n.id, n);
+      const b = readBundle(n);
+      return send(res, 200, { assetMap: map, missing: b ? missingOf(n, b, u) : [] }, origin);
+    }
+    return false;
+  }
+
+  /* the files themselves (outside /api, same origin for the game through the site's /gs relay) */
+  function serveFile(req, res, url, u) {
+    const p = url.pathname;
+    let m, a, v, preview = false;
+    if ((m = /^\/asset\/p\/([a-f0-9]{24})\/(\d+)\/v(\d+)\.(\w+)$/.exec(p))) { a = get(m[2]); if (!a || a.key !== m[1] || a.removed) a = null; else { v = a.versions[+m[3] - 1]; preview = true; } }
+    else if ((m = /^\/asset\/(\d+)\/v(\d+)\.(\w+)$/.exec(p))) { a = get(m[1]); v = a && a.versions[+m[2] - 1]; }
+    else if ((m = /^\/asset\/(\d+)\.(\w+)$/.exec(p))) { a = get(m[1]); v = a && latest(a); }
+    else if (p === '/asset/' || p === '/asset') { a = get(url.searchParams.get('id')); const n = +url.searchParams.get('version'); v = a && (n ? a.versions[n - 1] : latest(a)); }
+    else return false;
+    if (!a || !v || (!preview && !live(a))) { res.writeHead(404, { 'Content-Type': 'text/plain', 'Access-Control-Allow-Origin': '*' }); res.end('No such asset'); return true; }
+    const file = path.join(CDN, v.hash + '.' + v.ext);
+    fs.stat(file, (err, st) => {
+      if (err) { res.writeHead(404, { 'Content-Type': 'text/plain' }); return res.end('Missing'); }
+      const fixed = /\/v\d+\.\w+$/.test(p) && !preview;
+      res.writeHead(200, { 'Content-Type': MIME[v.ext] || 'application/octet-stream', 'Content-Length': st.size, 'Cache-Control': fixed ? 'public, max-age=31536000, immutable' : preview ? 'private, no-store' : 'public, max-age=300',
+        ETag: '"' + v.hash.slice(0, 32) + '"', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox", 'Cross-Origin-Resource-Policy': 'cross-origin', 'Access-Control-Allow-Origin': '*' });
+      if (req.method === 'HEAD') return res.end();
+      fs.createReadStream(file).pipe(res);
+    });
+    return true;
+  }
+
+  return { get: apiGet, post: apiPost, serveFile, sniff, clipOk, KINDS };
+}
+
+module.exports = { create, sniff, clipOk };

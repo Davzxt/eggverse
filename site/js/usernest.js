@@ -114,7 +114,11 @@
     });
     var m = /^u-([a-f0-9]{10})$/.exec(id);
     if (!m) return Promise.reject(new Error('Unknown Nest'));
-    return G.EggStore.api('/nest?id=' + m[1]).then(function (j) { var n = j.nest; return toNest(id, { title: n.title, desc: n.desc, color: n.color, tag: n.tag, owner: n.owner }, n.data); });
+    return G.EggStore.api('/nest?id=' + m[1]).then(function (j) {
+      var n = j.nest;
+      // games made with the new client (imported places and the new Studio) play in /client/
+      if (n.engine === 'client') { location.replace('/client/?nest=' + n.id); return new Promise(function () {}); }
+      return toNest(id, { title: n.title, desc: n.desc, color: n.color, tag: n.tag, owner: n.owner }, n.data); });
   }
   G.EggUserNests = { load: load, toNest: toNest, boxesOf: boxesOf, bounds: bounds, terrainBoxes: terrainBoxes, projects: projects, saveProjects: saveProjects, ready: ready, flush: flush, onSaveError: function (f) { onSaveError = f; }, KEY: KEY };
 })(window);
