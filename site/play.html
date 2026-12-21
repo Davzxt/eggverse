@@ -20,13 +20,13 @@
   <div id="topleft">
     <button class="hbtn" id="btnMenu" title="Menu (Esc)"><span class="ico">≡</span><span class="lbl">Menu</span></button>
     <button class="hbtn only-desk" id="btnLock" title="Lock mouse (Shift)"><span class="ico">⌖</span><span class="lbl">Lock Mouse</span><em>SHIFT</em></button>
-    <button class="hbtn" id="btnExec" title="Admin Executor" hidden><span class="ico">⚡</span><span class="lbl">Executor</span></button>
+    <button class="hbtn" id="btnExec" title="Admin Executor" hidden><span class="ico">Lua</span><span class="lbl">Executor</span></button>
   </div>
   <div id="exec" hidden role="dialog" aria-label="Eggverse Executor">
     <div class="exhead" id="exHead">
       <svg class="exlogo" viewBox="0 0 40 48" aria-hidden="true"><defs><linearGradient id="exg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff8dc"/><stop offset="1" stop-color="#e9c46a"/></linearGradient></defs><path d="M20 2C9 2 2 18 2 30c0 9 8 16 18 16s18-7 18-16C38 18 31 2 20 2z" fill="url(#exg)" stroke="#5a3d00" stroke-width="2"/><path d="M23 9 12 28h8l-3 13 12-21h-8z" fill="#3fd13f" stroke="#0b3b0b" stroke-width="1.5" stroke-linejoin="round"/></svg>
       <div class="extitle"><b>EGGVERSE</b><span>SERVER EXECUTOR</span></div>
-      <span class="sp"></span><span class="exver">v1</span><button id="exMin" aria-label="Minimize">_</button><button id="exClose" aria-label="Close">✕</button>
+      <span class="sp"></span><span class="exver">v1</span><button id="exMin" aria-label="Minimize">_</button><button id="exClose" aria-label="Close">×</button>
     </div>
     <nav class="extabs" id="exTabs"><button data-x="code" class="on">Executor</button><button data-x="players">Players</button><button data-x="assets">Assets</button><button data-x="admin">Admin</button></nav>
     <div class="expane" data-p="code">
@@ -43,7 +43,7 @@
     </div>
     <div class="expane" data-p="admin" hidden>
       <div class="exrow"><input id="exAnn" placeholder="Announcement for everyone here" maxlength="200"><button id="exAnnGo">Announce</button></div>
-      <p><a id="exPanel" href="/mod.html" target="_blank">Open the full Admin Panel ↗</a></p>
+      <p><a id="exPanel" href="/mod.html" target="_blank">Open the full Admin Panel </a></p>
       <p class="exnote">Everything here is logged: runs (with their code), kicks, mutes, uploads and announcements.</p>
     </div>
     <div id="exOut" aria-live="polite"></div>
@@ -54,14 +54,14 @@
     <div class="phead"><span>Player</span><span id="phStat">Crumbs</span></div>
     <div id="plist"></div>
   </div>
-  <button class="hbtn only-touch" id="btnPlayers" title="Players"><span class="ico">☰</span></button>
+  <button class="hbtn only-touch" id="btnPlayers" title="Players"><span class="ico">≡</span></button>
 
   <div id="chat" class="dpanel">
     <div id="log" aria-live="polite"></div>
     <div id="safe" class="dpanel" hidden></div>
     <input id="msg" maxlength="120" placeholder="To chat click here or press the &quot;/&quot; key" autocomplete="off" enterkeyhint="send">
   </div>
-  <button class="hbtn only-touch" id="btnChat" title="Chat"><span class="ico">💬</span></button>
+  <button class="hbtn only-touch" id="btnChat" title="Chat"><span class="ico">Chat</span></button>
 
   <div id="bottom">
     <div id="palette" class="dpanel" hidden></div>
@@ -71,7 +71,7 @@
   <div id="botright">
     <button class="hbtn sq" id="btnZoomIn" title="Zoom in">+</button>
     <button class="hbtn sq" id="btnZoomOut" title="Zoom out">−</button>
-    <button class="hbtn sq" id="btnFull" title="Fullscreen">⛶</button>
+    <button class="hbtn sq" id="btnFull" title="Fullscreen">Full</button>
   </div>
 
   <div id="touch">

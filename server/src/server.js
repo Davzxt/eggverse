@@ -500,6 +500,7 @@ function validateNest(d) {
         if (typeof src.v === 'string') { const r = F.check(src.v.slice(0, 2000), { max: 2000 }); if (r.action === 'blocked') return 'A text value breaks the Community Rules'; a.v = src.v.slice(0, 2000); }
         else if (typeof src.v === 'number' && isFinite(src.v)) a.v = src.v; else if (typeof src.v === 'boolean') a.v = src.v;
         else if (Array.isArray(src.v) && src.v.length === 3 && src.v.every((v) => n(v, 1e6))) a.v = src.v;
+        if (typeof src.meshId === 'string' && ['MeshPart', 'SpecialMesh'].includes(t.c)) a.meshId = src.meshId.slice(0, 256);
         if (Number.isInteger(src.ref) && src.ref >= 0 && src.ref < 100000) a.ref = src.ref;
         for (const k of ['off', 'loop', 'play', 'noHandle']) if (src[k]) a[k] = 1;
         for (const k of ['vol', 'spd', 'mh', 'ws', 'dist', 'hold']) if (n(src[k], 1e6)) a[k] = src[k];
@@ -1010,8 +1011,14 @@ function onConnect(ws, nest, ip) {
       for (const q of c.players.values()) if (q.name === name) name = name + '_' + id; // no duplicates in a room
       p = { id, ws, c, ip, userId: u ? u.id : null, name, avatar, crumbs, guest: !u, role: e ? e.role : 'user', safeOnly: !u || !!(e && e.safeChat), blocks: new Set(e ? e.blocks : []),
         s: { p: [0, 2, 0], yaw: 0, walk: 0, air: false, emote: null }, lastChat: 0, dirty: false, stats: null, exec: u ? canExec(u) : false };
+      if (!c.players.size) {
+        c.startedAt = now();
+        c.roundSeed = Math.floor(Math.random() * 0x100000000);
+      }
+      const clock = nest === 'sky-storm' || nest === 'egg-hunt'
+        ? { elapsed: now() - c.startedAt, seed: c.roundSeed } : undefined;
       c.players.set(id, p);
-      ws.send(JSON.stringify({ t: 'welcome', you: { id, name, safeOnly: p.safeOnly, role: p.role, exec: p.exec }, clutch: c.idx, players: [...c.players.values()].filter((q) => q !== p && !blocked(p, q)).map(info), edits: c.edits, mutedUntil: e && e.mutedUntil > now() ? e.mutedUntil : 0 }));
+      ws.send(JSON.stringify({ t: 'welcome', clock, you: { id, name, safeOnly: p.safeOnly, role: p.role, exec: p.exec }, clutch: c.idx, players: [...c.players.values()].filter((q) => q !== p && !blocked(p, q)).map(info), edits: c.edits, mutedUntil: e && e.mutedUntil > now() ? e.mutedUntil : 0 }));
       broadcast(c, { t: 'join', p: info(p) }, p, p);
       log('join', nest, c.idx, name, u ? '' : '(guest)');
       return;

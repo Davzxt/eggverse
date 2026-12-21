@@ -551,7 +551,7 @@ local function humanoidGet(t, d, k)
   elseif k == "RootPart" then return M.FindFirstChild(charOf(pl), "HumanoidRootPart"), true
   elseif k == "DisplayName" then return pl.name, true elseif k == "RigType" then return "R6", true
   elseif k == "Sit" then return X.__seatOf(pl) ~= nil, true elseif k == "SeatPart" then return X.__seatOf(pl), true
-  elseif k == "Jump" or k == "PlatformStand" then return false, true elseif k == "FloorMaterial" then return "Plastic", true elseif k == "MoveDirection" then return V(0, 0, 0), true
+  elseif k == "Jump" or k == "PlatformStand" then return false, true elseif k == "FloorMaterial" then return "Plastic", true elseif k == "MoveDirection" then return d.direction or V(0, 0, 0), true
   elseif k == "TakeDamage" then return function(_, n) n = tonumber(n) or 0 if n > 0 then pl:damage(n) end end, true
   elseif k == "Died" then return rsig(pl.died), true
   elseif k == "HealthChanged" or k == "Running" or k == "Jumping" or k == "StateChanged" or k == "MoveToFinished" or k == "Touched" or k == "Seated" or k == "FreeFalling" or k == "Climbing" then return rsig(sig(t, k)), true
@@ -559,7 +559,10 @@ local function humanoidGet(t, d, k)
   elseif k == "GetPlayingAnimationTracks" then return function() return {} end, true
   elseif k == "EquipTool" then return function(_, tool) if isInst(tool) then setParent(tool, charOf(pl)) end end, true
   elseif k == "UnequipTools" then return function() local c = charOf(pl) for _, x in ipairs(M.GetChildren(c)) do if D(x).cls == "Tool" then local bp = X.__backpack(pl) setParent(x, bp) end end end, true
-  elseif k == "MoveTo" then return function(_, pos) end, true
+  elseif k == "MoveTo" then return function(_, pos)
+    local goal = toV(pos)
+    if pl == me then out({ op = "player", id = pl.id, cmd = "moveTo", x = goal.X, z = goal.Z }) end
+  end, true
   elseif k == "GetState" then return function() return pl.dead and "Dead" or "Running" end, true
   elseif k == "ChangeState" or k == "SetStateEnabled" or k == "AddAccessory" or k == "RemoveAccessories" or k == "BuildRigFromAttachments" or k == "ApplyDescription" then return function() end, true
   elseif k == "GetAccessories" then return function() return {} end, true
@@ -826,8 +829,9 @@ local function sendGear()
     for _, x in ipairs(M.GetChildren(charOf(me))) do if D(x).cls == "Tool" or D(x).cls == "HopperBin" then held = x end end
     for _, x in ipairs(M.GetChildren(bp)) do if D(x).cls == "Tool" or D(x).cls == "HopperBin" then list[#list + 1] = x end end
     if held then list[#list + 1] = held end
+    table.sort(list, function(a,b) return D(a).uid < D(b).uid end)
     local o = {}
-    for i, x in ipairs(list) do if i > 9 then break end local d = D(x) o[#o + 1] = { id = d.uid, name = d.name:sub(1, 24), tip = tostring(d.props.ToolTip or ""):sub(1, 60), node = d.node, model = toolModel(x), grip = gripOf(d), held = x == held, icon = tostring(d.props.TextureId or ""):match("ast_%x+") } end
+    for i, x in ipairs(list) do if i > 200 then break end local d = D(x) o[#o + 1] = { id = d.uid, name = d.name:sub(1, 24), tip = tostring(d.props.ToolTip or ""):sub(1, 60), node = d.node, model = toolModel(x), grip = gripOf(d), held = x == held, icon = tostring(d.props.TextureId or ""):match("ast_%x+") } end
     out({ op = "gear", tools = o })
   end)
 end
@@ -1057,6 +1061,13 @@ rbxHooks.player = function(pd)
   if pd.isMe then me = pl end
   delay(0.2, function() if plrs[pl] then fire(plrs[pl], "CharacterAdded", charOf(pl)) fire(plrs[pl], "CharacterAppearanceLoaded", charOf(pl)) end end)
 end
+rbxHooks.motion = function(pd, oldHealth, direction)
+  local ch = chars[pp(pd)]
+  local h = ch and M.FindFirstChild(ch, "Humanoid")
+  if not h then return end
+  if direction then D(h).direction = V(direction[1], 0, direction[2]) end
+  if oldHealth ~= pd.health then fire(h, "HealthChanged", pd.health) changed(h, "Health", pd.health) end
+end
 rbxHooks.respawn = function(pd) local pl = pp(pd) if plrs[pl] then fire(plrs[pl], "CharacterAdded", charOf(pl)) end end
 rbxHooks.leave = function(pd) local pl = pp(pd) local w, c = plrs[pl], chars[pl] if c then D(c).noDestroy = nil setParent(c, nil) end if w then setParent(w, nil) end plrs[pl], chars[pl] = nil, nil end
 G.players.chatted:connect(function(pl, text) local w = plrs[pl] if w then fire(w, "Chatted", text) end end)
@@ -1086,6 +1097,7 @@ rbxHooks.init = function(m)
       if a.sid then d.props.SoundId = a.sid end if a.vol then d.props.Volume = a.vol end if a.loop then d.props.Looped = true end
       if a.aid then d.props.AnimationId = a.aid end
       if a.grip then local g = a.grip d.props.Grip = CFr(V(g[1], g[2], g[3]), { g[4], g[5], g[6], g[7], g[8], g[9], g[10], g[11], g[12] }) end
+      if a.meshId then d.props.MeshId = a.meshId d.props.MeshContent = a.meshId end
       if a.noHandle then d.props.RequiresHandle = false end if a.tip then d.props.ToolTip = a.tip end if a.tex then d.props.TextureId = a.tex end
       if a.mh then d.props.Health = a.mh d.maxHealth = a.mh end if a.ws then d.props.WalkSpeed = a.ws end
       if a.dist then d.props.MaxActivationDistance = a.dist end
@@ -1159,7 +1171,9 @@ do
       return function(self, a, b, ...) local args = { ... }
         if k == "TweenSizeAndPosition" then self.Size = a self.Position = b else self[k == "TweenPosition" and "Position" or "Size"] = a end
         local cb = args[#args] if type(cb) == "function" then spawnTask(cb, "Completed") end return true end, true end
-    if k == "CaptureFocus" or k == "ReleaseFocus" then return function() end, true elseif k == "IsFocused" then return function() return false end, true end
+    if k == "CaptureFocus" or k == "ReleaseFocus" then
+      return function(_, enter) out({op="guiFocus", id=d.uid, active=k=="CaptureFocus", enter=enter==true}) end, true
+    elseif k == "IsFocused" then return function() return d.focused == true end, true end
     if d.props[k] == nil and DEF[k] then return DEF[k](d.cls), true end
     return nil, false
   end
@@ -1175,7 +1189,7 @@ do
     local n = { id = d.uid, p = pid, c = c, n = d.name:sub(1, 40) }
     if c == "ScreenGui" then n.vis = t.Enabled ~= false n.z = tonumber(t.DisplayOrder) or 0
     elseif isA(c, "GuiObject") then
-      n.pos = ud(t.Position) n.size = ud(t.Size) local a = t.AnchorPoint n.an = { a.X, a.Y }
+      n.order = tonumber(t.LayoutOrder) or 0 n.pos = ud(t.Position) n.size = ud(t.Size) local a = t.AnchorPoint n.an = { a.X, a.Y }
       n.bg = hx(t.BackgroundColor3) n.bgt = tonumber(t.BackgroundTransparency) or 0 n.vis = t.Visible ~= false n.z = tonumber(t.ZIndex) or 1
       n.bs = tonumber(t.BorderSizePixel) or 0 n.bc = hx(t.BorderColor3) n.rot = tonumber(t.Rotation) or 0 n.clip = t.ClipsDescendants == true
       if c == "TextLabel" or c == "TextButton" or c == "TextBox" then
@@ -1199,7 +1213,7 @@ do
     spawnTask(function()
       queued = false local root = pg() if not root then return end
       local list = {}
-      local function walk(t, pid) for _, k in ipairs(D(t).kids) do local kc = D(k).cls if GC[kc] and #list < 1500 then local n = snap(k, pid) if n then list[#list + 1] = n if isA(kc, "GuiBase2d") then walk(k, n.id) end end end end end
+      local function walk(t, pid) for _, k in ipairs(D(t).kids) do local kc = D(k).cls if GC[kc] and #list < 1500 then local n = snap(k, pid) if n then list[#list + 1] = n if isA(kc, "GuiBase2d") then walk(k, n.id) end end elseif kc == "Folder" then walk(k, pid) end end end
       walk(root, 0)
       out({ op = "gui", nodes = list })
     end)
@@ -1211,12 +1225,19 @@ do
     if m.ev == "screen" then screen = V2n(tonumber(m.w) or 1280, tonumber(m.h) or 720) return end
     local t = byUid[tonumber(m.id) or -1] if not t or not touches(t) then return end
     local ev = m.ev
-    if ev == "click" then fire(t, "MouseButton1Down") fire(t, "MouseButton1Up") fire(t, "MouseButton1Click") fire(t, "Activated")
+    if ev == "down" then fire(t, "MouseButton1Down")
+    elseif ev == "up" then fire(t, "MouseButton1Up")
+    elseif ev == "click" then
+      if m.keyboard then fire(t, "MouseButton1Down") fire(t, "MouseButton1Up") end
+      fire(t, "MouseButton1Click") fire(t, "Activated")
     elseif ev == "rclick" then fire(t, "MouseButton2Click")
     elseif ev == "enter" then fire(t, "MouseEnter") elseif ev == "leave" then fire(t, "MouseLeave")
-    elseif ev == "focus" then fire(t, "Focused")
+    elseif ev == "focus" then
+      D(t).focused = true
+      if t.ClearTextOnFocus then D(t).props.Text = "" changed(t, "Text", "") end
+      fire(t, "Focused")
     elseif ev == "text" then D(t).props.Text = tostring(m.text or ""):sub(1, 2000) changed(t, "Text", D(t).props.Text)
-    elseif ev == "blur" then D(t).props.Text = tostring(m.text or ""):sub(1, 2000) changed(t, "Text", D(t).props.Text) fire(t, "FocusLost", m.enter == true) end
+    elseif ev == "blur" then D(t).focused = false D(t).props.Text = tostring(m.text or ""):sub(1, 2000) changed(t, "Text", D(t).props.Text) fire(t, "FocusLost", m.enter == true) end
   end
 end
 ---------------------------------------------------------------- seats (the page sits the Eggo when it touches one)
@@ -1261,6 +1282,11 @@ do
 end
 rbxHooks.event = function(m)
   local t = m.t
+  if t == "arrived" and me then
+    local h = M.FindFirstChild(charOf(me), "Humanoid")
+    if h then fire(h, "MoveToFinished", m.success) end
+    return
+  end
   if t == "gui" then guiEvent(m) return end
   if t == "seat" then seatEvent(m) return end
   if t == "equip" then
@@ -1282,7 +1308,15 @@ rbxHooks.event = function(m)
   elseif t == "click" then
     local p = byPid[m.pid] if not p or not me then return end
     local cd = M.FindFirstChildOfClass(p, "ClickDetector") or (isInst(D(p).parent) and M.FindFirstChildOfClass(D(p).parent, "ClickDetector"))
-    if cd then fire(cd, "MouseClick", plrInst(me)) end
+    if cd and (m.distance or 0) <= cd.MaxActivationDistance then
+      local ev = m.event or "MouseClick"
+      if ev == "MouseHoverEnter" then D(cd).hovering = true
+      elseif ev == "MouseHoverLeave" then
+        if not D(cd).hovering then return end
+        D(cd).hovering = false
+      end
+      fire(cd, ev, plrInst(me))
+    end
   elseif t == "prompt" then
     local pr = byUid[m.id] if pr and me and pr.Enabled ~= false then fire(pr, "Triggered", plrInst(me)) fire(pr, "TriggerEnded", plrInst(me)) end
   end

@@ -34,7 +34,7 @@
           '<p>Reported: <a href="#" data-user="' + esc(r.target.name) + '"><b>' + esc(r.target.name) + '</b></a>' + (r.target.guest ? ' (guest, no account)' : '') + ' · by ' + esc(r.reporter.name) + '</p>' + (r.note ? '<p>“' + esc(r.note) + '”</p>' : '') + chatLog(r.context) +
           (r.status === 'open' ? (r.target.guest ? '<p>Guests have no account: they are already limited to Safe Chat.</p>' : actions(r.target.name, r.id)) + '<p><a href="#" data-close="' + r.id + '">Close without action</a></p>'
             : '<p>Closed by ' + esc(r.resolvedBy || '') + ': ' + esc(r.resolution || '') + ' · <a href="#" data-reopen="' + r.id + '">Reopen</a></p>') + '</div></div>';
-      }).join('') || '<div class="box"><div class="in">Nothing here. 🎉</div></div>');
+      }).join('') || '<div class="box"><div class="in">Nothing here. </div></div>');
     }).catch(err);
   }
   function lookup(name) {
@@ -78,7 +78,7 @@
         '<p><button class="btn grey" id="srvAll">Close all servers</button> <button class="btn grey" id="srvRe">Refresh</button></p>' +
         (j.servers.length ? j.servers.map(function (c) {
           return '<div class="box"><div class="in"><b>' + esc(c.nest) + '</b> · server ' + (c.idx + 1) + ' · ' + c.players.length + ' playing · ' + c.edits + ' builds <button class="btn grey" data-close-srv="' + esc(c.key) + '" style="float:right">Close server</button><br>' +
-            c.players.map(function (p) { return '<a href="#" data-user="' + esc(p.name) + '" class="role-' + esc(p.role || 'user') + '">' + esc(p.name) + '</a>' + (p.guest ? ' (guest)' : '') + (p.exec ? ' ⚡' : ''); }).join(' · ') + '</div></div>';
+            c.players.map(function (p) { return '<a href="#" data-user="' + esc(p.name) + '" class="role-' + esc(p.role || 'user') + '">' + esc(p.name) + '</a>' + (p.guest ? ' (guest)' : '') + (p.exec ? ' ' : ''); }).join(' · ') + '</div></div>';
         }).join('') : '<p>Nobody is playing right now.</p>');
       $('srvRe').onclick = serversTab;
       $('srvAll').onclick = function () { var r = prompt('Close every server? Players see this reason:', 'Eggverse is restarting for an update. Come back in a minute!'); if (r == null) return; Store.api('/mod/server', { key: '*', action: 'close', reason: r }).then(function (k) { alert(k.players + ' players were sent out.'); serversTab(); }).catch(err); };
@@ -123,7 +123,7 @@
     Store.api('/mod/users?page=' + upage + (q ? '&q=' + encodeURIComponent(q) : '')).then(function (j) {
       main.innerHTML = '<h2 class="ph">Users</h2><div class="box"><div class="in"><input id="uq" placeholder="Search by name" value="' + esc(q || '') + '"> <button class="btn grey" id="ugo">Search</button></div></div>' +
         '<table class="mt"><tr><th>Name</th><th>Role</th><th>Joined</th><th>Status</th><th>Executor</th></tr>' + j.users.map(function (u) {
-          return '<tr><td><a href="#" data-user="' + esc(u.name) + '">' + esc(u.name) + '</a></td><td class="role-' + esc(u.role) + '">' + esc(u.role) + '</td><td>' + new Date(u.created).toLocaleDateString() + '</td><td>' + (u.ban ? '<b style="color:#b3261b">banned</b>' : u.muted ? 'muted' : 'ok') + (u.online ? ' · <i>in ' + esc(u.online) + '</i>' : '') + '</td><td>' + (u.exec ? '⚡' : '') + '</td></tr>';
+          return '<tr><td><a href="#" data-user="' + esc(u.name) + '">' + esc(u.name) + '</a></td><td class="role-' + esc(u.role) + '">' + esc(u.role) + '</td><td>' + new Date(u.created).toLocaleDateString() + '</td><td>' + (u.ban ? '<b style="color:#b3261b">banned</b>' : u.muted ? 'muted' : 'ok') + (u.online ? ' · <i>in ' + esc(u.online) + '</i>' : '') + '</td><td>' + (u.exec ? '' : '') + '</td></tr>';
         }).join('') + '</table>' + (q ? '' : '<p>' + (upage ? '<a href="#" id="uprev">← Newer</a> ' : '') + (j.users.length === 50 ? '<a href="#" id="unext">Older →</a>' : '') + '</p>');
       $('ugo').onclick = function () { upage = 0; users($('uq').value.trim()); };
       $('uq').onkeydown = function (e) { if (e.key === 'Enter') $('ugo').click(); };
@@ -133,7 +133,7 @@
   }
   function nests() {
     Store.api('/mod/nests').then(function (j) {
-      main.innerHTML = '<h2 class="ph">Community Nests <small>' + j.nests.length + '</small></h2><table class="mt"><tr><th>Nest</th><th>Owner</th><th>Visits</th><th>👍/👎</th><th>Parts</th><th>Status</th><th></th></tr>' + j.nests.map(function (n) {
+      main.innerHTML = '<h2 class="ph">Community Nests <small>' + j.nests.length + '</small></h2><table class="mt"><tr><th>Nest</th><th>Owner</th><th>Visits</th><th>Like/Dislike</th><th>Parts</th><th>Status</th><th></th></tr>' + j.nests.map(function (n) {
         return '<tr><td><a href="/play.html?nest=u-' + esc(n.id) + '" target="_blank">' + esc(n.title) + '</a></td><td><a href="#" data-user="' + esc(n.owner) + '">' + esc(n.owner) + '</a></td><td>' + n.plays + '</td><td>' + n.likes + '/' + n.dislikes + '</td><td>' + n.parts + ' · ' + n.scripts + ' scripts</td><td>' + (n.hidden ? '<b style="color:#b3261b">taken down</b>' + (n.hiddenReason ? ': ' + esc(n.hiddenReason) : '') : 'public') + '</td><td>' +
           (n.hidden ? '<button class="btn grey" data-nest="' + esc(n.id) + '" data-na="show">Restore</button>' : '<button class="btn grey" data-nest="' + esc(n.id) + '" data-na="hide">Take down</button>') + ' <button class="btn red" data-nest="' + esc(n.id) + '" data-na="delete">Delete</button></td></tr>';
       }).join('') + '</table>';
@@ -148,7 +148,7 @@
   function execTab() {
     Store.api('/mod/exec').then(function (j) {
       var owner = Store.get().role === 'owner';
-      main.innerHTML = '<h2 class="ph">Eggverse Executor</h2><div class="box"><div class="in"><p>People with access see a <b>⚡ Executor</b> button in games. It runs Lua for everyone in their server (or only for themselves) using the normal script sandbox, plus <code>admin.announce</code>, <code>admin.kick</code> and <code>admin.mute</code>. Admins and the owner always have it. Only the owner can give it to someone else or remove it. Every run is saved below with its code.</p>' +
+      main.innerHTML = '<h2 class="ph">Eggverse Executor</h2><div class="box"><div class="in"><p>People with access see a <b> Executor</b> button in games. It runs Lua for everyone in their server (or only for themselves) using the normal script sandbox, plus <code>admin.announce</code>, <code>admin.kick</code> and <code>admin.mute</code>. Admins and the owner always have it. Only the owner can give it to someone else or remove it. Every run is saved below with its code.</p>' +
         (owner ? '<form id="xf"><input id="xfn" placeholder="Username"> <button class="btn green" data-on="1">Give access</button> <button class="btn red" data-on="0">Remove access</button> <span id="xfm"></span></form>' : '<p><i>Only the owner can change who has access.</i></p>') + '</div></div>' +
         '<h3>Who has access</h3><table class="mt"><tr><th>Name</th><th>Role</th><th>Since</th><th>Given by</th></tr><tr><td colspan="4"><i>Admins and the owner (always)</i></td></tr>' + j.access.map(function (a) { return '<tr><td><a href="#" data-user="' + esc(a.name) + '">' + esc(a.name) + '</a></td><td>' + esc(a.role) + '</td><td>' + when(a.since) + '</td><td>' + esc(a.by || '') + '</td></tr>'; }).join('') + '</table>' +
         '<h3>Recent runs</h3>' + (j.runs.map(function (r) { return '<details class="box"><summary class="in">#' + r.id + ' · ' + when(r.at) + ' · <b>' + esc(r.by) + '</b> · ' + esc(r.nest) + ' (Clutch ' + r.clutch + ', ' + r.players + ' players) · ' + (r.scope === 'me' ? 'only them' : 'everyone') + '</summary><pre class="code">' + esc(r.source) + '</pre></details>'; }).join('') || '<div class="box"><div class="in">No runs yet.</div></div>');

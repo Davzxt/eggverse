@@ -123,7 +123,7 @@ button,input,select{font:inherit}
 .feat .st b{display:block;font-size:12px}
 .feat .st .av{width:100%;aspect-ratio:1;background:center/contain no-repeat;margin-top:8px}
 .news li{margin:4px 0;list-style:none;padding-left:16px;position:relative}
-.news li::before{content:"➜";position:absolute;left:0;color:#3d8be8;font-size:11px;top:1px}
+.news li::before{content:"→";position:absolute;left:0;color:#3d8be8;font-size:11px;top:1px}
 .news{margin:0;padding:6px 10px}
 .stat{display:flex;align-items:center;gap:10px;padding:6px 10px;font-size:13px}
 .stat .ic{width:34px;height:34px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff,#ffd23d 40%,#f39b12);border:2px solid #5b2a06;flex:none}

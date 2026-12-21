@@ -7,7 +7,7 @@
   if (standalone) document.body.classList.add('app');
   var esc = function (s) { return String(s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); };
 
-  var NAV = [['home', '/', 'Home', '🏠'], ['games', '/games.html', 'Games', '🎮'], ['catalog', '/catalog.html', 'Catalog', '🛍️'], ['character', '/character.html', 'My Eggo', '🥚'], ['studio', '/studio.html', 'Create', '🛠️'], ['profile', '/profile.html', 'Profile', '👤'], ['download', '/download.html', 'Get App', '📲'], ['about', '/about.html', 'Help', '❔']];
+  var NAV = [['home', '/', 'Home'], ['games', '/games.html', 'Games'], ['catalog', '/catalog.html', 'Catalog'], ['character', '/character.html', 'My Eggo'], ['studio', '/studio.html', 'Create'], ['profile', '/profile.html', 'Profile'], ['download', '/download.html', 'Get App'], ['about', '/about.html', 'Help']];
 
   var top = document.getElementById('hdr');
   if (top) {
@@ -29,7 +29,7 @@
       '<p>Shell Engine ' + esc(CFG.version || '') + ' · ' + (CFG.server ? 'Online' : 'Offline mode (no game server configured)') + '</p></footer>';
   }
   var tb = document.createElement('nav'); tb.id = 'tabbar';
-  tb.innerHTML = NAV.slice(0, 5).map(function (n) { return '<a href="' + n[1] + '"' + (n[0] === page ? ' class="on"' : '') + '><span>' + n[3] + '</span>' + n[2] + '</a>'; }).join('');
+  tb.innerHTML = NAV.slice(0, 5).map(function (n) { return '<a href="' + n[1] + '"' + (n[0] === page ? ' class="on"' : '') + '>' + n[2] + '</a>'; }).join('');
   document.body.appendChild(tb);
 
   /* account box */

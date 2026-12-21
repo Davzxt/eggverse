@@ -14,16 +14,16 @@
 <body>
 <header id="sbar">
   <a class="logo" href="/" title="Back to Eggverse">EGGVERSE <b>STUDIO</b></a>
-  <div class="grp"><button id="bHome" title="Your projects">📁 Projects</button><button id="bSettings" title="Nest settings">⚙ Settings</button></div>
+  <div class="grp"><button id="bHome" title="Your projects"> Projects</button><button id="bSettings" title="Nest settings"> Settings</button></div>
   <div class="grp tools" id="tools">
     <button data-tool="select" class="on" title="Select (1)">⬚ Select</button>
-    <button data-tool="move" title="Move: drag a part on the ground (2)">✥ Move</button>
+    <button data-tool="move" title="Move: drag a part on the ground (2)"> Move</button>
     <button data-tool="add" title="Add Part: click where it goes (3)">＋ Part</button>
-    <button data-tool="paint" title="Paint: click parts to color them (4)">🎨 Paint</button>
-    <button data-tool="terrain" title="Terrain: add, remove and paint ground (5)">⛰ Terrain</button>
+    <button data-tool="paint" title="Paint: click parts to color them (4)">Paint</button>
+    <button data-tool="terrain" title="Terrain: add, remove and paint ground (5)"> Terrain</button>
   </div>
-  <div class="grp"><button id="bDup" title="Duplicate (Ctrl+D)">⧉</button><button id="bDel" title="Delete (Del)">🗑</button><button id="bUndo" title="Undo (Ctrl+Z)">↶</button><button id="bRedo" title="Redo (Ctrl+Y)">↷</button></div>
-  <div class="grp right"><span id="saved"></span><button id="bSave" title="Save on this device (Ctrl+S)">💾 Save</button><button id="bPlay" class="go" title="Play test">▶ Play</button><button id="bPublish" class="pub" title="Publish for everyone">⇪ Publish</button></div>
+  <div class="grp"><button id="bDup" title="Duplicate (Ctrl+D)">⧉</button><button id="bDel" title="Delete (Del)">Del</button><button id="bUndo" title="Undo (Ctrl+Z)">↶</button><button id="bRedo" title="Redo (Ctrl+Y)">↷</button></div>
+  <div class="grp right"><span id="saved"></span><button id="bSave" title="Save on this device (Ctrl+S)"> Save</button><button id="bPlay" class="go" title="Play test"> Play</button><button id="bPublish" class="pub" title="Publish for everyone">⇪ Publish</button></div>
 </header>
 
 <div id="app">
@@ -38,7 +38,7 @@
     <canvas id="view" tabindex="0" aria-label="Studio 3D view"></canvas>
     <div id="hint">Right-drag: turn camera · Wheel: zoom · WASD/QE: fly · Click: select · Arrows/PgUp/PgDn: nudge part · Shift: by 1 stud steps</div>
     <div id="editor" hidden>
-      <div class="ph"><span id="edName">Script</span><span class="sp"></span><a href="/docs.html" target="_blank">Lua API docs</a><button id="edRename">Rename</button><button id="edDel">Delete</button><button id="edClose">Close ✕</button></div>
+      <div class="ph"><span id="edName">Script</span><span class="sp"></span><a href="/docs.html" target="_blank">Lua API docs</a><button id="edRename">Rename</button><button id="edDel">Delete</button><button id="edClose">Close ×</button></div>
       <div class="edwrap"><pre id="edLines" aria-hidden="true"></pre><textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Lua code"></textarea></div>
     </div>
     <div id="output"><div class="ph">Output <span class="sp"></span><button id="outClear">Clear</button></div><div id="outLog"></div></div>
@@ -53,7 +53,7 @@
 
 <div id="home" class="modal">
   <div class="win wide">
-    <div class="wtitle">Eggverse Studio <span class="sp"></span><button id="homeClose" aria-label="Close">✕</button></div>
+    <div class="wtitle">Eggverse Studio <span class="sp"></span><button id="homeClose" aria-label="Close">×</button></div>
     <div class="wbody">
       <h3>Start something new</h3>
       <div id="templates" class="tgrid"></div>
@@ -71,7 +71,7 @@
 
 <div id="settings" class="modal" hidden>
   <div class="win">
-    <div class="wtitle">Nest Settings <span class="sp"></span><button data-close aria-label="Close">✕</button></div>
+    <div class="wtitle">Nest Settings <span class="sp"></span><button data-close aria-label="Close">×</button></div>
     <form class="wbody form" id="setForm">
       <label>Title <input name="title" maxlength="40" required></label>
       <label>Description <textarea name="desc" maxlength="300" rows="3"></textarea></label>
@@ -80,7 +80,7 @@
       <label>Sky <select name="sky"><option value="day">Sunny day</option><option value="warm">Warm afternoon</option><option value="storm">Storm</option><option value="lava">Volcano</option><option value="night">Night</option></select></label>
       <label>Max players per server <input name="maxPlayers" type="number" min="1" max="24"></label>
       <fieldset><legend>Player tools</legend><label class="ck"><input type="checkbox" name="t_build"> Build</label><label class="ck"><input type="checkbox" name="t_paint"> Paint</label><label class="ck"><input type="checkbox" name="t_delete"> Delete</label><label class="ck"><input type="checkbox" name="t_sword"> Sword</label><label class="ck"><input type="checkbox" name="t_blaster"> Blaster</label></fieldset>
-      <fieldset id="sndSet" hidden><legend>Sounds of the imported game</legend><p class="hint">Sounds are not copied from Roblox. Pick your own uploaded audio for each one (upload in the game's Executor ⚡ &gt; Assets).</p><div id="sndList"></div></fieldset>
+      <fieldset id="sndSet" hidden><legend>Sounds of the imported game</legend><p class="hint">Sounds are not copied from Roblox. Pick your own uploaded audio for each one (upload in the game's Executor  &gt; Assets).</p><div id="sndList"></div></fieldset>
       <div class="row"><button class="btn green" type="submit">Save Settings</button><button class="btn" type="button" id="bExport">Export .nest file</button></div>
     </form>
   </div>

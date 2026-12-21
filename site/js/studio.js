@@ -171,7 +171,7 @@ window.EggUserNests.ready().then(function () {
   function renderTerrainPanel() {
     var mats = TR.MATS.map(function (m, i) { return m ? '<option value="' + i + '"' + (i === tMat ? ' selected' : '') + '>' + m[0] + '</option>' : ''; }).join('');
     $('props').innerHTML = '<p class="empty" style="text-align:left">Click and drag on the ground. Terrain is made of 4-stud blocks.</p>' +
-      '<div class="tmodes">' + ['add', 'remove', 'paint'].map(function (m) { return '<button data-tm="' + m + '" class="' + (m === tMode ? 'on' : '') + '">' + { add: '＋ Add', remove: '− Remove', paint: '🖌 Paint' }[m] + '</button>'; }).join('') + '</div>' +
+      '<div class="tmodes">' + ['add', 'remove', 'paint'].map(function (m) { return '<button data-tm="' + m + '" class="' + (m === tMode ? 'on' : '') + '">' + { add: '＋ Add', remove: '− Remove', paint: ' Paint' }[m] + '</button>'; }).join('') + '</div>' +
       '<label>Material<select id="tMat">' + mats + '</select></label>' +
       '<label>Brush size <input id="tSize" type="range" min="1" max="8" value="' + tSize + '"></label>' +
       '<div class="ph" style="margin-top:8px">Generate</div><label>Kind<select id="tKind"><option value="hills">Hills, lake and beach</option><option value="flat">Flat ground</option></select></label>' +
@@ -329,7 +329,7 @@ window.EggUserNests.ready().then(function () {
   /* ---------------- scripts ---------------- */
   function renderScripts() {
     var s = proj ? proj.data.scripts || (proj.data.scripts = []) : [];
-    $('scripts').innerHTML = s.map(function (x, i) { return '<div class="xi' + (curScript === i ? ' on' : '') + '" data-s="' + i + '">📜 ' + esc(x.name) + '</div>'; }).join('') || '<p class="empty">No scripts.</p>';
+    $('scripts').innerHTML = s.map(function (x, i) { return '<div class="xi' + (curScript === i ? ' on' : '') + '" data-s="' + i + '">Lua ' + esc(x.name) + '</div>'; }).join('') || '<p class="empty">No scripts.</p>';
   }
   $('scripts').onclick = function (e) { var x = e.target.closest('[data-s]'); if (x) openScript(+x.dataset.s); };
   $('bNewScript').onclick = function () { if (!proj) return; var s = proj.data.scripts; if (s.length >= 200) { toast('200 scripts is the most'); return; } pushUndo(); s.push({ name: 'Script' + (s.length + 1), source: '-- New script\nprint("Hello from " .. script.name)\n' }); renderScripts(); openScript(s.length - 1); };
