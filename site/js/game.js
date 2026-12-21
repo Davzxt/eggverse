@@ -11,6 +11,7 @@
     $('loadRetry').hidden = $('loadBack').hidden = false;
   }
   var nestId = qs.get('nest') || '';
+  if (/^[a-f0-9]{10}$/.test(nestId)) nestId = 'u-' + nestId; // old /client/ links
   if (/^(u-[a-f0-9]{10}|local:[\w-]+)$/.test(nestId)) {
     $('loadMsg').textContent = 'Loading Nest…';
     window.EggUserNests.load(nestId).then(boot).catch(function (e) { loadFailed(e.message === 'offline' ? 'The game server is offline.' : e.message); });
@@ -21,8 +22,9 @@
   if (touch && matchMedia && matchMedia('(pointer:fine)').matches && navigator.maxTouchPoints === 0) touch = false;
   if (touch) document.body.classList.add('touch');
 
-  var settings = { q: 'auto', sound: 'on', cam: 1, vol: 1, fov: 60, invert: false, names: true, chat: true, cross: true, fps: false };
+  var settings = { q: 'auto', sound: 'on', cam: 1, vol: 1, fov: 70, invert: false, names: true, chat: true, cross: true, fps: false };
   try { Object.assign(settings, JSON.parse(localStorage.getItem('eggverse_settings') || '{}')); } catch (e) {}
+  if (settings.look !== 2016) { settings.look = 2016; settings.fov = 70; }
   function saveSettings() { try { localStorage.setItem('eggverse_settings', JSON.stringify(settings)); } catch (e) {} }
 
   document.title = nest.name + ' · Eggverse';
@@ -42,20 +44,21 @@
     var d = Math.min(window.devicePixelRatio || 1, dprCap());
     if (eng.mode === 'canvas') d = Math.min(d, 1);
     eng.resize(Math.round(innerWidth * d), Math.round(innerHeight * d));
+    eng.shadows = eng.mode === 'webgl' && (settings.q === 'high' || (settings.q === 'auto' && !touch));
   }
   addEventListener('resize', resize); resize();
   $('engineInfo').textContent = 'Shell Engine ' + SE.version + ' · ' + (eng.mode === 'webgl' ? 'WebGL' : 'Canvas (compatibility mode)');
 
   /* ---------------- world ---------------- */
   var world = nest.build(), boxes = world.boxes, spawn = world.spawn.slice(), movers = boxes.filter(function (b) { return b.mover; });
-  var gravity = 115, initialMotion = {};
+  var gravity = 196.2, initialMotion = {};
   (nest.tree || []).forEach(function (node) {
     if (node.p === -1 && node.a && (node.c === 'Workspace' || node.c === 'StarterPlayer')) {
       Object.assign(initialMotion, node.a);
     }
   });
   var importedPhysics = initialMotion.Gravity != null || initialMotion.CharacterJumpPower != null || initialMotion.CharacterUseJumpPower != null || initialMotion.CharacterJumpHeight != null;
-  if (importedPhysics) gravity = Math.min(1000, initialMotion.Gravity == null ? 196.2 : initialMotion.Gravity);
+  if (initialMotion.Gravity != null) gravity = Math.min(1000, initialMotion.Gravity);
   movers.forEach(function (b) { b.hidden = true; });
   var glassy = boxes.filter(function (b) { return b.glassy; });
   var PLACE_KEY = 'eggverse_place_' + nest.id;
@@ -155,7 +158,7 @@
       crumbs: o.crumbs, role: o.role, guest: !!o.guest, stats: null, muted: false, target: null, think: 0, tp: null, tyaw: 0 };
     var el = document.createElement('div'); el.innerHTML = '<span class="bub" hidden></span><span class="nm"></span><span class="hp" hidden><i></i></span>';
     el.querySelector('.nm').textContent = a.name; $('tags').appendChild(el); a.el = el; a.bub = el.querySelector('.bub'); a.hpEl = el.querySelector('.hp');
-    a.bubT = 0;
+    a.bubT = 0; if (a.isMe) el.className = 'mine';
     actors.push(a); renderPlayers(); return a;
   }
   function removeActor(a) { var i = actors.indexOf(a); if (i >= 0) actors.splice(i, 1); a.el.remove(); renderPlayers(); }
@@ -165,7 +168,7 @@
       var st = a.isMe ? (window.EggLua && window.EggLua.myStats()) : a.stats, sv = st ? Object.keys(st).map(function (k) { return st[k]; }).join(' · ') : null;
       h += '<div data-id="' + esc(a.id) + '" class="' + (a.isMe ? 'me' : a.bot ? 'bot' : 'rp') + '"' + (a.team ? ' style="border-left:4px solid ' + esc(a.team.color) + '" title="' + esc(a.team.name) + '"' : '') + '><span class="role-' + esc(a.role || 'user') + '">' + (a.role === 'owner' ? 'Owner ' : a.role === 'mod' || a.role === 'admin' ? 'Staff ' : '') + esc(a.name) + (a.bot ? ' (bot)' : '') + '</span><span>' + (sv != null ? esc(sv) : a.isMe ? profile.crumbs : (a.crumbs == null ? '' : a.crumbs)) + '</span></div>';
     });
-    $('plist').innerHTML = h;
+    $('plist').innerHTML = h; if (me) $('tbName').textContent = me.name;
     var ms = window.EggLua && window.EggLua.myStats(); $('phStat').textContent = ms && Object.keys(ms).length ? Object.keys(ms).join(' · ') : 'Crumbs';
   }
   function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
@@ -304,17 +307,17 @@
     var speed = a.speed != null ? a.speed : 16, mx = ix * speed, mz = iz * speed;
     a.v[0] = mx; a.v[2] = mz;
     var sp = Math.hypot(mx, mz);
-    if (sp > .5) { if (!(a.isMe && shiftLock)) { var tgt = Math.atan2(mx, mz), d = tgt - a.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); a.yaw += d * Math.min(1, dt * 14); } a.phase += dt * 9; a.walk = Math.min(1, a.walk + dt * 6); if (a.emote) a.emote = null; }
+    if (sp > .5) { if (!(a.isMe && (shiftLock || firstPerson()))) { var tgt = Math.atan2(mx, mz), d = tgt - a.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); a.yaw += d * Math.min(1, dt * 14); } a.phase += dt * 9; a.walk = Math.min(1, a.walk + dt * 6); if (a.emote) a.emote = null; }
     else { a.walk = Math.max(0, a.walk - dt * 6); }
-    if (a.isMe && shiftLock) a.yaw = camYaw + Math.PI;
-    if (jump && a.ground && a.jumpPower !== 0) { a.v[1] = a.jumpPower != null ? a.jumpPower : 36; a.ground = false; if (a.isMe) sfx('jump'); }
+    if (a.isMe && (shiftLock || firstPerson())) a.yaw = camYaw + Math.PI;
+    if (jump && a.ground && a.jumpPower !== 0) { a.v[1] = a.jumpPower != null ? a.jumpPower : 50; a.ground = false; if (a.isMe) sfx('jump'); }
     a.v[1] -= gravity * dt; if (a.v[1] < -150) a.v[1] = -150;
     // ladders and trusses: walk into them to climb, stand still to hang on, jump to let go
     var cb = climbAt(a);
     if (cb && !jump) { if (sp > .5) a.v[1] = Math.max(a.v[1], speed * .7); else if (!a.ground) a.v[1] = Math.max(a.v[1], 0); a.climbing = true; } else a.climbing = false;
     // swimming in water (terrain water and water parts that are not deadly): float, hold jump to rise
     a.swim = inWater(a);
-    if (a.swim) { a.v[1] += 100 * dt; if (jump) a.v[1] = Math.max(a.v[1], 16); a.v[1] = Math.max(-14, Math.min(a.v[1], 22)); }
+    if (a.swim) { a.v[1] += gravity * .87 * dt; if (jump) a.v[1] = Math.max(a.v[1], 16); a.v[1] = Math.max(-14, Math.min(a.v[1], 22)); }
     // ride movers
     if (a.ground && a.groundBox && a.groundBox.mover) { a.p[0] += a.groundBox.mdx || 0; }
     a.wasGround = a.ground; a.ground = false; a.groundBox = null;
@@ -344,7 +347,7 @@
   function leaveSeat(a, jumped) {
     if (!a.seat) return;
     var b = a.seat; a.seat = null; a.seatCool = 1;
-    a.p[1] = b.y + b.h + .1; if (jumped) a.v[1] = a.jumpPower != null ? a.jumpPower : 36;
+    a.p[1] = b.y + b.h + .1; if (jumped) a.v[1] = a.jumpPower != null ? a.jumpPower : 50;
     if (a.isMe && luaOn) window.EggLua.seat(0, 0, 0);
   }
   function respawnActor(a) {
@@ -357,7 +360,7 @@
   }
   function crack(a, msg) {
     if (a.dead) return;
-    a.hp = 0; a.dead = 3;
+    a.hp = 0; a.dead = 5;
     a.pieces = Eggo.pieces(a.avatar, catalog, actorState(a));
     if (a.isMe) { sfx('crack'); updateHealth(); toast('Crack!', msg || 'Respawning…'); if (net) net.send({ t: 'crack' }); }
   }
@@ -415,8 +418,8 @@
   }
 
   /* ---------------- camera & input ---------------- */
-  var camYaw = 0, camPitch = .32, camDist = 24, shiftLock = false, keys = {}, stick = [0, 0], jumpHeld = false;
-  var cam = { eye: [0, 10, 20], target: [0, 0, 0], fov: 1.05 };
+  var camYaw = 0, camPitch = .32, camDist = 15, shiftLock = false, keys = {}, stick = [0, 0], jumpHeld = false;
+  var cam = { eye: [0, 10, 20], target: [0, 0, 0], fov: 1.22, near: .4, far: eng.mode === 'webgl' ? 2000 : 900 };
   var tool = -1, toolList = [], color = 2, brick = 1, undo = [], hover = null;
   var PAL = [['White', '#f2f0e6'], ['Yolk', '#f5a623'], ['Red', '#c4281c'], ['Yellow', '#f5cd30'], ['Green', '#4b974b'], ['Blue', '#0d69ac'], ['Lavender', '#8b6fc9'], ['Brown', '#a0703c'], ['Stone', '#a3a2a5'], ['Charcoal', '#2b2b2e'], ['Pink', '#ff7fb0'], ['Teal', '#1fa39a']];
   var BRICKS = [[2, 1, 2, '2×2'], [4, 1, 2, '4×2'], [4, 1, 4, '4×4'], [8, 1, 2, '8×2'], [2, 3, 2, 'Tall']];
@@ -431,7 +434,7 @@
   function gearIcon(id) {
     if (gearIcons[id] !== undefined) return gearIcons[id];
     var g = gearById(id), gm = g && g.node != null ? gearModels[g.node] : null;
-    if (g && g.icon && /^ast_[a-f0-9]{10}$/.test(g.icon)) return (gearIcons[id] = assetUrl(g.icon));
+    if (g && g.icon) return (gearIcons[id] = assetUrl(g.icon));
     if (!gm || !gm.model || !gm.model.length) return (gearIcons[id] = null);
     var polys = [], lo = [1e9, 1e9], hi = [-1e9, -1e9];
     gm.model.forEach(function (q) {
@@ -534,14 +537,17 @@
     }
     if (luaOn && !e.repeat && started) { window.EggLua.key(luaKey(e), true); if (promptNear && luaKey(e) === promptNear.key && $('menu').hidden) { beginPrompt(e.code); return; } }
     if (e.key === 'F9' && started) { e.preventDefault(); openMenu(); var ob = $('menu').querySelector('[data-mt="output"]'); if (ob) ob.click(); return; }
-    if (e.key === 'Escape') { if (!$('menu').hidden) closeMenu(); else openMenu(); return; }
-    if (!$('menu').hidden) return;
+    if (e.key === 'Escape') { if (!$('mconfirm').hidden) askLeave(null); else if (!$('menu').hidden) closeMenu(); else openMenu(); return; }
+    if (!$('menu').hidden) { if ($('mconfirm').hidden && !e.repeat && (e.code === 'KeyR' || e.code === 'KeyL')) { e.preventDefault(); askLeave(e.code === 'KeyR' ? 'reset' : 'leave'); } return; }
     if (e.key === '/' || e.key === 'Enter') { e.preventDefault(); $('msg').focus(); return; }
     if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') { e.preventDefault(); doUndo(); return; }
     if (e.code === 'KeyR' && toolName() === 'build') { brickRot = !brickRot; sfx('click'); return; }
     if (e.key === 'Shift') { toggleLock(); return; }
     if (/^Digit[1-9]$/.test(e.code)) { if (!e.repeat) setTool(+e.code.slice(5) - 1); return; }
-    if (e.code === 'KeyI' || e.code === 'KeyO') { camDist = clampDist(camDist * (e.code === 'KeyI' ? .85 : 1.18)); return; }
+    if (e.code === 'KeyI' || e.code === 'KeyO') { zoom(e.code === 'KeyI' ? .8 : 1.25); return; }
+    if (e.code === 'Comma' || e.code === 'Period') { camYaw += (e.code === 'Comma' ? 1 : -1) * Math.PI / 4; return; }
+    if (e.code === 'PageUp' || e.code === 'PageDown') { e.preventDefault(); camPitch = clampPitch(camPitch + (e.code === 'PageUp' ? -.26 : .26)); return; }
+    if (e.key === 'Tab' && (af === cv || af === document.body)) { e.preventDefault(); $('players').classList.toggle('closed'); return; }
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].indexOf(e.code) >= 0) e.preventDefault();
     keys[e.code] = true;
   });
@@ -552,18 +558,29 @@
     for (var k in keys) keys[k] = false;
     if (started && luaOn) window.EggLua.focus(false);
   });
-  function clampDist(d) { return Math.max(4, Math.min(80, d)); }
+  // zoom all the way in for first person, like the classic camera
+  function clampDist(d) { return d < 2.5 ? .5 : Math.min(128, d); }
+  function firstPerson() { return camDist < 1; }
+  var fpLock = false;
+  function setDist(d) {
+    var was = firstPerson(); camDist = clampDist(d);
+    if (touch || !started || was === firstPerson()) return;
+    if (!was && !shiftLock) { fpLock = true; lockMouse(); } else if (was && fpLock) { fpLock = false; if (shiftLock) document.exitPointerLock(); }
+  }
+  function zoom(f) { setDist(f > 1 && firstPerson() ? 4 : camDist * f); }
+  // browsers may refuse the lock (no click yet): the right mouse button still turns the camera
+  function lockMouse() { if (!cv.requestPointerLock) return; try { var r = cv.requestPointerLock(); if (r && r.catch) r.catch(function () {}); } catch (e) {} }
 
   // pointer lock ("shift lock")
   function toggleLock() {
     if (touch) return;
     if (document.pointerLockElement === cv) { document.exitPointerLock(); return; }
-    if (cv.requestPointerLock) cv.requestPointerLock();
+    lockMouse();
   }
   document.addEventListener('pointerlockchange', function () { shiftLock = document.pointerLockElement === cv; $('btnLock').classList.toggle('on', shiftLock); $('cross').hidden = !(shiftLock && settings.cross); });
   $('btnLock').onclick = toggleLock;
   document.addEventListener('mousemove', function (e) { if (shiftLock) { camYaw -= e.movementX * .004 * settings.cam; camPitch = clampPitch(camPitch + e.movementY * .0035 * settings.cam * (settings.invert ? -1 : 1)); } });
-  function clampPitch(p) { return Math.max(-.35, Math.min(1.4, p)); }
+  function clampPitch(p) { return Math.max(-1.35, Math.min(1.4, p)); }
 
   // pointers on the canvas: drag to look, tap/click to use tool, pinch to zoom
   var ptrs = {}, pinch = null;
@@ -583,9 +600,9 @@
     var dx = e.clientX - q.x, dy = e.clientY - q.y; q.x = e.clientX; q.y = e.clientY;
     if (Math.hypot(q.x - q.sx, q.y - q.sy) > 6) q.moved = true;
     var ids = Object.keys(ptrs);
-    if (ids.length === 2 && pinch) { var a = ptrs[ids[0]], b = ptrs[ids[1]]; camDist = clampDist(pinch.dist * pinch.d / Math.max(20, Math.hypot(a.x - b.x, a.y - b.y))); return; }
+    if (ids.length === 2 && pinch) { var a = ptrs[ids[0]], b = ptrs[ids[1]]; setDist(Math.max(1, pinch.dist) * pinch.d / Math.max(20, Math.hypot(a.x - b.x, a.y - b.y))); return; }
     if (shiftLock) return;
-    var look = q.type !== 'mouse' || q.b === 2 || toolName() === 'walk' || toolName() === 'toss' || !!heldGear;
+    var look = q.type !== 'mouse' || q.b === 2;
     if (q.moved && look) { var k = q.type === 'mouse' ? .006 : .008; camYaw -= dx * k * settings.cam; camPitch = clampPitch(camPitch + dy * k * .85 * settings.cam * (settings.invert ? -1 : 1)); }
   });
   function ptrUp(e) {
@@ -619,7 +636,7 @@
     Object.keys(ptrs).forEach(function (id) { releaseGear(ptrs[id]); });
     ptrs = {}; pinch = null;
   });
-  cv.addEventListener('wheel', function (e) { e.preventDefault(); camDist = clampDist(camDist * (1 + Math.max(-.3, Math.min(.3, e.deltaY * .001)))); }, { passive: false });
+  cv.addEventListener('wheel', function (e) { e.preventDefault(); var w = Math.max(-.3, Math.min(.3, e.deltaY * .0015)); if (w) zoom(1 + w); }, { passive: false });
 
   // touch joystick: appears where the left thumb lands
   var sz = $('stickzone'), st = $('stick'), kn = $('knob'), stickId = null, stickC = null;
@@ -737,10 +754,13 @@
 
   /* ---------------- chat ---------------- */
   var Filter = window.EggFilter, safeOnly = false;
+  // each player keeps one chat color, picked from their name
+  var NAME_COLORS = ['#ff7a6b', '#6bb8ff', '#6fdc8c', '#c79bff', '#ffb35c', '#ffe066', '#ff9ed2', '#7fe3dc'];
+  function nameColor(n) { var h = 0; for (var i = 0; i < n.length; i++) h = (h * 31 + n.charCodeAt(i)) >>> 0; return NAME_COLORS[h % NAME_COLORS.length]; }
   // the chat keeps its history: scroll up to read older messages (200 kept)
   function log(who, text, sys) {
     var L = $('log'), atEnd = L.scrollHeight - L.scrollTop - L.clientHeight < 30;
-    var p = document.createElement('p'); if (sys) p.className = 'sys'; var b = document.createElement('b'); b.textContent = who + ': '; p.appendChild(b); p.appendChild(document.createTextNode(text)); L.appendChild(p);
+    var p = document.createElement('p'); if (sys) p.className = 'sys'; var b = document.createElement('b'); b.textContent = who + ': '; if (!sys) b.style.color = nameColor(who); if (!sys || who !== 'Eggverse') p.appendChild(b); p.appendChild(document.createTextNode(text)); L.appendChild(p);
     while (L.children.length > 200) L.firstChild.remove();
     if (atEnd) L.scrollTop = L.scrollHeight;
   }
@@ -775,7 +795,7 @@
     el.innerHTML = Object.keys(Filter.SAFE).map(function (k) { return '<div class="sc"><b>' + esc(k) + '</b>' + Filter.SAFE[k].map(function (t) { return '<button>' + esc(t) + '</button>'; }).join('') + '</div>'; }).join('') + '<p class="sn">' + (profile.guest ? 'Guests use Safe Chat. Create a free account to type.' : 'Safe Chat is on (change it on your Profile).') + '</p>';
   }
   $('safe').addEventListener('click', function (e) { var b = e.target.closest('button'); if (!b) return; say(b.textContent); $('safe').hidden = true; cv.focus(); });
-  function setSafe(on) { safeOnly = on; $('msg').placeholder = on ? 'Click here for Safe Chat' : 'To chat click here or press the "/" key'; $('msg').readOnly = on; }
+  function setSafe(on) { safeOnly = on; $('msg').placeholder = on ? 'Click here for Safe Chat' : 'To chat click here or press "/" key'; $('msg').readOnly = on; }
   $('msg').addEventListener('mousedown', function (e) { if (safeOnly) { e.preventDefault(); openSafe(); } });
   // player menu: profile, friend, block, report
   $('plist').addEventListener('click', function (e) {
@@ -807,7 +827,7 @@
   var toastT = 0;
   function toast(t, sub) { $('toast').innerHTML = esc(t) + (sub ? '<small>' + esc(sub) + '</small>' : ''); $('toast').classList.add('on'); toastT = 2.6; }
   function status(html) { var s = $('status'); if (!html) { s.hidden = true; return; } s.hidden = false; s.innerHTML = html; }
-  function updateHealth() { var h = me ? me.hp : 100; $('hpfill').style.width = h + '%'; $('health').classList.toggle('low', h < 35); }
+  function updateHealth() { var h = me ? me.hp : 100; $('hpfill').style.width = h + '%'; $('health').classList.toggle('low', h < 35); if (me) $('tbName').textContent = me.name; }
 
   /* ---------------- bots (offline practice companions) ---------------- */
   var BOT_NAMES = ['Pip', 'Sunny', 'Omelo', 'Bram', 'Yolanda', 'Scramble', 'Henrietta', 'Cluck'];
@@ -1012,7 +1032,16 @@
   }
 
   /* ---------------- menu ---------------- */
-  function openMenu() { $('menu').hidden = false; if (document.pointerLockElement) document.exitPointerLock(); }
+  // Reset and Leave ask first
+  var asked = null;
+  function askLeave(k) {
+    asked = k; $('mconfirm').hidden = !k; $('menuMain').hidden = !!k; if (!k) return;
+    $('mcText').textContent = k === 'leave' ? 'Are you sure you want to leave the game?' : 'Are you sure you want to reset your character?';
+    $('mcYes').textContent = k === 'leave' ? 'Leave' : 'Reset'; $('mcNo').textContent = k === 'leave' ? "Don't Leave" : "Don't Reset"; $('mcYes').focus();
+  }
+  $('mcNo').onclick = function () { askLeave(null); };
+  $('mcYes').onclick = function () { if (asked === 'leave') { location.href = '/games.html'; return; } askLeave(null); closeMenu(); crack(me, 'Reset'); };
+  function openMenu() { askLeave(null); renderMenuPeople(); $('menu').hidden = false; if (document.pointerLockElement) document.exitPointerLock(); }
   function closeMenu() { $('menu').hidden = true; cv.focus(); }
   $('btnMenu').onclick = openMenu;
   $('optQ').value = settings.q; $('optS').value = settings.sound; $('optCam').value = settings.cam;
@@ -1041,14 +1070,12 @@
     var b = e.target.closest('[data-act]'); if (!b) { if (e.target === $('menu')) closeMenu(); return; }
     var a = b.dataset.act;
     if (a === 'resume') closeMenu();
-    if (a === 'reset') { closeMenu(); crack(me, 'Reset'); }
-    if (a === 'leave') location.href = '/games.html';
+    if (a === 'reset' || a === 'leave') askLeave(a);
     if (a === 'full') { closeMenu(); $('btnFull').click(); }
-    if (a === 'report') { var pb = $('menu').querySelector('[data-mt="people"]'); if (pb) pb.click(); }
     if (a === 'shot') { closeMenu(); wantShot = true; }
   });
-  $('btnZoomIn').onclick = function () { camDist = clampDist(camDist * .8); };
-  $('btnZoomOut').onclick = function () { camDist = clampDist(camDist * 1.25); };
+  $('btnZoomIn').onclick = function () { zoom(.8); };
+  $('btnZoomOut').onclick = function () { zoom(1.25); };
   $('btnFull').onclick = function () {
     var d = document.documentElement;
     if (document.fullscreenElement || document.webkitFullscreenElement) { (document.exitFullscreen || document.webkitExitFullscreen).call(document); return; }
@@ -1171,7 +1198,7 @@
 
   /* ---------------- frame loop ---------------- */
   var started = false, now = 0, last = performance.now();
-  function shadowItem(a) { var gy = groundBelow(a.p[0], a.p[1] + .5, a.p[2]); if (gy < -1e8 || a.p[1] - gy > 40) return null; var k = Math.max(.3, 1 - (a.p[1] - gy) / 30); return { mesh: 'disc', m: M.chain(M.T(a.p[0], gy + .06, a.p[2]), M.S(3.2 * k, 1, 2.4 * k)), c: [0, 0, 0], alpha: .28 * k }; }
+  function shadowItem(a) { if (eng.shadows) return null; var gy = groundBelow(a.p[0], a.p[1] + .5, a.p[2]); if (gy < -1e8 || a.p[1] - gy > 40) return null; var k = Math.max(.3, 1 - (a.p[1] - gy) / 30); return { mesh: 'disc', m: M.chain(M.T(a.p[0], gy + .06, a.p[2]), M.S(3.2 * k, 1, 2.4 * k)), c: [0, 0, 0], alpha: .28 * k }; }
   function frame(t) {
     var dt = Math.min(.05, Math.max(0, (t - last) / 1000)); last = t;
     if (!started) { requestAnimationFrame(frame); return; }
@@ -1179,9 +1206,8 @@
     if (settings.fps) { fpsN++; fpsT += dt; if (fpsT >= .5) { $('fps').textContent = Math.round(fpsN / fpsT) + ' FPS'; fpsN = 0; fpsT = 0; } }
     if (started && me) {
       var ix = 0, iz = 0;
-      if (!typing() && $('menu').hidden) { if (keys.KeyW || keys.ArrowUp) iz += 1; if (keys.KeyS || keys.ArrowDown) iz -= 1; if (keys.KeyA || keys.ArrowLeft) ix -= 1; if (keys.KeyD || keys.ArrowRight) ix += 1; }
+      if (!typing() && $('menu').hidden) { if (keys.KeyW || keys.ArrowUp) iz += 1; if (keys.KeyS || keys.ArrowDown) iz -= 1; if (keys.KeyA) ix -= 1; if (keys.KeyD) ix += 1; if (keys.ArrowLeft) camYaw += dt * 2.1; if (keys.ArrowRight) camYaw -= dt * 2.1; }
       ix += stick[0]; iz += stick[1]; var l = Math.hypot(ix, iz); if (l > 1) { ix /= l; iz /= l; }
-      if (keys.KeyQ) camYaw += dt * 2.2; if (keys.KeyE) camYaw -= dt * 2.2;
       var fx = -Math.sin(camYaw), fz = -Math.cos(camYaw), rx = Math.cos(camYaw), rz = -Math.sin(camYaw);
       // movers
       movers.forEach(function (b) { var nx = b.mover.ox + Math.sin(now * b.mover.speed) * b.mover.amp; b.mdx = nx - b.x; b.x = nx; });
@@ -1211,7 +1237,7 @@
           if (a.dead) { stepActorDead(a, dt); }
         }
         if (a.emote) { a.emoteT += dt; if (a.emoteT > 6) { a.emote = null; a.emoteT = 0; } }
-        if (!a.dead && a.hp < 100 && !a.remote) { a.hp = Math.min(100, a.hp + dt * 2); if (a.isMe) updateHealth(); }
+        if (!a.dead && a.hp < 100 && !a.remote) { a.hp = Math.min(100, a.hp + dt); if (a.isMe) updateHealth(); }
       });
       modeStep(dt); hazardsStep(dt);
       if (town) promptStep();
@@ -1231,18 +1257,17 @@
 
     // camera
     var focus = me ? me.p : spawn, tgt = [focus[0], Math.max(focus[1], -40) + 4.6, focus[2]];
-    if (shiftLock) { tgt[0] += Math.cos(camYaw) * 1.6; tgt[2] -= Math.sin(camYaw) * 1.6; }
+    if (shiftLock && !firstPerson()) { tgt[0] += Math.cos(camYaw) * 1.6; tgt[2] -= Math.sin(camYaw) * 1.6; }
     var dist = started ? camDist : 34;
     // pull camera in if a wall is between the egg and the camera
     var dir = [Math.cos(camPitch) * Math.sin(camYaw), Math.sin(camPitch), Math.cos(camPitch) * Math.cos(camYaw)];
     var ex = tgt[0] + dir[0] * dist, ez = tgt[2] + dir[2] * dist;
-    var occl = SE.rayBoxes(tgt, dir, near(Math.min(tgt[0], ex) - 1, Math.min(tgt[2], ez) - 1, Math.max(tgt[0], ex) + 1, Math.max(tgt[2], ez) + 1, nearC).filter(function (b) { return solid(b) && b.h > 2 && !b.base; }), dist);
-    if (occl) dist = Math.max(1, occl.t - .8);
+    var occl = SE.rayBoxes(tgt, dir, near(Math.min(tgt[0], ex) - 1, Math.min(tgt[2], ez) - 1, Math.max(tgt[0], ex) + 1, Math.max(tgt[2], ez) + 1, nearC).filter(function (b) { return solid(b) && ((b.h > 2 && !b.base) || dir[1] < .05); }), dist);
+    if (occl) dist = Math.max(.5, occl.t - (dir[1] < .05 ? .4 : .8));
     // Retract immediately at walls, ease back as the obstruction clears.
     if (cam.clearance != null && dist > cam.clearance) dist = cam.clearance + (dist-cam.clearance)*(1-Math.exp(-10*dt));
     cam.clearance = dist;
     cam.target = tgt; cam.eye = [tgt[0] + dir[0] * dist, tgt[1] + dir[1] * dist, tgt[2] + dir[2] * dist];
-    if (cam.eye[1] < -3 && tgt[1] > 0) cam.eye[1] = -3;
 
     // draw list
     var list = [];
@@ -1251,13 +1276,14 @@
       if (a.dead && a.pieces) { list.push.apply(list, Eggo.piecesDraw(a.pieces)); return; }
       if (!catalog) return;
       var ast = actorState(a, now);
-      list.push.apply(list, Eggo.build(a.avatar, catalog, ast));
+      var body = Eggo.build(a.avatar, catalog, ast);
+      if (!a.isMe || dist > 1.5) list.push.apply(list, body); // not drawn from inside
       var held = a.isMe ? heldGear : (a.eq != null ? gearModels[a.eq] : null);
       if (held && held.model && held.model.length && ast.handM) { var H = heldDraw(ast.handM, held, list); if (a.isMe) handleAt = [H[12], H[13], H[14]]; }
       var sh = shadowItem(a); if (sh) list.push(sh);
     });
-    glassy.forEach(function (b) { var pm = SE.partMatrix(b); list.push({ mesh: pm.mesh, m: pm.m, c: b.c, alpha: b.alpha }); });
-    dynParts.forEach(function (b) { if (b.invis) return; var it; if (SE.shaped(b)) { var pm = SE.partMatrix(b); it = { mesh: pm.mesh, m: pm.m, c: b.c }; } else it = { mesh: 'cube', m: M.chain(M.T(b.x + b.w / 2, b.y + b.h / 2, b.z + b.d / 2), M.S(b.w, b.h, b.d)), c: b.c, stud: !b.smooth }; if (b.alpha != null && b.alpha < .97) it.alpha = Math.max(.08, b.alpha); list.push(it); });
+    glassy.forEach(function (b) { if (b.dynamic || b.invis || b.gone) return; var pm = SE.partMatrix(b); list.push({ mesh: pm.mesh, m: pm.m, c: b.c, alpha: b.alpha }); });
+    dynParts.forEach(function (b) { if (b.invis) return; var it; if (SE.shaped(b)) { var pm = SE.partMatrix(b); it = { mesh: pm.mesh, m: pm.m, c: b.c }; } else it = { mesh: 'cube', m: M.chain(M.T(b.x + b.w / 2, b.y + b.h / 2, b.z + b.d / 2), M.S(b.w, b.h, b.d)), c: b.c, stud: !b.smooth }; if (b.mt) it.mt = b.mt; if (b.alpha != null && b.alpha < .97) it.alpha = Math.max(.08, b.alpha); list.push(it); });
     movers.forEach(function (b) { list.push({ mesh: 'cube', m: M.chain(M.T(b.x + b.w / 2, b.y + b.h / 2, b.z + b.d / 2), M.S(b.w, b.h, b.d)), c: b.c, stud: true }); });
     if (mode.eggs) mode.eggs.forEach(function (e) { if (e.got) return; var bob = Math.sin(now * 2 + e.p[0]) * .25; list.push({ mesh: 'egg', egg: true, face: -1, pat: e.pat, patC: e.patC, m: M.chain(M.T(e.p[0], e.p[1] + bob, e.p[2]), M.RY(now * 1.5 + e.p[2]), M.S(1.2, 1.4, 1.2)), c: e.c, glow: .15 + .1 * Math.sin(now * 4) }); });
     mode.hazards.forEach(function (h) { list.push(h.k === 'egg' ? { mesh: 'egg', egg: true, face: 4, m: M.chain(M.T(h.p[0], h.p[1], h.p[2]), M.RX(now * 3), M.S(h.s[0], h.s[1] * 1.2, h.s[2])), c: h.c, glow: .2 } : { mesh: 'cube', stud: true, m: M.chain(M.T(h.p[0], h.p[1], h.p[2]), M.S(h.s[0], h.s[1], h.s[2])), c: h.c }); });
@@ -1377,6 +1403,13 @@
   var luaByPid = {}, guiR = null;
   function luaBox(pid) { return luaByPid[pid] || null; }
   var loopSounds = {};
+  // pictures on parts: the ones in the file, then what scripts add or change
+  eng.pictures = window.EggAssets.pictures({ tree: nest.tree, assets: nest.assets }, boxes);
+  function setDecal(o) {
+    eng.pictures = eng.pictures.filter(function (q) { return q.key !== o.key; });
+    var q = o.pid && window.EggAssets.picture(luaByPid[o.pid], { pic: o.a, face: o.face, c: o.c, al: o.al, tile: o.tile && [].concat(Array.isArray(o.tile) ? o.tile : Object.values(o.tile)) }, nest.assets);
+    if (q) { q.key = o.key; eng.pictures.push(q); }
+  }
   function shapeUp(b) { if (SE.shaped(b)) { b.obb = 1; if (obbs.indexOf(b) < 0 && !b.ghost && !b.kill) obbs.push(b); } else { b.obb = 0; var i = obbs.indexOf(b); if (i >= 0) obbs.splice(i, 1); } }
   function needsLua() {
     return (nest.scripts || []).length || nest.gear || (nest.tree || []).some(function (n) { return n.c === 'ScreenGui'; });
@@ -1396,7 +1429,8 @@
       },
       gravity: function (g) { if (Number.isFinite(g)) gravity = Math.min(1000,Math.max(0,g)); },
       saved: saved,
-      tree: nest.tree || null, anims: nest.anims || [], sounds: nest.sounds || {},
+      tree: nest.tree || null, anims: nest.anims || [], sounds: nest.sounds || {}, assets: nest.assets || {},
+      decal: setDecal,
       guiFocus: function (o) {
         requestAnimationFrame(function () { if (guiR) guiR.focus(o.id, o.active, o.enter); });
       },
@@ -1405,7 +1439,7 @@
       addPart: function (d) { var b = { dynamic: 1, x: d.x, y: d.y, z: d.z, w: d.w, h: d.h, d: d.d, c: hex(d.c), hexc: d.c, pid: d.id, name: d.name }; if (d.kill) b.kill = 1; if (d.noCollide) b.ghost = 1; b.hidden = 1; if (d.invisible) b.invis = 1; ['shape', 'mesh', 'r', 's', 'alpha', 'climb', 'smooth'].forEach(function (k) { if (d[k] != null) b[k] = d[k]; }); shapeUp(b); if (b.climb) climbs.push(b); byPid[d.id] = b; boxes.push(b); dynParts.push(b); },
       reshape: shapeUp,
       solidChanged: function (b) { if (b.obb) shapeUp(b); var i = obbs.indexOf(b); if (b.ghost && i >= 0) obbs.splice(i, 1); if (b.climb && climbs.indexOf(b) < 0) climbs.push(b); if (!b.climb) { var j = climbs.indexOf(b); if (j >= 0) climbs.splice(j, 1); } },
-      removePart: function (b) { [boxes, dynParts, obbs, climbs].forEach(function (L) { var i = L.indexOf(b); if (i >= 0) L.splice(i, 1); }); delete byPid[b.pid]; },
+      removePart: function (b) { b.gone = 1; eng.pictures = eng.pictures.filter(function (q) { return q.b !== b; }); [boxes, dynParts, obbs, climbs].forEach(function (L) { var i = L.indexOf(b); if (i >= 0) L.splice(i, 1); }); delete byPid[b.pid]; },
       dirty: function () { staticDirty = true; },
       addDynamic: function (b) { dynParts.push(b); gridDirty = true; },
       toast: function (t, sub) { if (t) toast(t, sub); },
@@ -1581,9 +1615,9 @@
   (function () { var hd = $('exHead'), box = $('exec'), sx = null, sy, ox, oy; hd.addEventListener('pointerdown', function (e) { if (e.target.closest('button')) return; sx = e.clientX; sy = e.clientY; var r = box.getBoundingClientRect(); ox = r.left; oy = r.top; hd.setPointerCapture(e.pointerId); }); hd.addEventListener('pointermove', function (e) { if (sx == null) return; box.style.left = Math.max(0, ox + e.clientX - sx) + 'px'; box.style.top = Math.max(0, oy + e.clientY - sy) + 'px'; box.style.right = 'auto'; }); hd.addEventListener('pointerup', function () { sx = null; }); })();
   // assets used by scripts: sounds and images from this server's asset library
   var audioCache = {};
-  function assetUrl(id) { return (Store.viaRelay() ? '/gs' : CFG.server.replace(/\/$/, '')) + '/api/asset/raw?id=' + encodeURIComponent(id); }
+  function assetUrl(id) { return window.EggAssets.url(id, nest.assets); }
   function playAsset(id, vol, loop, key) {
-    if (!CFG.server || !/^ast_[a-f0-9]{10}$/.test(id)) return;
+    if (!CFG.server || !assetUrl(id)) return;
     try {
       var a = audioCache[id] || (audioCache[id] = new Audio(assetUrl(id))); var c = a.cloneNode();
       c.volume = settings.sound === 'off' ? 0 : Math.max(0, Math.min(1, (vol == null ? 1 : +vol) * settings.vol));

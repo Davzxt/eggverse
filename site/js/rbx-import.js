@@ -8,7 +8,7 @@
  *  - Tools (StarterPack, or a tool model file) become gear players can hold and use,
  *  - animations saved in the file (KeyframeSequence) are converted for the Eggo, here in the browser,
  *  - sounds keep their place and name; their audio is not in the file, so you link your own audio in Studio.
- * Nothing is ever downloaded from Roblox.
+ * The converter only reads the file. Bringing the game's assets from Roblox is a separate step in Studio > Assets.
  * EggRbx.convert(arrayBuffer, name) -> { data: { parts, scripts, settings, tree, anims }, report: [lines] }
  */
 (function (G) {
@@ -58,7 +58,7 @@
     var Z = [X[1] * Y[2] - X[2] * Y[1], X[2] * Y[0] - X[0] * Y[2], X[0] * Y[1] - X[1] * Y[0]];
     return [X[0], Y[0], Z[0], X[1], Y[1], Z[1], X[2], Y[2], Z[2]]; // row-major R00..R22
   }
-  var WANT = { Gravity:1, CharacterWalkSpeed:1, CharacterJumpPower:1, CharacterJumpHeight:1, CharacterUseJumpPower:1, PrimaryPart: 1, Part0: 1, Part1: 1, Attachment0: 1, Attachment1: 1, Adornee: 1, AttributesSerialize: 1, Tags: 1, TimeOfDay: 1, ClockTime: 1, Health: 1,  Name: 1, CFrame: 1, size: 1, Size: 1, Color3uint8: 1, BrickColor: 1, Color: 1, Transparency: 1, CanCollide: 1, shape: 1, Shape: 1, Source: 1, Disabled: 1, Enabled: 1,
+  var WANT = { Face: 1, Texture: 1, TextureContent: 1, ColorMap: 1, ColorMapContent: 1, StudsPerTileU: 1, StudsPerTileV: 1, OffsetStudsU: 1, OffsetStudsV: 1, TextureID: 1, VertexColor: 1, ImageContent: 1, AudioContent: 1, Gravity:1, CharacterWalkSpeed:1, CharacterJumpPower:1, CharacterJumpHeight:1, CharacterUseJumpPower:1, PrimaryPart: 1, Part0: 1, Part1: 1, Attachment0: 1, Attachment1: 1, Adornee: 1, AttributesSerialize: 1, Tags: 1, TimeOfDay: 1, ClockTime: 1, Health: 1,  Name: 1, CFrame: 1, size: 1, Size: 1, Color3uint8: 1, BrickColor: 1, Color: 1, Color3: 1, Transparency: 1, CanCollide: 1, shape: 1, Shape: 1, Source: 1, Disabled: 1, Enabled: 1,
     TopSurface: 1, Material: 1, Neutral: 1, TeamColor: 1, AutoAssignable: 1,
     Value: 1, SoundId: 1, Volume: 1, Looped: 1, Playing: 1, PlaybackSpeed: 1, AnimationId: 1, Grip: 1, Time: 1, Loop: 1, CanBeDropped: 1, RequiresHandle: 1, ToolTip: 1, Anchored: 1, RunContext: 1, MaxHealth: 1, WalkSpeed: 1, JumpPower: 1, Text: 1, MaxActivationDistance: 1, KeyboardKeyCode: 1, ActionText: 1, ObjectText: 1, HoldDuration: 1,
     Position: 1, AnchorPoint: 1, BackgroundColor3: 1, BackgroundTransparency: 1, Visible: 1, ZIndex: 1, TextColor3: 1, TextSize: 1, TextScaled: 1, TextTransparency: 1, TextWrapped: 1,
@@ -225,6 +225,8 @@
     1001: 'f8f8f8', 1002: 'cdcdcd', 1003: '111111', 1004: 'ff0000', 1005: 'ffb000', 1006: 'b480ff', 1007: 'a34b4b', 1008: 'c1be42', 1009: 'ffff00', 1010: '0000ff', 1011: '002060', 1012: '2154b9', 1013: '04afec', 1014: 'aa5500', 1015: 'aa00aa', 1016: 'ff66cc', 1017: 'ffaf00', 1018: '12eed4', 1019: '00ffff', 1020: '00ff00', 1021: '3a7d15', 1022: '7f8e64', 1023: '8c5b9f', 1024: 'afddff', 1025: 'ffc9c9', 1026: 'b1a7ff', 1027: '9ff3e9', 1028: 'ccffcc', 1029: 'ffffcc', 1030: 'ffcc99', 1031: '6225d1', 1032: 'ff00bf' };
   function h2(n) { n = Math.max(0, Math.min(255, Math.round(n))); return (n < 16 ? '0' : '') + n.toString(16); }
   function brickHex(n) { return '#' + (BRICK[n] || 'a3a2a5'); }
+  // materials the engine draws (see the surface values in js/shell.js)
+  var MATERIAL = { 512: 4, 528: 5, 848: 6, 784: 7, 788: 7, 800: 7, 804: 7, 816: 7, 820: 7, 828: 7, 832: 7, 836: 7, 864: 7, 880: 7, 912: 7, 1280: 8, 1284: 8, 1296: 8, 1312: 8, 1328: 8, 1344: 8, 1360: 8, 1376: 8, 1040: 7, 1056: 9, 288: 10 };
   function colorOf(p) {
     if (p.Color3uint8) return '#' + h2(p.Color3uint8.r8) + h2(p.Color3uint8.g8) + h2(p.Color3uint8.b8);
     if (p.Color && p.Color.r !== undefined) return '#' + h2(p.Color.r * 255) + h2(p.Color.g * 255) + h2(p.Color.b * 255);
@@ -232,6 +234,11 @@
     return '#a3a2a5';
   }
   var ASSETS = { Sound: 'sounds', Decal: 'decals', Texture: 'textures', SurfaceAppearance: 'surface looks', ParticleEmitter: 'particle effects', Animation: 'animations', Sky: 'skies', SpecialMesh: 'special meshes' };
+  // kept as objects (scripts still find them), but the engine has nothing to show or do for them
+  var NODRAW = { ParticleEmitter: 'particle effects', Fire: 'fires', Smoke: 'smoke', Sparkles: 'sparkles', Trail: 'trails', Beam: 'beams', PointLight: 'lights', SpotLight: 'lights', SurfaceLight: 'lights', SurfaceGui: 'screens on parts (SurfaceGui)', BillboardGui: 'floating labels (BillboardGui)', ViewportFrame: '3D frames (ViewportFrame)', VideoFrame: 'videos', Sky: 'custom skies', Shirt: 'shirts', Pants: 'pants',
+    BloomEffect: 'light effects', BlurEffect: 'light effects', ColorCorrectionEffect: 'light effects', SunRaysEffect: 'light effects', HingeConstraint: 'physics joints', SpringConstraint: 'physics joints', RopeConstraint: 'physics joints', RodConstraint: 'physics joints', PrismaticConstraint: 'physics joints', CylindricalConstraint: 'physics joints', AlignPosition: 'physics joints', AlignOrientation: 'physics joints' };
+  // services that need Roblox itself, or a server of the game's own
+  var OFFLINE = { DataStoreService: 'saved data', HttpService: 'web requests', MarketplaceService: 'purchases and game passes', TeleportService: 'teleports to other places', MessagingService: 'messages between servers', BadgeService: 'Roblox badges', InsertService: 'loading models by id', PathfindingService: 'pathfinding' };
   var SCRIPTS = { Script: 1, LocalScript: 1, ModuleScript: 1 };
   var GUI = /^(ScreenGui|SurfaceGui|BillboardGui|Frame|ScrollingFrame|TextLabel|TextButton|TextBox|ImageLabel|ImageButton|ViewportFrame|CanvasGroup|VideoFrame|UI[A-Z]\w*)$/;
   var DROP = { Camera: 1, Terrain: 1, Snap: 1, Glue: 1, TouchTransmitter: 1, NegateOperation: 1, Status: 1 };
@@ -266,6 +273,7 @@
     if (pr.TopSurface !== 3) q.smooth = 1; // only studded tops get studs
     if (pr.Material === 1568 && !q.alpha && !q.invisible) q.alpha = .6; // glass
     if (pr.Material === 288) q.neon = 1;
+    if (MATERIAL[pr.Material]) { q.mt = MATERIAL[pr.Material]; q.smooth = 1; }
     if (pr.Material === 1584 && !q.invisible) q.alpha = Math.min(q.alpha || 1, .4); // force field
     if (o.cls === 'TrussPart' || /ladder|truss|climb/i.test(q.name)) q.climb = 1;
     if (pr.Anchored === false) q.loose = 1;
@@ -368,7 +376,7 @@
       if (Object.keys(a).length) node.a = a;
     }
     var parts = [], scripts = [], tree = [], anims = [], nodeOf = {}, refsToFix = [];
-    var counts = { seats: 0, meshed: 0, meshBad: 0, meshMissing: 0, tilted: 0, approx: 0, out: 0, clamped: 0, dropped: 0, scriptsSkipped: 0, terrain: 0, tools: 0, gui: 0, guiOther: 0, guiScripts: 0, nodesCut: 0, sounds: 0, anims: 0, store: 0 }, assets = {};
+    var counts = { seats: 0, meshed: 0, meshBad: 0, meshMissing: 0, tilted: 0, approx: 0, out: 0, clamped: 0, dropped: 0, scriptsSkipped: 0, terrain: 0, tools: 0, gui: 0, guiOther: 0, guiScripts: 0, nodesCut: 0, sounds: 0, anims: 0, store: 0 }, assets = {}, noDraw = {};
     var teams = [], toolNames = [], scriptTotal = 0, emptyScripts = 0, bytecodeComments = 0;
     ids.forEach(function (tid) { var t = inst[tid]; if (t.cls === 'Team' && teams.length < 8) teams.push({ name: String(t.props.Name || 'Team').slice(0, 24), color: brickHex(t.props.TeamColor), auto: t.props.AutoAssignable !== false }); if (t.cls === 'Terrain') counts.terrain = 1; });
     // terrain saved by the Eggverse terrain exporter (a Folder "EggverseTerrain" with an Info value and the voxel data in pieces)
@@ -417,13 +425,27 @@
       if (o.cls === 'KeyframeSequence') { if (anims.length < MAX_ANIMS) { var an = animOf(inst, children, id); if (an) { anims.push(an); counts.anims++; } } return; }
       var pr = o.props, node = { c: o.cls, n: String(pr.Name || o.cls).slice(0, 60), p: parentIdx }, idx = tree.length;
       tree.push(node); nodeOf[id] = idx;
+      if (NODRAW[o.cls]) noDraw[NODRAW[o.cls]] = (noDraw[NODRAW[o.cls]] || 0) + 1;
       if (ASSETS[o.cls]) assets[ASSETS[o.cls]] = (assets[ASSETS[o.cls]] || 0) + 1;
       if (o.cls === 'Tool' || o.cls === 'HopperBin') { counts.tools++; if (toolNames.length < 12) toolNames.push(node.n); }
       var a = {};
       if (o.cls === 'SpecialMesh' || o.cls === 'MeshPart') {
         var uri = String(pr.MeshId || pr.MeshContent || '').trim();
         if (uri) a.meshId = uri.slice(0, 256);
+        var skin = String(pr.TextureID || pr.TextureId || pr.TextureContent || '').trim();
+        if (!skin) (children[String(id)] || []).forEach(function (c) { var k = inst[c]; if (k && k.cls === 'SurfaceAppearance') skin = skin || String(k.props.ColorMap || k.props.ColorMapContent || '').trim(); });
+        if (skin) a.tex = skin.slice(0, 256);
+        if (Array.isArray(pr.Scale)) a.sc = pr.Scale.map(r3);
+        if (Array.isArray(pr.VertexColor) && pr.VertexColor.some(function (v) { return v !== 1; })) a.c = '#' + pr.VertexColor.map(function (v) { return h2(v * 255); }).join('');
       }
+      if (o.cls === 'Decal' || o.cls === 'Texture') {
+        var pu = String(pr.Texture || pr.TextureContent || pr.ColorMap || pr.ColorMapContent || '').trim(); if (pu) a.pic = pu.slice(0, 256);
+        a.face = pr.Face >= 0 && pr.Face <= 5 ? pr.Face : 5;
+        if (pr.Transparency > 0) a.al = r3(Math.min(1, pr.Transparency));
+        var tint = pr.Color3 || pr.Color; if (tint && tint.r !== undefined && tint.r + tint.g + tint.b < 2.99) a.c = '#' + h2(tint.r * 255) + h2(tint.g * 255) + h2(tint.b * 255);
+        if (o.cls === 'Texture') a.tile = [pr.StudsPerTileU || 2, pr.StudsPerTileV || 2, pr.OffsetStudsU || 0, pr.OffsetStudsV || 0].map(r3);
+      }
+      if (pr.ImageContent && !pr.Image) pr.Image = pr.ImageContent;
       if (GUIKEEP.test(o.cls)) { var gp = guiProps(pr); if (gp) a.gui = gp; counts.gui++; }
       if (isPart(o)) {
         var q = partGeo(o, inWorld ? counts : null);
@@ -448,12 +470,12 @@
       }
       if (pr.Disabled === true || (pr.Enabled === false && SCRIPTS[o.cls])) a.off = 1;
       if (o.cls === 'BodyPosition' && Array.isArray(pr.Position)) a.targetPosition = pr.Position;
-      if (o.cls === 'Sound') { counts.sounds++; if (pr.SoundId) a.sid = String(pr.SoundId).slice(0, 120); if (pr.Volume !== undefined) a.vol = r3(+pr.Volume); if (pr.Looped) a.loop = 1; if (pr.Playing) a.play = 1; if (pr.PlaybackSpeed) a.spd = r3(+pr.PlaybackSpeed); }
+      if (o.cls === 'Sound') { counts.sounds++; if (pr.SoundId || pr.AudioContent) a.sid = String(pr.SoundId || pr.AudioContent).slice(0, 120); if (pr.Volume !== undefined) a.vol = r3(+pr.Volume); if (pr.Looped) a.loop = 1; if (pr.Playing) a.play = 1; if (pr.PlaybackSpeed) a.spd = r3(+pr.PlaybackSpeed); }
       if (o.cls === 'Animation' && pr.AnimationId) a.aid = String(pr.AnimationId).slice(0, 120);
       if ((o.cls === 'Tool') && pr.Grip && pr.Grip.p) a.grip = pr.Grip.p.map(r3).concat(pr.Grip.r.map(function (x) { return Math.round(x * 1e4) / 1e4; }));
       if (o.cls === 'Tool' && pr.RequiresHandle === false) a.noHandle = 1;
       if (o.cls === 'Tool' && pr.ToolTip) a.tip = String(pr.ToolTip).slice(0, 60);
-      if (o.cls === 'Tool' && /ast_[a-f0-9]{10}/.test(String(pr.TextureId || ''))) a.tex = /ast_[a-f0-9]{10}/.exec(String(pr.TextureId))[0];
+      if (o.cls === 'Tool' && pr.TextureId) a.tex = String(pr.TextureId).trim().slice(0, 256);
       if ((o.cls === 'Message' || o.cls === 'Hint') && pr.Text) a.v = String(pr.Text).slice(0, 200);
       if ((o.cls === 'ClickDetector' || o.cls === 'ProximityPrompt') && pr.MaxActivationDistance != null) a.dist = +pr.MaxActivationDistance;
       if (o.cls === 'ProximityPrompt') {
@@ -532,7 +554,7 @@
     if (counts.tilted) report.push(counts.tilted + ' parts kept their rotation.');
     if (counts.seats) report.push(counts.seats + ' seats: touch one to sit, jump to get up.');
     if (counts.meshed) report.push(counts.meshed + ' parts show the meshes saved by the mesh exporter.');
-    if (counts.meshMissing) report.push(counts.meshMissing + ' meshes are boxes: their shape is not inside the file. In Roblox Studio, run the Eggverse mesh exporter (Docs → Meshes), save, and import again. Only meshes you own can be exported.');
+    if (counts.meshMissing) report.push(counts.meshMissing + ' meshes are boxes: their shape is not inside the file. Bring them in Assets, or save them inside the place with the Eggverse mesh exporter (Docs → Meshes).');
     if (counts.meshBad) report.push(counts.meshBad + ' exported meshes could not be read. Export them again.');
     if (counts.approx > 0) report.push(counts.approx + ' unions or meshes became boxes of the same size.');
     var spN = parts.filter(function (p) { return p.spawn; }).length; if (spN) report.push(spN + ' spawn point' + (spN > 1 ? 's' : '') + ' kept, facing the same way.');
@@ -540,7 +562,7 @@
     if (counts.tools) report.push(counts.tools + ' tools (' + toolNames.join(', ') + ')' + (gear ? ': ' + gear + ' in the StarterPack, players hold them and click to use them.' : '.'));
     if (scripts.length) report.push('Scripts run as they are (Roblox-style Lua). If one stops with an error, open Output in the game menu to see why.');
     if (counts.anims) report.push(counts.anims + ' animations saved in the file were converted for the Eggo.');
-    if (counts.sounds) report.push(counts.sounds + ' sounds kept. Their audio is not inside the file: link your own audio files to them in Settings → Sounds.');
+    if (counts.sounds) report.push(counts.sounds + ' sounds kept. Their audio is not inside the file: link your own audio files to them in Assets.');
     if (counts.clamped) report.push(counts.clamped + ' parts were bigger than 1024 studs and were cut down.');
     if (counts.out) report.push(counts.out + ' parts were too far away (more than 4000 studs) and are preserved in the tree but not rendered.');
     if (counts.dropped) report.push(counts.dropped + ' smaller parts were left out: a Nest can have 50,000 parts.');
@@ -553,15 +575,20 @@
     if (bytecodeComments) report.push('Removed ' + bytecodeComments + ' redundant bytecode comments to make room for Lua source.');
     if (counts.scriptsSkipped) report.push(counts.scriptsSkipped + ' scripts did not fit (200 scripts, 60,000 characters each, 800,000 in all).');
     if (counts.nodesCut) report.push(counts.nodesCut + ' objects did not fit (100,000 max).');
-    var al = Object.keys(assets).filter(function (k) { return k !== 'sounds' && k !== 'animations'; }).map(function (k) { return assets[k] + ' ' + k; });
-    if (al.length) report.push('Kept as objects but not drawn yet: ' + al.join(', ') + '.');
+    var pics = (assets.decals || 0) + (assets.textures || 0); if (pics) report.push(pics + ' decals and textures kept on their faces. Link your own pictures to them in Assets.');
+    var issues = Object.keys(noDraw).map(function (k) { return noDraw[k] + ' ' + k + ': kept as objects, not shown.'; });
+    if (counts.approx > 0) issues.push(counts.approx + ' unions or meshes: boxes of the same size until you add their mesh.');
+    var svcUse = {}; scripts.forEach(function (s) { Object.keys(OFFLINE).forEach(function (k) { if (s.source.indexOf(k) >= 0) (svcUse[k] = svcUse[k] || []).push(s.name); }); });
+    Object.keys(svcUse).forEach(function (k) { issues.push(k + ' (' + OFFLINE[k] + ') works in a limited way or not at all. Used by: ' + svcUse[k].slice(0, 4).join(', ') + (svcUse[k].length > 4 ? '…' : '') + '.'); });
+    if (scripts.some(function (s) { return s.cls === 'Script'; })) issues.push('Server scripts run on each player\'s device: what one player\'s game changes is not copied to the others.');
+    if (issues.length) report.push('Not the same as in Roblox: ' + issues.length + ' things. See the list in the converter.');
     var st = { sky: 'day', maxPlayers: 12, tools: [] }; if (teams.length) st.teams = teams; if (gear) st.gear = gear; if (terrain) st.terrain = terrain;
     if (hour != null) st.sky = hour < 6 || hour > 18.5 ? 'night' : hour < 8 || hour > 17 ? 'warm' : 'day';
     var data = { parts: parts, scripts: scripts, settings: st, tree: tree, anims: anims };
     // only the meshes that some part uses
     var usedM = {}; parts.forEach(function (p) { if (p.mesh) usedM[p.mesh] = 1; }); tree.forEach(function (n) { if (n.g && n.g.mesh) usedM[n.g.mesh] = 1; });
     if (Object.keys(usedM).length) { data.meshes = {}; Object.keys(usedM).forEach(function (k) { if (meshes[k]) data.meshes[k] = meshes[k]; }); }
-    return { data: data, report: report };
+    return { data: data, report: report, issues: issues, stats: { parts: parts.length, scripts: scripts.length, objects: tree.length, gui: counts.gui, sounds: counts.sounds, pictures: pics, anims: counts.anims, tools: counts.tools } };
   }
   function hashStr(s) { var h = 2166136261; for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
   function assetNum(v) { var m = /(\d{3,})/.exec(String(v || '')); return m ? m[1] : String(v || ''); }

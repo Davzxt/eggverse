@@ -4,6 +4,19 @@ const os = require('os'), path = require('path'), fs = require('fs');
 process.env.PORT = process.env.PORT || '18084';
 process.env.HOST = '127.0.0.1';
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'eggad-'));
+// a fake Roblox: the API gives an address, the address gives the file
+const http = require('http');
+const rbx = http.createServer((req, res) => {
+  const id = req.url.split('/').pop();
+  if (req.url.startsWith('/file/')) { if (req.headers['x-api-key']) { res.writeHead(500); return res.end(); } return res.end(FILES[id]); }
+  if (req.headers['x-api-key'] !== 'goodkey') { res.writeHead(401); return res.end(); }
+  if (id === '900') return res.end(JSON.stringify({ location: 'http://example.com/evil' }));
+  if (!FILES[id]) { res.writeHead(404); return res.end(); }
+  res.end(JSON.stringify({ location: 'http://127.0.0.1:18099/file/' + id }));
+}).listen(18099, '127.0.0.1');
+process.env.EGG_RBX_ASSETS = 'http://127.0.0.1:18099/v1/';
+process.env.EGG_ROBLOX_KEY = 'goodkey';
+const FILES = {};
 const server = require('./server');
 const base = 'http://127.0.0.1:' + process.env.PORT;
 const H = (tok) => Object.assign({ 'Content-Type': 'application/json' }, tok ? { Authorization: 'Bearer ' + tok } : {});
@@ -12,6 +25,13 @@ const get = (p, tok) => fetch(base + '/api' + p, { headers: H(tok) }).then(async
 const ok = (c, m) => { if (!c) { console.error('FAIL:', m); process.exit(1); } console.log('ok -', m); };
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 const OBJ = Buffer.from('# cube\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n');
+function meshV2() { // one triangle
+  const h = Buffer.alloc(12); h.writeUInt16LE(12, 0); h[2] = 36; h[3] = 12; h.writeUInt32LE(3, 4); h.writeUInt32LE(1, 8);
+  const v = Buffer.alloc(108); [[0, 0, 0], [2, 0, 0], [0, 4, 0]].forEach((p, i) => { p.forEach((x, k) => v.writeFloatLE(x, i * 36 + k * 4)); v.writeFloatLE(0.25, i * 36 + 24); v.writeFloatLE(0.75, i * 36 + 28); });
+  const f = Buffer.alloc(12); f.writeUInt32LE(1, 4); f.writeUInt32LE(2, 8);
+  return Buffer.concat([Buffer.from('version 2.00\n'), h, v, f]);
+}
+Object.assign(FILES, { 501: PNG, 502: Buffer.from('<roblox version="4"><Item class="Decal"><Content name="Texture"><url>http://www.roblox.com/asset/?id=501</url></Content></Item></roblox>'), 503: meshV2(), 504: Buffer.from('<roblox!animation') });
 const CLIP = { name: 'Wave', loop: true, keyframes: [{ time: 0, poses: [{ name: 'HumanoidRootPart', children: [{ name: 'Torso', cframe: { position: [0, 0.5, 0], rotation: [1, 0, 0, 0, 1, 0, 0, 0, 1] } }] }] }, { time: 0.5, poses: [] }] };
 const bundle = { schemaVersion: 1, meta: { gameName: 'Test' }, instances: [
   { id: 'game', className: 'DataModel', name: 'Test', parentId: null },
@@ -59,5 +79,21 @@ server.on('listening', async () => {
   } else console.log('skip - review (no owner account in this setup)');
   r = await get('/ad/queue', b); ok(r.status === 403, 'queue is staff only');
   r = await get('/ad/mine', a); ok(r.body.assets.length === 3 && r.body.used > 0, 'my assets');
+  // assets of a converted game, through Roblox's asset delivery
+  const rb = (id, kind, tok, k) => post('/ad/roblox', { id: String(id), kind, key: k, mine: true }, tok);
+  r = await rb(501, 'image', a, 'badkey'); ok(r.status === 400 && /key/.test(r.body.error), 'Roblox refuses a bad key');
+  r = await rb(501, 'image', a); ok(r.status === 400, 'the server key is not for everyone');
+  r = await post('/ad/roblox', { id: '501', kind: 'image', key: 'goodkey' }, a); ok(r.status === 400, 'needs the creator\'s word');
+  r = await rb(502, 'image', a, 'goodkey'); ok(r.status === 200 && r.body.asset.status === 'pending', 'a decal brings its picture, for review');
+  const dec = r.body.asset.id; r = await rb(502, 'image', a, 'goodkey'); ok(r.body.asset.id === dec, 'the same asset is not downloaded twice');
+  r = await rb(503, 'mesh', a, 'goodkey'); ok(r.status === 200, 'mesh file'); f = await (await fetch(base + '/asset/?id=' + r.body.asset.id)).text(); ok(f.includes('v 0 4 0') && f.includes('vt 0.25 0.25') && f.includes('f 1/1 2/2 3/3'), 'mesh becomes .obj');
+  r = await rb(504, 'animation', a, 'goodkey'); ok(r.body.file && !r.body.asset, 'animations go to the converter');
+  r = await rb(900, 'image', a, 'goodkey'); ok(r.status === 400 && /unknown address/.test(r.body.error), 'only Roblox addresses are followed');
+  if (owner) { r = await rb(501, 'image', owner); ok(r.status === 200, 'the owner can use the server key'); }
+  r = await get('/ad/mine', a); ok(r.body.assets.length === 3, 'converted game assets stay out of the library');
+  r = await get('/ad/mine?all=1', a); ok(r.body.assets.length === 5, 'Studio still sees them');
+  const mk = (x) => ({ parts: [{ name: 'P', x: 0, y: 0, z: 0, w: 4, h: 4, d: 4, c: '#ffffff', k: 1, mt: 6 }], scripts: [], settings: {}, tree: [{ c: 'Workspace', n: 'Workspace', p: -1 }, { c: 'Part', n: 'P', p: 0, k: 1 }, { c: 'Decal', n: 'D', p: 1, a: { pic: 'rbxassetid://502', face: 5, al: 0.5 } }], assets: x });
+  r = await post('/nests/publish', { title: 'Sign Wall', desc: 'signs', tag: 'Build', data: mk({ 'rbxassetid://502': dec, 'http://bad': 1 }) }, a); ok(r.status === 200, 'publish with assets');
+  r = await get('/nest?id=' + r.body.nest.id, b); const nd = r.body.nest.data; ok(nd.assets['rbxassetid://502'] === dec && !nd.assets['http://bad'] && nd.tree[2].a.pic === 'rbxassetid://502' && nd.tree[2].a.al === 0.5 && nd.parts[0].mt === 6, 'links, decals and materials are kept');
   console.log('assetdelivery: all ok'); process.exit(0);
 });

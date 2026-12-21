@@ -152,7 +152,7 @@
     'function pm.heal(p, n) cmd(pd(p), "heal", tonumber(n) or 100) end',
     'function pm.kill(p) cmd(pd(p), "kill") end',
     'function pm.setSpeed(p, n) cmd(pd(p), "speed", math.max(0, math.min(100, tonumber(n) or 16))) end',
-    'function pm.setJump(p, n) cmd(pd(p), "jump", math.max(0, math.min(150, tonumber(n) or 36))) end',
+    'function pm.setJump(p, n) cmd(pd(p), "jump", math.max(0, math.min(150, tonumber(n) or 50))) end',
     'function pm.message(p, text, sub) cmd(pd(p), "toast", tostring(text):sub(1, 120), sub and tostring(sub):sub(1, 120) or nil) end',
     'function pm.setStat(p, name, v) local d = pd(p) name = tostring(name):sub(1, 16) if d.statN >= 4 and d.stats[name] == nil then error("up to 4 stats per player", 2) end if d.stats[name] == nil then d.statN = d.statN + 1 end d.stats[name] = v out({ op = "stats", id = d.id, stats = d.stats }) end',
     'function pm.getStat(p, name) return pd(p).stats[tostring(name)] end',

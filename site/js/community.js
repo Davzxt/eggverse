@@ -90,7 +90,7 @@
       var n = j.nest, total = n.likes + n.dislikes, pct = total ? Math.round(n.likes * 100 / total) : 0;
       document.title = n.title + ' · Eggverse';
       root.innerHTML = '<div class="bar"><h1>' + esc(n.title) + '</h1></div><div class="nestpg"><div class="nthumb" style="background:' + esc(n.color || '#1fa39a') + '"><span class="tagf">' + esc(String(n.tag || 'Other').toUpperCase()) + '</span></div>' +
-        '<div class="box ninfo"><div class="in"><p>By ' + userLink(n.owner) + '</p><a class="btn green huge" style="display:flex" href="' + (n.engine === 'client' ? '/client/?nest=' : '/play.html?nest=u-') + n.id + '">Play</a>' +
+        '<div class="box ninfo"><div class="in"><p>By ' + userLink(n.owner) + '</p><a class="btn green huge" style="display:flex" href="/play.html?nest=u-' + n.id + '">Play</a>' +
         '<div class="vote"><button class="btn grey" data-v="1">Like ' + n.likes + '</button><div class="vbar"><i style="width:' + pct + '%"></i></div><button class="btn grey" data-v="-1">Dislike ' + n.dislikes + '</button></div>' +
         '<p><button class="btn grey" id="nfav">' + (n.fav ? 'Unfavorite' : 'Favorite') + '</button> <button class="btn grey" id="nrep">Report</button></p>' +
         '<table class="mt"><tr><td>Playing</td><td>' + n.online + '</td></tr><tr><td>Visits</td><td>' + n.plays + '</td></tr><tr><td>Created</td><td>' + new Date(n.created).toLocaleDateString() + '</td></tr><tr><td>Updated</td><td>' + when(n.updated) + '</td></tr></table></div></div></div>' +

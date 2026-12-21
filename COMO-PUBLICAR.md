@@ -117,3 +117,13 @@ Não precisa de loja. No Android, o Chrome oferece **Instalar app** (o site tamb
 - `cd server && npm test` testa contas, loja, recompensas, chat com filtro e multiplayer.
 - `site/play.html?renderer=canvas` força o modo sem WebGL.
 - `site/play.html?touch=1` força os controles de toque no computador.
+
+## Assets do Roblox em jogos convertidos
+
+No Studio, **Convert .rbxl** transforma um lugar do Roblox em `.nest`. Sons, decals, texturas, meshes e animações são só ids dentro do arquivo. Em **Assets → Game Assets**, o servidor baixa cada um pela API oficial de Asset Delivery do Roblox, com a sua chave de API. Eles ficam fora da biblioteca de assets.
+
+- Crie a chave no Creator Dashboard do Roblox, em **Open Cloud → API Keys**, só com a permissão de ler assets pelo asset delivery.
+- Cole a chave no Studio (ela não é salva). Para não colar toda vez, defina `EGG_ROBLOX_KEY` no ambiente do servidor: ela só vale para a conta com cargo de dono.
+- Nunca use o cookie `.ROBLOSECURITY`: ele dá acesso total à conta. Nunca coloque a chave no repositório.
+- O servidor precisa alcançar `apis.roblox.com` e `*.rbxcdn.com`.
+- Imagens e sons só aparecem para outros jogadores depois de aprovados em **Moderation → Files to review**.

@@ -508,9 +508,19 @@ end
 R.require = function(x) if isInst(x) then return requireModule(x) end return G.require(x) end
 ---------------------------------------------------------------- sounds (your own audio, linked in Studio, plays with the asset id)
 local soundMap, soundN = {}, 0
+-- a content id -> the creator's own file: "ast_..." or "eggasset://N" (nil when nothing is linked to it)
+local assetMap = {}
+local function assetRef(s)
+  s = tostring(s or "")
+  local a = s:match("ast_%x%x%x%x%x%x%x%x%x%x") or s:match("^eggasset://%d+$") if a then return a end
+  local n = s:match("^%s*rbxassetid://%s*(%d+)") or s:match("roblox%.com/.*[?&]id=(%d+)") or s:match("^%d+$")
+  local v = n and assetMap["rbxassetid://" .. n]
+  if v then v = tostring(v) return v:match("^ast_") and v or "eggasset://" .. v:gsub("%.0$", "") end
+  return nil
+end
 local function audioFor(d)
   local sid = tostring(d.props.SoundId or "")
-  local a = sid:match("ast_%x%x%x%x%x%x%x%x%x%x") if a then return a end
+  local a = assetRef(sid) if a then return a end
   return soundMap[sid] or soundMap[d.name] or sid:match("^eggverse://audio/%a+$")
 end
 GET.Sound = function(t, d, k)
@@ -518,7 +528,7 @@ GET.Sound = function(t, d, k)
       local a = audioFor(d)
       d.playing = true fire(t, "Played", d.props.SoundId)
       if a then if not d.key then soundN = soundN + 1 d.key = soundN end out({ op = "sound", name = a, volume = tonumber(d.props.Volume) or 0.5, loop = d.props.Looped and true or false, key = d.key })
-      else warnOnce("snd:" .. d.name, "Sound \"" .. d.name .. "\" has no audio yet. In Studio, open Settings > Sounds and link your own audio file to it.") end
+      else warnOnce("snd:" .. d.name, "Sound \"" .. d.name .. "\" has no audio yet. In Studio, open Assets and link your own audio file to it.") end
       if not d.props.Looped then delay(3, function() if d.playing then d.playing = false fire(t, "Ended", d.props.SoundId) end end) end
     end, true
   elseif k == "Stop" or k == "Pause" then return function() d.playing = false if d.key then out({ op = "soundstop", key = d.key }) end if k == "Stop" then fire(t, "Stopped", d.props.SoundId) end end, true
@@ -529,6 +539,23 @@ GET.Sound = function(t, d, k)
   return nil, false
 end
 SET.Sound = function(t, d, k, v) if k == "Playing" then if v then t:Play() else t:Stop() end return true end return false end
+---------------------------------------------------------------- pictures on parts (Decal, Texture): the page draws the linked file on the part's face
+X.assetRef = assetRef
+X.FACES = { "Right", "Top", "Back", "Left", "Bottom", "Front" }
+local PICDEF = { Texture = "", Transparency = 0, StudsPerTileU = 2, StudsPerTileV = 2, OffsetStudsU = 0, OffsetStudsV = 0, ZIndex = 1 }
+X.syncPic = function(t)
+  local d = D(t) if d.picQueued then return end d.picQueued = true
+  delay(0, function()
+    d.picQueued = nil local p = d.props local par = isInst(d.parent) and D(d.parent).part
+    local face, a = tostring(p.Face or "Front"):match("%a+$"), par and inWorld(t) and assetRef(p.Texture) local f = 5
+    for i, n in ipairs(X.FACES) do if n == face then f = i - 1 end end
+    d.pic = d.pic or ("u" .. d.uid)
+    out({ op = "decal", key = d.pic, pid = a and par.id or nil, a = a or nil, face = f, al = tonumber(p.Transparency) or 0, c = p.Color3 and cHex(p.Color3) or nil,
+      tile = d.cls == "Texture" and { tonumber(p.StudsPerTileU) or 2, tonumber(p.StudsPerTileV) or 2, tonumber(p.OffsetStudsU) or 0, tonumber(p.OffsetStudsV) or 0 } or nil })
+  end)
+end
+GET.Decal = function(t, d, k) if d.props[k] == nil then if k == "Face" then return "Front", true elseif k == "Color3" then return C(1, 1, 1), true elseif PICDEF[k] ~= nil then return PICDEF[k], true end end return nil, false end
+SET.Decal = function(t, d, k, v) if PICDEF[k] ~= nil or k == "Face" or k == "Color3" then d.props[k] = v X.syncPic(t) return true end return false end
 ---------------------------------------------------------------- animations saved in the file (KeyframeSequence), played on the Eggo
 local animData = {}
 local function animFor(a)
@@ -597,8 +624,8 @@ local function humanoidSet(t, d, k, v)
   if k == "Health" then v = tonumber(v) or 0 if v <= 0 then pl:kill() elseif v < pl.health then pl:damage(pl.health - v) elseif v > pl.health then pl:heal(v - pl.health) end fire(t, "HealthChanged", v) return true
   elseif k == "MaxHealth" then d.maxHealth = tonumber(v) or 100 return true
   elseif k == "WalkSpeed" then d.speed = tonumber(v) or 16 pl:setSpeed(d.speed) return true
-  elseif k == "JumpPower" then d.jump = tonumber(v) or 50 pl:setJump(d.jump * (X.nativeGravity and 1 or 0.72)) return true
-  elseif k == "JumpHeight" then d.height = math.max(0, tonumber(v) or 7.2) pl:setJump(math.sqrt(2 * (X.nativeGravity and ws.Gravity or 115) * d.height)) return true
+  elseif k == "JumpPower" then d.jump = tonumber(v) or 50 pl:setJump(d.jump) return true
+  elseif k == "JumpHeight" then d.height = math.max(0, tonumber(v) or 7.2) pl:setJump(math.sqrt(2 * (ws.Gravity or 196.2) * d.height)) return true
   elseif (k == "Sit" and v == false or k == "Jump" and v == true) and X.__seatOf(pl) and pl == me then out({ op = "sit", pid = 0 }) return true
   elseif k == "Jump" and v == true and pl == me then out({op="player",id=pl.id,cmd="jumpNow"}) return true
   elseif k == "Sit" or k == "Jump" or k == "PlatformStand" or k == "AutoRotate" or k == "DisplayDistanceType" or k == "NameDisplayDistance" or k == "HealthDisplayDistance" or k == "BreakJointsOnDeath" or k == "RequiresNeck" then d.props[k] = v return true
@@ -933,7 +960,7 @@ local function sendGear()
     if held then list[#list + 1] = held end
     table.sort(list, function(a,b) return D(a).uid < D(b).uid end)
     local o = {}
-    for i, x in ipairs(list) do if i > 200 then break end local d = D(x) o[#o + 1] = { id = d.uid, name = d.name:sub(1, 24), tip = tostring(d.props.ToolTip or ""):sub(1, 60), node = d.node, model = toolModel(x), grip = gripOf(d), held = x == held, icon = tostring(d.props.TextureId or ""):match("ast_%x+") } end
+    for i, x in ipairs(list) do if i > 200 then break end local d = D(x) o[#o + 1] = { id = d.uid, name = d.name:sub(1, 24), tip = tostring(d.props.ToolTip or ""):sub(1, 60), node = d.node, model = toolModel(x), grip = gripOf(d), held = x == held, icon = X.assetRef(d.props.TextureId) } end
     out({ op = "gear", tools = o })
   end)
 end
@@ -1208,6 +1235,7 @@ table.insert(hooks.reparent, function(t, old, new)
   for _, x in ipairs(list) do local xd = D(x)
     if xd.geo and not xd.pl then if live then placeWorld(x) else unplace(x) end end
     if xd.cls == "ProximityPrompt" then regPrompt(x) end
+    if xd.cls == "Decal" or xd.cls == "Texture" then X.syncPic(x) end
     if xd.cls == "Sound" and not live and xd.playing and xd.props.Looped then x:Stop() end
   end
   -- tools: in my character = in my hand
@@ -1267,6 +1295,7 @@ rbxHooks.leave = function(pd) local pl = pp(pd) local w, c = plrs[pl], chars[pl]
 G.players.chatted:connect(function(pl, text) local w = plrs[pl] if w then fire(w, "Chatted", text) end end)
 rbxHooks.init = function(m)
   for k, v in pairs(m.sounds or {}) do soundMap[k] = v end
+  for k, v in pairs(m.assets or {}) do assetMap[k] = v end
   for _, a in ipairs(m.anims or {}) do animData[a.name] = a end
   -- the world's parts, by their key in the object tree
   local byK = {}
@@ -1294,7 +1323,11 @@ rbxHooks.init = function(m)
       if a.aid then d.props.AnimationId = a.aid end
       if a.grip then local g = a.grip d.props.Grip = CFr(V(g[1], g[2], g[3]), { g[4], g[5], g[6], g[7], g[8], g[9], g[10], g[11], g[12] }) end
       if a.meshId then d.props.MeshId = a.meshId d.props.MeshContent = a.meshId end
-      if a.noHandle then d.props.RequiresHandle = false end if a.tip then d.props.ToolTip = a.tip end if a.tex then d.props.TextureId = a.tex end
+      if a.noHandle then d.props.RequiresHandle = false end if a.tip then d.props.ToolTip = a.tip end if a.tex then d.props[n.c == "MeshPart" and "TextureID" or "TextureId"] = a.tex end
+      if n.c == "Decal" or n.c == "Texture" then
+        d.pic = "n" .. (i - 1) d.props.Texture = a.pic or "" d.props.Face = X.FACES[(a.face or 5) + 1] d.props.Transparency = a.al or 0 if a.c then d.props.Color3 = hexC(a.c) end
+        if a.tile then d.props.StudsPerTileU, d.props.StudsPerTileV, d.props.OffsetStudsU, d.props.OffsetStudsV = a.tile[1], a.tile[2], a.tile[3], a.tile[4] end
+      end
       if a.mh then d.props.Health = a.mh d.maxHealth = a.mh end if a.ws then d.props.WalkSpeed = a.ws end
       if a.key then d.props.KeyboardKeyCode = a.key end
       if a.dist then d.props.MaxActivationDistance = a.dist end
@@ -1415,7 +1448,7 @@ do
   local function hx(c) if getmetatable(c) == C3 then return cHex(c) end return nil end
   local function ud(u) if type(u) ~= "table" or not u.X then return nil end return { u.X.Scale or 0, u.X.Offset or 0, u.Y.Scale or 0, u.Y.Offset or 0 } end
   local function u1(u) if type(u) ~= "table" then return nil end return { u.Scale or 0, u.Offset or 0 } end
-  local function img(s) s = tostring(s or "") return s:match("ast_%x%x%x%x%x%x%x%x%x%x") end
+  local img = X.assetRef
   -- Read the stored GUI properties directly and share the defaults by class.
   -- Large interfaces otherwise traverse the full Instance inheritance chain per field.
   local defaults = {}

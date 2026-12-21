@@ -37,7 +37,7 @@
     var base = M.chain(M.T(state.p[0], state.p[1], state.p[2]), M.RY(state.yaw || 0));
     var sw = Math.sin(state.phase || 0) * .9 * (state.walk || 0);
     var la = -sw, ra = sw, ll = sw, rl = -sw, bob = 0, twist = 0;
-    if (state.air) { la = -.5; ra = -.5; ll = .35; rl = -.35; }
+    if (state.air) { la = ra = -2.9; ll = .12; rl = -.12; } // arms up in the air
     if (state.emote === 'wave') ra = -2.7 + Math.sin(t * 10) * .35;
     if (state.emote === 'cheer') { la = -2.9 + Math.sin(t * 12) * .2; ra = -2.9 - Math.sin(t * 12) * .2; bob = Math.abs(Math.sin(t * 6)) * .5; }
     if (state.emote === 'dance') { la = -1.5 + Math.sin(t * 8) * 1.2; ra = -1.5 - Math.sin(t * 8) * 1.2; ll = Math.sin(t * 8) * .5; rl = -ll; twist = Math.sin(t * 4) * .5; bob = Math.abs(Math.sin(t * 8)) * .3; }
@@ -51,11 +51,11 @@
     var RA = limb('rarm', ra);
     state.handM = M.chain(base, M.T(1.5, 4, 0), RA, M.T(0, -1, 0));
 
-    out.push({ mesh: 'cube', m: M.chain(base, M.T(0, 3, 0), M.S(2, 2, 1)), c: col(c.torso) });
-    out.push({ mesh: 'cube', m: M.chain(base, M.T(-1.5, 4, 0), limb('larm', la), M.T(0, -1, 0), M.S(1, 2, 1)), c: col(c.larm) });
-    out.push({ mesh: 'cube', m: M.chain(state.handM, M.S(1, 2, 1)), c: col(c.rarm) });
-    out.push({ mesh: 'cube', m: M.chain(base, M.T(-.5, 2, 0), limb('lleg', ll), M.T(0, -1, 0), M.S(1, 2, 1)), c: col(c.lleg) });
-    out.push({ mesh: 'cube', m: M.chain(base, M.T(.5, 2, 0), limb('rleg', rl), M.T(0, -1, 0), M.S(1, 2, 1)), c: col(c.rleg) });
+    out.push({ mesh: 'body', m: M.chain(base, M.T(0, 3, 0), M.S(2, 2, 1)), c: col(c.torso) });
+    out.push({ mesh: 'body', m: M.chain(base, M.T(-1.5, 4, 0), limb('larm', la), M.T(0, -1, 0), M.S(1, 2, 1)), c: col(c.larm) });
+    out.push({ mesh: 'body', m: M.chain(state.handM, M.S(1, 2, 1)), c: col(c.rarm) });
+    out.push({ mesh: 'body', m: M.chain(base, M.T(-.5, 2, 0), limb('lleg', ll), M.T(0, -1, 0), M.S(1, 2, 1)), c: col(c.lleg) });
+    out.push({ mesh: 'body', m: M.chain(base, M.T(.5, 2, 0), limb('rleg', rl), M.T(0, -1, 0), M.S(1, 2, 1)), c: col(c.rleg) });
     var hb = P && P.head ? M.chain(base, M.T(0, 4, 0), qm(P.head), M.T(0, -4, 0)) : base;
 
     if (!P && !state.air && !state.emote && !state.sit && !state.climb) {
