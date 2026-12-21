@@ -34,5 +34,5 @@ export function canDispatchGameplay(
 }
 
 export const STUDIO_EDIT_DISPATCH_ERROR =
-  'Konsol Luau dan dispatch gameplay nonaktif di mode Edit studio; '
-  + 'tekan Play untuk menjalankan script.';
+  'The Luau console and gameplay are off while editing; '
+  + 'press Play to run the scripts.';

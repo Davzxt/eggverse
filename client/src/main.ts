@@ -35,7 +35,7 @@ import {
   subscribeBundleEvents,
   type HotReloadRecord,
 } from './bundle/serverBundle';
-import { eggverseBoot } from './eggverse/boot';
+import { eggverseBoot, stashForStudio, downloadGame, publishFromStudio } from './eggverse/boot';
 import { demoBundle } from './eggverse/demo';
 import { StudioEditModel } from './studio/editModel';
 import {
@@ -133,6 +133,7 @@ document.querySelector('#studioToggle')?.addEventListener('click', () => {
     location.href = studioUnpinUrl(url.toString());
     return;
   } else {
+    stashForStudio();
     url.searchParams.set('studio', '1');
     // Masuk Studio memaku bundle yang sedang dimainkan, jadi
     // sesi Edit tidak balapan dengan latest yang terbit di
@@ -1376,6 +1377,10 @@ try {
       onGizmoChange: () => syncStudioSelection(),
       canSaveBack: saveBackTarget !== null,
       onExport: (format) => { void runSaveBack(format, 'download'); },
+      ...(saveBackTarget === null ? {
+        onDownload: () => downloadGame(studioModel!.bundle),
+        onPublish: () => { void publishFromStudio(structuredClone(studioModel!.bundle)); },
+      } : {}),
       onSaveBack: () => { void runSaveBack('rbxl', 'save'); },
     });
     const gizmoParam = params.get('gizmo');

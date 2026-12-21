@@ -33,43 +33,48 @@ export interface StudioShellCallbacks {
   onSaveBack?: () => void;
   /** Save-back/export butuh bundle server (?place=). */
   canSaveBack?: boolean;
+  /** Eggverse: download the game as an Eggverse .json file */
+  onDownload?: () => void;
+  /** Eggverse: publish the game as a Nest (or update yours) */
+  onPublish?: () => void;
 }
 
 const CSS = `
-.studio-bar{position:absolute;top:8px;left:50%;transform:translateX(-50%);
+.studio-bar{position:absolute;top:6px;left:50%;transform:translateX(-50%);
  display:flex;flex-wrap:wrap;justify-content:center;max-width:calc(100vw - 16px);
- gap:6px;align-items:center;background:rgba(13,22,34,.92);
- border:1px solid #47617c;border-radius:10px;padding:6px 10px;z-index:40;
- font:12px ui-monospace,monospace;color:#eee}
-.studio-bar button,.studio-panel button{font:inherit;color:#eee;
- background:#1d2f42;border:1px solid #47617c;border-radius:6px;
- padding:3px 8px;cursor:pointer}
-.studio-bar button:disabled,.studio-panel button:disabled{opacity:.4;cursor:default}
-.studio-bar .mode{font-weight:700;color:#7dd3fc}
-.studio-bar button.active{background:#2563eb;border-color:#7dd3fc}
-.studio-panel{position:absolute;top:52px;bottom:8px;width:230px;overflow:auto;
- background:rgba(13,22,34,.92);border:1px solid #33475c;border-radius:10px;
- padding:8px;z-index:30;font:12px ui-monospace,monospace;color:#dbe7f3}
+ gap:4px;align-items:center;background:#f4f6f7;
+ border:1px solid #9aa7b1;border-radius:3px;padding:4px 8px;z-index:40;
+ box-shadow:0 2px 0 #0f6660;font:11px Verdana,Tahoma,sans-serif;color:#222}
+.studio-bar button,.studio-panel button{font:bold 11px Verdana,Tahoma,sans-serif;color:#222;
+ background:linear-gradient(#fdfdfd,#dcdcdc);border:1px solid #8c8c8c;border-radius:3px;
+ padding:3px 7px;cursor:pointer}
+.studio-bar button:disabled,.studio-panel button:disabled{opacity:.45;cursor:default}
+.studio-bar .mode{font-weight:700;color:#0f6660;padding-right:4px}
+.studio-bar button.active{color:#fff;background:linear-gradient(#27b5ab,#1a8f87);border-color:#0f6660}
+.studio-bar button.pub{color:#fff;background:linear-gradient(#5cc84a,#3a9d2a);border-color:#2c7a1f}
+.studio-panel{position:absolute;top:50px;bottom:8px;width:230px;overflow:auto;
+ background:#fff;border:1px solid #9aa7b1;border-radius:0;
+ padding:0 0 8px;z-index:30;font:11px Verdana,Tahoma,sans-serif;color:#222}
 .studio-explorer{left:8px}.studio-props{right:8px}
-.studio-panel h2{font-size:12px;margin:0 0 6px;color:#7dd3fc}
+.studio-panel h2{font-size:12px;margin:0 0 6px;padding:5px 8px;color:#fff;
+ background:linear-gradient(#27b5ab,#1a8f87);position:sticky;top:0;z-index:1}
+.studio-panel > *:not(h2){margin-left:6px;margin-right:6px}
 .studio-tree{list-style:none;margin:0;padding-left:14px}
 .studio-tree.root{padding-left:0}
-.studio-node{display:block;width:100%;text-align:left;background:none;
- border:none;border-radius:4px;padding:2px 4px;color:#dbe7f3;cursor:pointer;
+.studio-node{display:block;width:100%;text-align:left;background:none!important;
+ border:none!important;border-radius:0!important;padding:2px 4px!important;font-weight:normal!important;color:#222!important;cursor:pointer;
  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.studio-node.selected{background:#2563eb;color:#fff}
-.studio-node .cls{color:#8fb3cc;font-size:10px}
-.studio-node.selected .cls{color:#bfdbfe}
+.studio-node.selected{background:#cdeeea!important;outline:1px solid #1fa39a}
+.studio-node .cls{color:#6b7b86;font-size:10px}
 .studio-actions{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0}
-.studio-actions select{font:inherit;background:#1d2f42;color:#eee;
- border:1px solid #47617c;border-radius:6px;max-width:110px}
+.studio-actions select{font:11px Verdana,sans-serif;max-width:110px;border:1px solid #9aa7b1}
 .studio-prop{display:grid;grid-template-columns:86px 1fr;gap:4px;
  align-items:center;margin:3px 0}
-.studio-prop label{color:#8fb3cc;overflow:hidden;text-overflow:ellipsis}
-.studio-prop input{font:inherit;background:#0e1620;color:#eee;
- border:1px solid #33475c;border-radius:4px;padding:3px 5px;min-width:0}
-.studio-error{color:#fca5a5;min-height:1em}
-.studio-notice{color:#fcd34d}
+.studio-prop label{color:#4a5a66;overflow:hidden;text-overflow:ellipsis}
+.studio-prop input{font:11px Verdana,sans-serif;background:#fff;color:#222;
+ border:1px solid #9aa7b1;border-radius:0;padding:2px 4px;min-width:0}
+.studio-error{color:#b3261b;min-height:1em}
+.studio-notice{color:#8a5a00}
 @media (max-width:760px){.studio-panel{width:170px}.studio-props{display:none}}
 `;
 
@@ -132,6 +137,7 @@ export class StudioShell {
     btn.type = 'button';
     btn.textContent = label;
     if (title) btn.title = title;
+    if (label === 'Publish') btn.classList.add('pub');
     btn.disabled = disabled;
     if (active) btn.className = 'active';
     btn.addEventListener('click', onClick);
@@ -197,23 +203,21 @@ export class StudioShell {
         this.button('↪ Redo', () => {
           if (this.model.redo()) this.notifyEdit();
         }, dragging || !this.model.canRedo),
-        this.button('⬇ .rbxl', () => {
-          if (!this.model.inTransaction) {
-            this.callbacks.onExport?.('rbxl');
-          }
-        }, dragging || !this.callbacks.canSaveBack, false,
-          'Export terverifikasi round-trip (butuh ?place= server)'),
-        this.button('⬇ .rbx', () => {
-          if (!this.model.inTransaction) {
-            this.callbacks.onExport?.('rbx');
-          }
-        }, dragging || !this.callbacks.canSaveBack),
-        this.button('💾 Save-back', () => {
-          if (!this.model.inTransaction) {
-            this.callbacks.onSaveBack?.();
-          }
-        }, dragging || !this.callbacks.canSaveBack, false,
-          'Save-back ke source server + backup (butuh ?place=)'),
+        ...(this.callbacks.onDownload || this.callbacks.onPublish ? [
+          this.button('Save file', () => {
+            if (!this.model.inTransaction) this.callbacks.onDownload?.();
+          }, dragging || !this.callbacks.onDownload, false, 'Download this game as an Eggverse .json file'),
+          this.button('Publish', () => {
+            if (!this.model.inTransaction) this.callbacks.onPublish?.();
+          }, dragging || !this.callbacks.onPublish, false, 'Publish this game as a Nest (log in on the site first)'),
+        ] : [
+          this.button('⬇ .rbxl', () => {
+            if (!this.model.inTransaction) this.callbacks.onExport?.('rbxl');
+          }, dragging || !this.callbacks.canSaveBack, false, 'Export (needs a game from the dev server)'),
+          this.button('Save back', () => {
+            if (!this.model.inTransaction) this.callbacks.onSaveBack?.();
+          }, dragging || !this.callbacks.canSaveBack, false, 'Save to the dev server source'),
+        ]),
       );
     } else {
       this.barEl.append(
@@ -246,7 +250,7 @@ export class StudioShell {
     const actions = document.createElement('div');
     actions.className = 'studio-actions';
     const select = document.createElement('select');
-    select.setAttribute('aria-label', 'Kelas instance baru');
+    select.setAttribute('aria-label', 'Class of the new object');
     for (const cls of CREATABLE_CLASSES) {
       const opt = document.createElement('option');
       opt.value = cls;
@@ -256,19 +260,19 @@ export class StudioShell {
     const selected = this.model.selected;
     actions.append(
       select,
-      this.button('+ Buat', () => {
+      this.button('+ Insert', () => {
         if (this.model.inTransaction) return;
         this.model.createInstance(
           select.value, this.model.selectedId ?? undefined);
         this.notifyEdit();
       }, this.model.inTransaction),
-      this.button('Duplikat', () => {
+      this.button('Duplicate', () => {
         if (selected && this.model.duplicateInstance(selected.id)) {
           this.notifyEdit();
         }
       }, this.model.inTransaction
         || !selected || selected.parentId === null),
-      this.button('Hapus', () => {
+      this.button('Delete', () => {
         if (selected && this.model.deleteInstance(selected.id)) {
           this.notifyEdit();
         }
@@ -315,7 +319,7 @@ export class StudioShell {
     const inst = this.model.selected;
     if (!inst) {
       const hint = document.createElement('p');
-      hint.textContent = 'Pilih instance di Explorer.';
+      hint.textContent = 'Pick an object in the Explorer.';
       this.propsEl.appendChild(hint);
       return;
     }

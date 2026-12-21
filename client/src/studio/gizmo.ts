@@ -75,7 +75,7 @@ export function readPartTransform(
 }
 
 export function snapValue(value: number, step: number): number {
-  if (!Number.isFinite(value)) throw new Error('nilai snap bukan angka');
+  if (!Number.isFinite(value)) throw new Error('Snap value is not a number');
   if (!(step > 0)) return value;
   // Hindari -0 dan drift biner (0.30000000004) di bundle.
   const snapped = Math.round(value / step) * step;
@@ -102,7 +102,7 @@ export function snapTransform(
     ...transform.size, ...base.position, ...base.rotation,
     ...base.size];
   if (!all.every((n) => Number.isFinite(n))) {
-    throw new Error('transform gizmo mengandung angka tidak valid');
+    throw new Error('The move tool produced an invalid number');
   }
   if (mode === 'translate') {
     return {
@@ -166,7 +166,7 @@ export function quaternionToMatrix(
 ): number[] {
   const len = Math.hypot(...q);
   if (!(len > 0) || !Number.isFinite(len)) {
-    throw new Error('quaternion gizmo tidak valid');
+    throw new Error('The rotate tool produced an invalid rotation');
   }
   const [x, y, z, w] = q.map((n) => n / len) as
     [number, number, number, number];
@@ -223,7 +223,7 @@ export function applyGuiDrag(
 ): { position: UDim2Tuple; size: UDim2Tuple } {
   if (![dx, dy, ...position, ...size, ...anchor]
     .every((n) => Number.isFinite(n))) {
-    throw new Error('drag UI mengandung angka tidak valid');
+    throw new Error('Dragging produced an invalid number');
   }
   const sx = snapPixels > 0 ? snapValue(dx, snapPixels) : dx;
   const sy = snapPixels > 0 ? snapValue(dy, snapPixels) : dy;
