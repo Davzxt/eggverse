@@ -17,7 +17,9 @@ interface EggStoreApi {
 }
 declare global { interface Window { EggStore?: EggStoreApi; EGG_CONFIG?: { server?: string } } }
 
-export interface BootResult { bundle: PlaytestBundle; title: string; nestId?: string }
+export interface BootResult { bundle: PlaytestBundle; title: string; nestId?: string; nest?: { desc?: string; tag?: string; color?: string; mine?: boolean } }
+let current: BootResult | null = null;
+const STASH = 'egg:studioSource';
 interface Missing { uri: string; kind: string }
 
 const store = () => window.EggStore;
@@ -185,7 +187,9 @@ async function loadNest(id: string): Promise<BootResult> {
     const b = document.getElementById('assetsBtn');
     if (b) { b.hidden = false; b.textContent = 'Assets'; b.onclick = () => assetPanel(j.nest.id, j.nest.title, []); }
   }
-  return { bundle: j.bundle as PlaytestBundle, title: j.nest.title, nestId: j.nest.id };
+  const mine = !!j.assetMap;
+  if (mine) document.getElementById('studioToggle')?.classList.add('show');
+  return { bundle: j.bundle as PlaytestBundle, title: j.nest.title, nestId: j.nest.id, nest: { desc: j.nest.desc, tag: j.nest.tag, color: j.nest.color, mine } };
 }
 
 /** Returns null when the page was opened with the engine's own dev parameters (?bundle=, ?place=). */
@@ -201,7 +205,46 @@ export async function eggverseBoot(params: URLSearchParams): Promise<BootResult 
       throw e;
     }
   } else if (params.get('demo') === '1') r = { bundle: demoBundle(), title: 'Yolk Park' };
-  else r = await launcher();
+  else {
+    let stashed: BootResult | null = null;
+    if (params.get('studio') === '1') { try { stashed = JSON.parse(sessionStorage.getItem(STASH) || 'null'); } catch { stashed = null; } }
+    r = stashed && Array.isArray(stashed.bundle?.instances) ? stashed : await launcher();
+  }
+  if (!nest) document.getElementById('studioToggle')?.classList.add('show');
+  current = r;
   setTitle(r.title);
   return r;
+}
+
+/* ---------------- Studio ---------------- */
+/** A file opened on this device is kept for the session, so Studio's Play/Stop reloads find it again. */
+export function stashForStudio() {
+  if (!current || current.nestId || new URLSearchParams(location.search).get('demo') === '1') return;
+  try { sessionStorage.setItem(STASH, JSON.stringify({ title: current.title, bundle: current.bundle })); } catch { /* too big: Studio still opens, but a reload asks for the file again */ }
+}
+export function downloadGame(bundle: PlaytestBundle) {
+  const name = (current?.title || 'game').replace(/[^\w -]+/g, '').trim() || 'game';
+  const url = URL.createObjectURL(new Blob([JSON.stringify(bundle)], { type: 'application/json' }));
+  const a = document.createElement('a'); a.href = url; a.download = name + '.eggverse.json';
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+export async function publishFromStudio(bundle: PlaytestBundle) {
+  const title = current?.title || bundle.meta?.gameName || 'My Nest';
+  if (!loggedIn()) {
+    const o = overlay();
+    o.innerHTML = `<div class="eg-box"><h2>Publish</h2><p>Log in on the <a href="/" target="_blank">Eggverse site</a> first, then press Publish again. Your edits stay here.</p><div class="eg-row"><button class="eg-btn" id="egX">OK</button></div></div>`;
+    o.querySelector<HTMLButtonElement>('#egX')!.onclick = closeOverlay;
+    return;
+  }
+  if (current?.nestId && current.nest?.mine) {
+    const o = overlay();
+    o.innerHTML = `<div class="eg-box"><h2>Update ${esc(title)}</h2><p id="egMsg">Publishing…</p><div class="eg-row"><button class="eg-btn" id="egX">Close</button></div></div>`;
+    o.querySelector<HTMLButtonElement>('#egX')!.onclick = closeOverlay;
+    try {
+      const j = await store()!.api('/nests/publish-bundle', { id: current.nestId, title, desc: current.nest.desc || '', tag: current.nest.tag, color: current.nest.color, bundle });
+      o.querySelector('#egMsg')!.innerHTML = 'Published. ' + (j.missing && j.missing.length ? j.missing.length + ' content ids still need an asset (use Assets).' : 'Everyone now plays this version.');
+    } catch (e) { o.querySelector('#egMsg')!.textContent = e instanceof Error ? e.message : String(e); }
+    return;
+  }
+  publishForm(title, { bundle, clips: [] });
 }

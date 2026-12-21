@@ -107,11 +107,11 @@ export class StudioScriptEditor {
     };
     head.append(
       this.titleEl,
-      btn('Cek Sintaks', () => {
+      btn('Check syntax', () => {
         void this.check(this.flush() === 'rejected');
       }),
       btn('▶ Play (Ctrl+Enter)', () => this.requestPlay()),
-      btn('Tutup', () => this.close(true)),
+      btn('Close', () => this.close(true)),
       this.statusEl,
     );
     const body = document.createElement('div');
@@ -137,7 +137,7 @@ export class StudioScriptEditor {
       this.syntaxChecks.invalidate();
       document.body.dataset.studioScriptError = '';
       this.paint();
-      this.setStatus('● belum tersimpan…');
+      this.setStatus('● not saved yet…');
       this.scheduleCommit();
     });
     this.areaEl.addEventListener('scroll', () => this.syncScroll());
@@ -250,7 +250,7 @@ export class StudioScriptEditor {
       void this.check();
     } else if (result === 'rejected') {
       this.setStatus(
-        '✗ draft belum tersimpan — selesaikan drag dulu', 'err');
+        '✗ not saved: finish dragging first', 'err');
       document.body.dataset.studioScriptDirty = '1';
     }
     return result;
@@ -309,13 +309,13 @@ export class StudioScriptEditor {
     // restore/ganti script di tengah cek membatalkannya.
     if (!this.syntaxChecks.isCurrent(
       token, this.openId, this.areaEl.value)) return;
-    const suffix = unsavedDraft ? ' (draft belum tersimpan)' : '';
+    const suffix = unsavedDraft ? ' (not saved yet)' : '';
     if (error) {
       this.setStatus(`✗ sintaks: ${error}${suffix}`, 'err');
       document.body.dataset.studioScriptError = error;
     } else {
       this.setStatus(
-        `✓ sintaks ok${suffix} — Play untuk menjalankan`, 'ok');
+        `✓ no syntax errors${suffix}. Press Play to run it`, 'ok');
       document.body.dataset.studioScriptError = '';
     }
   }

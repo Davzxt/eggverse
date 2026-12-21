@@ -302,7 +302,7 @@ function defaultProperties(className: string): Record<string, unknown> {
       return { Enabled: true, DisplayOrder: 0, ResetOnSpawn: true };
     case 'TextBox':
       return {
-        Text: '', PlaceholderText: 'Ketik di sini', TextSize: 18,
+        Text: '', PlaceholderText: 'Type here', TextSize: 18,
         Size: { $type: 'UDim2', value: [0, 200, 0, 40] },
         Position: { $type: 'UDim2', value: [0, 16, 0, 16] },
         ClearTextOnFocus: true, MultiLine: false, TextEditable: true,
@@ -641,16 +641,16 @@ export class StudioEditModel {
   /** Instance.new: buat di bawah parent (default Workspace/root). */
   createInstance(className: string, parentId?: string | null): string {
     if (this.blockedByDrag) {
-      throw new Error('drag sedang berjalan: buat instance ditolak');
+      throw new Error('Finish dragging before inserting objects');
     }
     if (!(CREATABLE_CLASSES as readonly string[]).includes(className)) {
-      throw new Error(`kelas tidak bisa dibuat di S1: ${className}`);
+      throw new Error(`This class can't be inserted yet: ${className}`);
     }
     const parent = parentId !== undefined && parentId !== null
       ? this.byId(parentId)
       : this.bundle.instances.find((i) => i.className === 'Workspace')
         ?? this.bundle.instances.find((i) => i.parentId === null);
-    if (!parent) throw new Error('parent tidak ditemukan');
+    if (!parent) throw new Error('Parent not found');
     this.checkpoint();
     const slug = className.toLowerCase();
     const id = this.uniqueId(`${parent.id}/${slug}`);
@@ -669,7 +669,7 @@ export class StudioEditModel {
         instanceId: id,
         runContext: className === 'Script' ? 'server'
           : className === 'LocalScript' ? 'client' : 'module',
-        source: '-- script baru (S1 studio)\n',
+        source: '-- new script\nprint("Hello from Eggverse!")\n',
       });
     }
     this.selectedId = id;
@@ -995,11 +995,11 @@ export function parsePropertyInput(existing: unknown, text: string): unknown {
   if (typeof existing === 'boolean') {
     if (trimmed === 'true') return true;
     if (trimmed === 'false') return false;
-    throw new Error('boolean harus true/false');
+    throw new Error('Use true or false');
   }
   if (typeof existing === 'number') {
     const n = Number(trimmed);
-    if (!Number.isFinite(n)) throw new Error('bukan angka');
+    if (!Number.isFinite(n)) throw new Error('Not a number');
     return n;
   }
   if (typeof existing === 'string') return text;
@@ -1030,7 +1030,7 @@ export function parsePropertyInput(existing: unknown, text: string): unknown {
       }
       case 'Enum': {
         const old = rec.value as { enum: string; name: string };
-        if (!trimmed) throw new Error('nama enum kosong');
+        if (!trimmed) throw new Error('Empty enum name');
         return { $type: 'Enum', value: { enum: old.enum, name: trimmed } };
       }
       case 'UDim': {

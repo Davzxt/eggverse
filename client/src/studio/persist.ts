@@ -73,10 +73,10 @@ export function saveStudioState(
   } catch (err) {
     return {
       ok: false,
-      error: 'State edit gagal disimpan ('
+      error: 'Could not keep your edits ('
         + (err instanceof Error ? err.message : String(err))
-        + '). Reload Play/Stop dibatalkan supaya edit tidak hilang; '
-        + 'perkecil bundle / hapus instance lalu coba lagi.',
+        + '). Play/Stop was cancelled so nothing is lost; '
+        + 'make the game smaller (delete some objects) and try again.',
     };
   }
 }

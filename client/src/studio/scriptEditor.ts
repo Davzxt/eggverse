@@ -45,11 +45,11 @@ export function studioTransitionBlock(
 ): string | null {
   if (inTransaction) {
     return 'Transisi ditahan: selesaikan drag gizmo/UI dulu '
-      + 'supaya edit tidak hilang.';
+      + 'so nothing is lost.';
   }
   if (flushResult === 'rejected') {
-    return 'Transisi ditahan: draft script belum ter-commit '
-      + 'ke model.';
+    return 'Wait: the script draft is not saved '
+      + 'yet.';
   }
   return null;
 }
