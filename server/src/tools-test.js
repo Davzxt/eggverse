@@ -1,0 +1,75 @@
+'use strict';
+const assert = require('node:assert/strict');
+global.window = global.self = global;
+const fengari = require('../../site/vendor/fengari-web.js');
+require('../../site/js/lua-roblox.js');
+const ops = [];
+const runtime = require('../../site/js/lua-core.js').create(fengari, batch=>ops.push(...batch), {budget:2000000});
+const tree = [{c:'StarterPack',n:'StarterPack',p:-1}];
+for(let i=0;i<12;i++){
+  const p = tree.length;
+  tree.push({c:'Tool',n:'Rod'+i,p:0},{c:'Part',n:'Handle',p,g:{x:0,y:0,z:0,w:1,h:2,d:1,c:'#abcdef',shape:'mesh',mesh:'mesh_1'}},
+    {c:'SpecialMesh',n:'Mesh',p:p+1,a:{meshId:'rbxassetid://12345'}},{c:'LocalScript',n:'Use',p});
+}
+const scripts=[{name:'Use',node:4,cls:'LocalScript',source:'local t=script.Parent; t.Activated:Connect(function() print(t.Handle.Mesh.MeshId) end)'}];
+function send(m){
+  runtime.dispatch(m);
+  runtime.dispatch({t:'tick',dt:.02,players:[]});
+  for(const o of ops) assert.notEqual(o.op,'error',o.text);
+}
+send({t:'init',tree,scripts,parts:[],players:[{id:'me',name:'Tester',isMe:true,x:0,y:0,z:0}]});
+const gear=()=>ops.filter(o=>o.op==='gear').at(-1).tools;
+const ids=gear().map(o=>o.id);
+assert.equal(ids.length,12);
+send({t:'equip',id:ids[0]});
+assert.deepEqual(gear().map(o=>o.id),ids);
+assert.equal(ops.find(o=>o.op==='held').model[0].mesh,'mesh_1');
+send({t:'act',id:ids[0],down:true});
+assert(ops.some(o=>o.text==='rbxassetid://12345'),JSON.stringify(ops.slice(-2)).slice(-350));
+console.log('Tools passed');
+
+// A small original place in XML, including a mesh used only by a tool.
+global.DOMParser = require('@xmldom/xmldom').DOMParser;
+const item = (cls, name, props='', children='') =>
+  `<Item class="${cls}"><Properties><string name="Name">${name}</string>${props}</Properties>${children}</Item>`;
+const value = (name,v) => item('StringValue',name,`<string name="Value">${v}</string>`);
+const geometry = '<CoordinateFrame name="CFrame"><R00>1</R00><R11>1</R11><R22>1</R22></CoordinateFrame><Vector3 name="size"><X>1</X><Y>2</Y><Z>1</Z></Vector3>';
+const meshes = item('Folder','EggverseMeshes','',item('Folder','Rod','',
+  value('Id','rbxassetid://12345')+value('1','EGM1;3;1;0,0,0,1,0,0,0,1,0;0,1,2')));
+const pad = item('Part','Pad',geometry,item('ClickDetector','Detector','<float name="MaxActivationDistance">8</float>'));
+const pack = item('StarterPack','StarterPack','',item('Tool','Rod','',item('Part','Handle',geometry,
+  item('SpecialMesh','Mesh','<Content name="MeshContent"><url>rbxassetid://12345</url></Content>'))));
+const gui = item('StarterGui','StarterGui','',item('ScreenGui','Screen','',item('Folder','Wrapper','',
+  item('TextButton','Go','<string name="Text">Go</string><int name="LayoutOrder">4</int>'))));
+const source = `
+local p = game.Players.LocalPlayer
+local h = p.Character.Humanoid
+h.HealthChanged:Connect(function(v) print("hp"..math.floor(v)) end)
+h.MoveToFinished:Connect(function(v) print("done"..tostring(v)) end)
+workspace.Pad.Detector.RightMouseClick:Connect(function() print("right") end)
+p.PlayerGui.Screen.Wrapper.Go.Activated:Connect(function() h:MoveTo(Vector3.new(6,0,8)) end)`;
+const playerScripts = item('StarterPlayer','StarterPlayer','',item('StarterPlayerScripts','StarterPlayerScripts','',
+  item('LocalScript','Interact','<ProtectedString name="Source">'+source+'</ProtectedString>')));
+const xml = '<roblox version="4">'+item('Workspace','Workspace','',pad+meshes)+pack+gui+playerScripts+'</roblox>';
+const data = require('../../site/js/rbx-import.js').convert(Buffer.from(xml),'fixture.rbxlx').data;
+assert.equal(data.tree.find(n=>n.c==='SpecialMesh').a.meshId,'rbxassetid://12345');
+assert(data.meshes[data.tree.find(n=>n.n==='Handle').g.mesh]);
+const events=[];
+const engine = require('../../site/js/lua-core.js').create(fengari,b=>events.push(...b),{budget:2000000});
+const tester={id:'me',name:'Tester',isMe:true,x:0,y:0,z:0,health:100};
+function step(msg){
+  engine.dispatch(msg);
+  engine.dispatch({t:'tick',players:[tester],dt:.05});
+  for(const ev of events) assert.notEqual(ev.op,'error',ev.text);
+}
+step({...data,t:'init',parts:data.parts.map((p,i)=>({...p,id:i+1})),players:[tester]});
+const button = events.filter(o=>o.op==='gui').at(-1).nodes.find(n=>n.c==='TextButton');
+assert.equal(button.order,4);
+step({t:'gui',id:button.id,ev:'click'});
+assert(events.some(o=>o.cmd==='moveTo' && o.x===6 && o.z===8));
+tester.health=75;
+step({t:'arrived',success:true});
+step({t:'click',event:'RightMouseClick',pid:1,distance:10});
+step({t:'click',event:'RightMouseClick',pid:1,distance:5});
+for(const text of ['right','hp75','donetrue']) assert.equal(events.filter(o=>o.text===text).length,1,text);
+console.log('XML conversion, GUI, Humanoid and ClickDetector passed');

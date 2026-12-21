@@ -20,7 +20,7 @@
     if (kind === 'drafts') {
       if (!window.EggUserNests.isReady) { window.EggUserNests.ready().then(function () { window.EggUserNests.isReady = true; community(); }); return; }
       var P = window.EggUserNests.projects().projects, l = Object.keys(P).map(function (k) { return P[k]; }).sort(function (a, b) { return b.updated - a.updated; });
-      $('ngrid').innerHTML = l.map(function (p) { return '<div class="ncard"><a class="th" href="/play.html?nest=local:' + p.id + '" style="background:' + esc(p.color || '#1fa39a') + '"><span class="tagf">DRAFT</span></a><div class="bd"><b>' + esc(p.title || 'Untitled') + '</b><div class="meta">Only on this device</div><p>' + esc(p.desc || '') + '</p><a class="btn green" href="/play.html?nest=local:' + p.id + '">▶ Play</a> <a class="btn" href="/studio.html?project=' + p.id + '">Edit</a></div></div>'; }).join('') || '<p style="padding:10px">No drafts yet. <a href="/studio.html">Open Eggverse Studio</a> to make one.</p>';
+      $('ngrid').innerHTML = l.map(function (p) { return '<div class="ncard"><a class="th" href="/play.html?nest=local:' + p.id + '" style="background:' + esc(p.color || '#1fa39a') + '"><span class="tagf">DRAFT</span></a><div class="bd"><b>' + esc(p.title || 'Untitled') + '</b><div class="meta">Only on this device</div><p>' + esc(p.desc || '') + '</p><a class="btn green" href="/play.html?nest=local:' + p.id + '"> Play</a> <a class="btn" href="/studio.html?project=' + p.id + '">Edit</a></div></div>'; }).join('') || '<p style="padding:10px">No drafts yet. <a href="/studio.html">Open Eggverse Studio</a> to make one.</p>';
       return;
     }
     if (!CFG.server) { $('ngrid').innerHTML = '<p style="padding:10px">Community Nests need the online server. You can still <a href="/studio.html">make Nests in Studio</a> and play them on this device.</p>'; return; }
@@ -30,7 +30,7 @@
       $('ngrid').innerHTML = j.nests.map(function (n) {
         var total = n.likes + n.dislikes, pct = total ? Math.round(n.likes / total * 100) + '% liked' : 'No ratings yet';
         return '<div class="ncard" data-n="' + n.id + '"><a class="th" href="/play.html?nest=u-' + n.id + '" style="background:' + esc(n.color || '#1fa39a') + '"><span class="tagf">' + esc(String(n.tag || 'Other').toUpperCase()) + '</span></a><div class="bd"><b>' + esc(n.title) + '</b><div class="meta">By <a href="/profile.html?u=' + encodeURIComponent(n.owner) + '">' + esc(n.owner) + '</a> · ' + n.plays + ' visits · ' + n.online + ' playing · ' + pct + '</div><p>' + esc(n.desc || '') + '</p>' +
-          '<a class="btn green" href="/play.html?nest=u-' + n.id + '">▶ Play</a> <button class="btn grey" data-v="1" title="Like"' + (n.myVote > 0 ? ' style="outline:2px solid #3fb52f"' : '') + '>👍 ' + n.likes + '</button> <button class="btn grey" data-v="-1" title="Dislike"' + (n.myVote < 0 ? ' style="outline:2px solid #d6402f"' : '') + '>👎 ' + n.dislikes + '</button> <button class="btn grey" data-f="' + (n.fav ? 0 : 1) + '" title="Favorite">' + (n.fav ? '★' : '☆') + '</button> <button class="btn grey" data-r title="Report">⚑</button></div></div>';
+          '<a class="btn green" href="/play.html?nest=u-' + n.id + '"> Play</a> <button class="btn grey" data-v="1" title="Like"' + (n.myVote > 0 ? ' style="outline:2px solid #3fb52f"' : '') + '>Like ' + n.likes + '</button> <button class="btn grey" data-v="-1" title="Dislike"' + (n.myVote < 0 ? ' style="outline:2px solid #d6402f"' : '') + '>Dislike ' + n.dislikes + '</button> <button class="btn grey" data-f="' + (n.fav ? 0 : 1) + '" title="Favorite">' + (n.fav ? 'Unfavorite' : 'Favorite') + '</button> <button class="btn grey" data-r title="Report">Report</button></div></div>';
       }).join('') || '<p style="padding:10px">No Nests here yet. <a href="/studio.html">Be the first to make one!</a></p>';
     }).catch(function (e) { $('ngrid').innerHTML = '<p style="padding:10px">Could not load: ' + esc(e.message) + '</p>'; });
   }
@@ -49,7 +49,7 @@
     $('gtitle').textContent = cat === 'All' ? 'All Nests' : cat + ' Nests';
     $('ngrid').innerHTML = list.map(function (n) {
       return '<div class="ncard"><a class="th" id="th-' + n.id + '" href="/play.html?nest=' + n.id + '"' + (thumbs[n.id] ? ' style="background-image:url(' + thumbs[n.id] + ')"' : '') + ' aria-label="Play ' + esc(n.name) + '"><span class="tagf">' + esc(n.tag.toUpperCase()) + '</span></a>' +
-        '<div class="bd"><b>' + esc(n.name) + '</b><div class="meta">By Eggverse · Your visits: ' + (p.visits[n.id] || 0) + (CFG.server ? ' · Playing now: ' + (online[n.id] || 0) : '') + '</div><p>' + esc(n.blurb) + '</p><a class="btn green big" href="/play.html?nest=' + n.id + '">▶ Play</a></div></div>';
+        '<div class="bd"><b>' + esc(n.name) + '</b><div class="meta">By Eggverse · Your visits: ' + (p.visits[n.id] || 0) + (CFG.server ? ' · Playing now: ' + (online[n.id] || 0) : '') + '</div><p>' + esc(n.blurb) + '</p><a class="btn green big" href="/play.html?nest=' + n.id + '"> Play</a></div></div>';
     }).join('') || '<p style="padding:10px">No Nests match your search.</p>';
   }
   renderCats(); render();

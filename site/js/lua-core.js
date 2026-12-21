@@ -247,7 +247,7 @@
     '    if not fn then out({ op = "error", text = err, script = m.name }) else insert(tasks, { co = co_create(fn), at = 0, args = pack(), script = m.name }) end',
     '  elseif t == "tick" then',
     '    clock = m.time or clock',
-    '    for _, s in ipairs(m.players or {}) do local d = players[s.id] if d then d.x, d.y, d.z, d.health = s.x, s.y, s.z, s.health if s.dead and not d.dead and d.died then d.died:fire() end if d.dead and not s.dead and rbxHooks.respawn then rbxHooks.respawn(d) end d.dead = s.dead and true or false end end',
+    '    for _, s in ipairs(m.players or {}) do local d = players[s.id] if d then local oldHealth = d.health d.x, d.y, d.z, d.health = s.x, s.y, s.z, s.health if rbxHooks.motion then rbxHooks.motion(d, oldHealth, s.direction) end if s.dead and not d.dead and d.died then d.died:fire() end if d.dead and not s.dead and rbxHooks.respawn then rbxHooks.respawn(d) end d.dead = s.dead and true or false end end',
     '    heartbeat:fire(m.dt or 0)',
     '  elseif t == "touch" then local s = signals[m.part] local d = players[m.player] if s and d and parts[m.part] then s:fire(pp(d)) end',
     '  elseif t == "padd" then addPlayer(m.p)',

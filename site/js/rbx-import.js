@@ -65,10 +65,11 @@
     TextureId: 1, MeshId: 1, MeshContent: 1, MeshType: 1, Scale: 1,
     DisplayOrder: 1, ResetOnSpawn: 1, CornerRadius: 1, Padding: 1, FillDirection: 1, Thickness: 1, PaddingLeft: 1, PaddingRight: 1, PaddingTop: 1, PaddingBottom: 1, AutoButtonColor: 1 };
   // screen GUI properties kept for the game (see js/gui.js); enums as their names
-  var GUIP = { Size: 'u2', Position: 'u2', AnchorPoint: 'v2', BackgroundColor3: 'c', BackgroundTransparency: 'n', Visible: 'b', ZIndex: 'n', TextColor3: 'c', TextSize: 'n', TextScaled: 'b',
+  var GUIP = { LayoutOrder: 'n', Size: 'u2', Position: 'u2', AnchorPoint: 'v2', BackgroundColor3: 'c', BackgroundTransparency: 'n', Visible: 'b', ZIndex: 'n', TextColor3: 'c', TextSize: 'n', TextScaled: 'b',
     TextTransparency: 'n', TextWrapped: 'b', BorderSizePixel: 'n', BorderColor3: 'c', Rotation: 'n', Image: 's', ImageTransparency: 'n', ClipsDescendants: 'b', Text: 's', PlaceholderText: 's',
     ClearTextOnFocus: 'b', TextXAlignment: ['Left', 'Right', 'Center'], TextYAlignment: ['Top', 'Center', 'Bottom'], DisplayOrder: 'n', ResetOnSpawn: 'b', Enabled: 'b', CornerRadius: 'u',
     Padding: 'u', FillDirection: ['Horizontal', 'Vertical'], Thickness: 'n', Color: 'c', PaddingLeft: 'u', PaddingRight: 'u', PaddingTop: 'u', PaddingBottom: 'u', AutoButtonColor: 'b' };
+  Object.keys(GUIP).forEach(function (k) { WANT[k] = 1; });
   var GUIKEEP = /^(ScreenGui|Frame|ScrollingFrame|TextLabel|TextButton|TextBox|ImageLabel|ImageButton|UICorner|UIStroke|UIListLayout|UIPadding)$/;
   function guiProps(pr) {
     var g = {}, any = false;
@@ -118,6 +119,14 @@
   function readValues(c, type, n) {
     var out = new Array(n), i;
     switch (type) {
+      case 0x22: { // Content stores a type per instance and a separate URI list.
+        var kinds = inter(c, n), count = c.u32(), urls = [];
+        if (count > n) return null;
+        for (i = 0; i < count; ++i) urls.push(c.str());
+        var cursor = 0;
+        for (i = 0; i < n; ++i) out[i] = zz(kinds[i]) === 1 ? urls[cursor++] : '';
+        return out;
+      }
       case 0x01: for (i = 0; i < n; i++) out[i] = c.str(); return out;
       case 0x02: for (i = 0; i < n; i++) out[i] = c.u8() !== 0; return out;
       case 0x03: { var a = inter(c, n); for (i = 0; i < n; i++) out[i] = zz(a[i]); return out; }
@@ -169,7 +178,7 @@
     if (t === 'bool') return e.textContent.trim() === 'true';
     if (t === 'float' || t === 'double' || t === 'int' || t === 'int64' || t === 'token') return parseFloat(e.textContent);
     if (t === 'Ref') { var rv = e.textContent.trim(); return rv && rv !== 'null' ? { ref: rv } : null; }
-    if (t === 'Content') { var u0 = e.getElementsByTagName('url')[0]; return u0 ? u0.textContent : e.textContent.trim(); }
+    if (t === 'Content' || t === 'ContentId') { var u0 = e.getElementsByTagName('url')[0]; return u0 ? u0.textContent : e.textContent.trim(); }
     if (t === 'BrickColor') return parseInt(e.textContent, 10);
     if (t === 'Vector3') return [kid(e, 'X'), kid(e, 'Y'), kid(e, 'Z')];
     if (t === 'CoordinateFrame') return { p: [kid(e, 'X'), kid(e, 'Y'), kid(e, 'Z')], r: ['R00', 'R01', 'R02', 'R10', 'R11', 'R12', 'R20', 'R21', 'R22'].map(function (n) { return kid(e, n); }) };
@@ -317,7 +326,7 @@
         var mt = special.props.MeshType;
         if (mt === 3) return { shape: 'ball' }; if (mt === 4) return { shape: 'cyl' }; if (mt === 2) return { shape: 'wedge' };
         if (mt !== 5 && mt !== undefined) return null;
-        src = special.props.MeshId;
+        src = special.props.MeshId || special.props.MeshContent;
       }
       var got = src && meshByAsset[assetNum(src)]; if (!got) return src ? { missing: 1 } : null;
       if (!special) return { shape: 'mesh', mesh: got.key };
@@ -335,6 +344,10 @@
       if (ASSETS[o.cls]) assets[ASSETS[o.cls]] = (assets[ASSETS[o.cls]] || 0) + 1;
       if (o.cls === 'Tool' || o.cls === 'HopperBin') { counts.tools++; if (toolNames.length < 12) toolNames.push(node.n); }
       var a = {};
+      if (o.cls === 'SpecialMesh' || o.cls === 'MeshPart') {
+        var uri = String(pr.MeshId || pr.MeshContent || '').trim();
+        if (uri) a.meshId = uri.slice(0, 256);
+      }
       if (GUIKEEP.test(o.cls)) { var gp = guiProps(pr); if (gp) a.gui = gp; counts.gui++; }
       if (isPart(o)) {
         var q = partGeo(o, inWorld ? counts : null);
@@ -366,7 +379,7 @@
       if (o.cls === 'Tool' && /ast_[a-f0-9]{10}/.test(String(pr.TextureId || ''))) a.tex = /ast_[a-f0-9]{10}/.exec(String(pr.TextureId))[0];
       if (o.cls === 'Humanoid') { if (pr.MaxHealth) a.mh = +pr.MaxHealth; if (pr.WalkSpeed) a.ws = +pr.WalkSpeed; }
       if ((o.cls === 'Message' || o.cls === 'Hint') && pr.Text) a.v = String(pr.Text).slice(0, 200);
-      if ((o.cls === 'ClickDetector' || o.cls === 'ProximityPrompt') && pr.MaxActivationDistance) a.dist = +pr.MaxActivationDistance;
+      if ((o.cls === 'ClickDetector' || o.cls === 'ProximityPrompt') && pr.MaxActivationDistance != null) a.dist = +pr.MaxActivationDistance;
       if (o.cls === 'ProximityPrompt') { if (pr.ActionText) a.act = String(pr.ActionText).slice(0, 40); if (pr.ObjectText) a.obj = String(pr.ObjectText).slice(0, 40); if (pr.HoldDuration) a.hold = +pr.HoldDuration; }
       if (SCRIPTS[o.cls]) {
         var src = String(pr.Source || '');
@@ -393,7 +406,10 @@
       var wsI = 0; tree.push({ c: 'Workspace', n: 'Workspace', p: -1 });
       var spI = -1;
       (children['-1'] || []).forEach(function (id) {
-        if (inst[id].cls === 'Tool' || inst[id].cls === 'HopperBin') { if (spI < 0) { spI = tree.length; tree.push({ c: 'StarterPack', n: 'StarterPack', p: -1 }); } addNode(id, spI, false); }
+        if (inst[id].cls === 'StarterPack') {
+          if (spI < 0) { spI = tree.length; tree.push({ c: 'StarterPack', n: 'StarterPack', p: -1 }); }
+          (children[String(id)] || []).forEach(function (child) { addNode(child, spI, false); });
+        } else if (inst[id].cls === 'Tool' || inst[id].cls === 'HopperBin') { if (spI < 0) { spI = tree.length; tree.push({ c: 'StarterPack', n: 'StarterPack', p: -1 }); } addNode(id, spI, false); }
         else addNode(id, wsI, true);
       });
     }

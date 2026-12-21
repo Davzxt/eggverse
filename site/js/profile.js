@@ -32,7 +32,7 @@
   }
   function nests(list) {
     $('pnests').innerHTML = (list || []).map(function (n) {
-      return '<div class="ncard"><a class="th" href="/play.html?nest=u-' + n.id + '" style="background:' + esc(n.color || '#1fa39a') + '"><span class="tagf">' + esc((n.tag || 'NEST').toUpperCase()) + '</span></a><div class="bd"><b>' + esc(n.title) + '</b><div class="meta">Visits: ' + (n.plays || 0) + '</div><p>' + esc(n.desc || '') + '</p><a class="btn green" href="/play.html?nest=u-' + n.id + '">▶ Play</a></div></div>';
+      return '<div class="ncard"><a class="th" href="/play.html?nest=u-' + n.id + '" style="background:' + esc(n.color || '#1fa39a') + '"><span class="tagf">' + esc((n.tag || 'NEST').toUpperCase()) + '</span></a><div class="bd"><b>' + esc(n.title) + '</b><div class="meta">Visits: ' + (n.plays || 0) + '</div><p>' + esc(n.desc || '') + '</p><a class="btn green" href="/play.html?nest=u-' + n.id + '"> Play</a></div></div>';
     }).join('') || msg('No published Nests yet. <a href="/studio.html">Make one in Eggverse Studio!</a>');
   }
   function card(u, extra) {

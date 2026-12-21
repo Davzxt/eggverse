@@ -32,6 +32,13 @@ server.on('listening', async () => {
   r = await post('/avatar', { avatar: { hat: 'hat_party', shell: 'shell_rainbow', colors: { torso: '#ff0000' } } }, tok);
   ok(r.body.profile.avatar.hat === 'hat_party' && r.body.profile.avatar.shell === 'shell_plain', 'avatar only uses owned items');
   r = await post('/reward', { reason: 'win:lava-leap' }, tok); ok(r.status === 403, 'reward needs to be in game');
+  for (const nest of ['sky-storm', 'egg-hunt']) {
+    const first = await client(nest, {name:'guest_81523'});
+    const second = await client(nest, {name:'guest_81524'});
+    const [x,y] = [first,second].map(c=>c.msgs.find(m=>m.t==='welcome').clock);
+    ok(x && y && x.seed === y.seed && x.elapsed <= y.elapsed, nest + ' shared clock');
+    first.ws.close(); second.ws.close();
+  }
   const a = await client('lava-leap', { token: tok });
   const b = await client('lava-leap', { name: 'guest_123456' });
   ok(a.me.name === 'TestEgg' && b.me.name === 'guest_123456', 'two players joined the same clutch');

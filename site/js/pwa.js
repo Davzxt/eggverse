@@ -22,7 +22,7 @@
   function banner(html, onYes) {
     if (inGame || standalone || dismissed() || document.getElementById('install')) return;
     var d = document.createElement('div'); d.id = 'install';
-    d.innerHTML = '<span class="ic"></span><div>' + html + '</div>' + (onYes ? '<button class="btn green">Install</button>' : '') + '<button class="btn grey" aria-label="Not now">✕</button>';
+    d.innerHTML = '<span class="ic"></span><div>' + html + '</div>' + (onYes ? '<button class="btn green">Install</button>' : '') + '<button class="btn grey" aria-label="Not now">×</button>';
     document.body.appendChild(d);
     if (onYes) d.querySelector('.btn.green').onclick = function () { d.remove(); onYes(); };
     d.querySelector('.btn.grey').onclick = function () { d.remove(); snooze(); };

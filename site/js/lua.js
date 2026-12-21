@@ -19,7 +19,7 @@
       var init = { t: 'init', scripts: scripts, saved: A.saved || {}, players: actors.map(pinfo), teams: A.teams || [], tree: A.tree || null, anims: A.anims || [], sounds: A.sounds || {},
         parts: parts.map(function (b) {
           var q = { id: b.pid, name: b.name || 'Part', x: b.x, y: b.y, z: b.z, w: b.w, h: b.h, d: b.d, c: b.hexc || '#a3a2a5', kill: !!b.kill, noCollide: !!b.ghost, invisible: !!b.invis };
-          if (b.k != null) q.k = b.k; if (b.r) q.r = b.r; if (b.s) q.s = b.s; if (b.shape) q.shape = b.shape; if (b.alpha != null) q.alpha = b.alpha; if (b.climb) q.climb = true;
+          if (b.k != null) q.k = b.k; if (b.r) q.r = b.r; if (b.s) q.s = b.s; if (b.shape) q.shape = b.shape; if (b.mesh) q.mesh = b.mesh; if (b.alpha != null) q.alpha = b.alpha; if (b.climb) q.climb = true;
           return q;
         }) };
       modulesFor(scripts.map(function (s) { return s.source; }).join('\n')).then(function (mods) {
@@ -46,7 +46,7 @@
         });
       });
       if (tickT > 0) return; tickT = .05;
-      post({ t: 'tick', dt: .05, time: time, players: actors.map(function (a) { return { id: lid(a), x: a.p[0], y: a.p[1], z: a.p[2], health: a.hp, dead: !!a.dead }; }) });
+      post({ t: 'tick', dt: .05, time: time, players: actors.map(function (a) { return { id: lid(a), x: a.p[0], y: a.p[1], z: a.p[2], health: a.hp, direction: a.direction, dead: !!a.dead }; }) });
     },
     playerAdded: function (a) { post({ t: 'padd', p: pinfo(a) }); },
     playerRemoved: function (a) { post({ t: 'prem', id: lid(a) }); },
@@ -58,7 +58,8 @@
     act: function (id, down, aim) { post({ t: 'act', id: id, down: !!down, hit: aim && aim.hit, origin: aim && aim.origin, target: aim && aim.target }); },
     aim: function (aim) { post({ t: 'aim', hit: aim.hit, origin: aim.origin, target: aim.target }); },
     handleTouch: function (handleId, a) { post({ t: 'htouch', id: handleId, player: lid(a) }); },
-    click: function (pid) { post({ t: 'click', pid: pid }); },
+    click: function (pid, event, distance) { post({ t: 'click', pid: pid, event: event, distance: distance }); },
+    arrived: function (success) { post({ t: 'arrived', success: success }); },
     seat: function (pid, th, st) { post({ t: 'seat', pid: pid || 0, th: th || 0, st: st || 0 }); },
     prompt: function (id) { post({ t: 'prompt', id: id }); },
     gui: function (m) { m.t = 'gui'; post(m); },
@@ -156,7 +157,8 @@
         case 'place': { var pl = A.partById(o.id); if (!pl) break; pl.x = o.x; pl.y = o.y; pl.z = o.z; pl.w = o.w; pl.h = o.h; pl.d = o.d; if (o.r) pl.r = o.r; else delete pl.r; pl.s = o.s; delete pl._o; if (A.reshape) A.reshape(pl); dyn(pl); break; }
         case 'sit': if (A.sit) A.sit(o.pid || 0); break;
         case 'gear': if (A.gear) A.gear(Array.isArray(o.tools) ? o.tools : (o.tools ? Object.values(o.tools) : [])); break;
-        case 'gui': if (A.gui) A.gui(o.nodes || []); break;
+        case 'guiFocus': if (A.guiFocus) A.guiFocus(o); break;
+        case 'gui': if (A.gui) A.gui(Array.isArray(o.nodes) ? o.nodes : []); break;
         case 'held': if (A.held) A.held(o); break;
         case 'anim': if (A.anim) A.anim(o); break;
         case 'toolanim': if (A.toolAnim) A.toolAnim(String(o.v || 'Slash')); break;
@@ -177,7 +179,8 @@
         case 'player': {
           var a = A.actorById(String(o.id)); if (!a) break;
           if (a.remote) { if ((o.cmd === 'damage' || o.cmd === 'kill') && A.hitRemote) A.hitRemote(a, o.cmd === 'kill' ? 100 : o.a); break; } // other players: the server checks the hit
-          if (o.cmd === 'teleport' && o.a) { a.p = [o.a.x, o.a.y, o.a.z]; a.v = [0, 0, 0]; }
+          if (o.cmd === 'moveTo' && a.isMe && Number.isFinite(o.x) && Number.isFinite(o.z)) a.goal = {x:o.x, z:o.z, remaining:8};
+          else if (o.cmd === 'teleport' && o.a) { a.p = [o.a.x, o.a.y, o.a.z]; a.v = [0, 0, 0]; }
           else if (o.cmd === 'damage') A.damage(a, o.a);
           else if (o.cmd === 'heal') { a.hp = Math.min(100, a.hp + (o.a || 100)); }
           else if (o.cmd === 'kill') A.kill(a);
