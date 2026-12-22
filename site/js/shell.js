@@ -175,7 +175,12 @@
   }
   /* pictures on parts (Decal, Texture): the face's quad in the part's own unit box, with the picture's top left at 0,0 */
   var DECALGEO = {};
-  function decalGeo(face, shape) {
+  function headDecal() { // a face on a round head: the front of the cylinder
+    var P = [], T = [], N = [], I = []; for (var i = 0; i <= 12; i++) { var a = (i / 12 - .5) * 2.1, x = -Math.sin(a), z = -Math.cos(a); [[-.42, 1], [.42, 0]].forEach(function (q) { P.push(x * .506, q[0], z * .506); N.push(x, 0, z); T.push(i / 12, q[1]); }); if (i) { var k = i * 2 - 2; I.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); } }
+    var up = I.slice(); up.forEach(function (_, i) { if (i % 3 === 0) { var t = I[i + 1]; I[i + 1] = I[i + 2]; I[i + 2] = t; } }); return { P: P, N: N, T: T, I: up.concat(I) };
+  }
+  function decalGeo(face, shape, mesh) {
+    if (mesh === 'mesh_head') return face === 5 ? DECALGEO.head || (DECALGEO.head = headDecal()) : null;
     var key = face + (shape || 'block'); if (DECALGEO[key] !== undefined) return DECALGEO[key];
     if (shape === 'ball' || shape === 'mesh' || shape === 'cwedge' || (shape === 'cyl' && face !== 0 && face !== 3) || (shape === 'wedge' && face === 5)) return (DECALGEO[key] = null);
     // outward normal, and the picture's up; its right side is -normal x up
@@ -294,11 +299,11 @@
       ' if(vS>2.5&&vS<3.5){float k=texture2D(uNoise,vW.xz*0.031+vec2(uTime*0.021,uTime*0.013)).r;float k2=texture2D(uNoise,vW.xz*0.077-vec2(uTime*0.034,0.0)).r;\n' +
       '  vec3 lv=mix(vec3(0.78,0.10,0.02),vec3(1.0,0.78,0.12),smoothstep(0.42,0.82,k*0.65+k2*0.55));gl_FragColor=vec4(mix(lv,uFogC,vF*0.5),1.0);return;}\n' +
       ' if(vS>3.5){vec3 an=abs(n);vec2 q=an.y>an.x&&an.y>an.z?vW.xz:(an.x>an.z?vW.zy:vW.xy);float nz=texture2D(uNoise,q*0.11).r;\n' +
-      '  if(vS<4.5){float g=texture2D(uNoise,vec2(q.x*0.045,q.y*0.6)).r;c*=0.78+0.4*g;}\n' + // wood grain
+      '  if(vS<4.5){float g=texture2D(uNoise,vec2(q.x*0.045,q.y*0.6)).r;c*=0.87+0.24*g;}\n' + // wood grain
       '  else if(vS<5.5){float g=texture2D(uNoise,vec2(q.x*0.045,q.y*0.6)).r;c*=0.8+0.36*g;float e=abs(fract(q.y*0.5)-0.5);c*=1.0-0.45*smoothstep(0.46,0.49,e);}\n' + // planks
       '  else if(vS<6.5){vec2 k=vec2(q.x*0.5,q.y);k.x+=0.5*mod(floor(k.y),2.0);vec2 f=abs(fract(k)-0.5);float m=max(smoothstep(0.46,0.48,f.x),smoothstep(0.42,0.46,f.y));c=mix(c*(0.86+0.24*nz),c*0.45+0.28,m);}\n' + // brick
       '  else if(vS<7.5){float g=texture2D(uNoise,q*0.37).r;c*=0.7+0.34*nz+0.26*g;}\n' + // stone
-      '  else if(vS<8.5){float g=texture2D(uNoise,q*0.83).r;c*=0.72+0.5*g;}\n' + // grass, sand, fabric
+      '  else if(vS<8.5){float g=texture2D(uNoise,q*0.83).r;c*=0.84+0.3*g;}\n' + // grass, sand, fabric
       '  else if(vS<9.5){vec2 f=abs(fract(q)-0.5);c*=0.92+0.16*smoothstep(0.2,0.1,abs(f.x-f.y))*step(f.x+f.y,0.6);}\n' + // metal plate
       '  else{gl_FragColor=vec4(mix(min(c*1.12+0.05,1.0),uFogC,vF),uAlpha);return;}}\n' + // neon: full bright
       ' else if(vS>1.5){vec2 g=abs(fract(vW.xz*0.25)-0.5);float e=min(g.x,g.y);c*=0.86+0.14*smoothstep(0.0,0.03,e);}\n' +
@@ -333,8 +338,10 @@
     var SKY = prog(
       'attribute vec2 aP;varying vec2 v;void main(){v=aP;gl_Position=vec4(aP,0.9999,1.0);}',
       PREC +
-      'varying vec2 v;uniform mat4 uInv;uniform vec3 uEye,uTop,uHor,uGround,uCloudC,uSun;uniform float uCloud,uTime;uniform sampler2D uNoise;\n' +
-      'void main(){vec4 a=uInv*vec4(v,1.0,1.0);vec3 d=normalize(a.xyz/a.w-uEye);\n' +
+      'varying vec2 v;uniform mat4 uInv;uniform vec3 uEye,uTop,uHor,uGround,uCloudC,uSun;uniform float uCloud,uTime;uniform sampler2D uNoise,uBox;uniform float uBoxOn;\n' +
+      'vec3 box(vec3 d){vec3 a=abs(d);vec2 q;float k;if(a.y>=a.x&&a.y>=a.z){k=d.y>0.0?2.0:5.0;q=d.y>0.0?vec2(-d.z,-d.x)/a.y:vec2(-d.z,d.x)/a.y;}else if(a.z>=a.x){k=d.z<0.0?0.0:3.0;q=d.z<0.0?vec2(d.x,-d.y)/a.z:vec2(-d.x,-d.y)/a.z;}else{k=d.x>0.0?1.0:4.0;q=d.x>0.0?vec2(d.z,-d.y)/a.x:vec2(-d.z,-d.y)/a.x;}\n' +
+      ' q=clamp(q*0.5+0.5,0.004,0.996);return texture2D(uBox,vec2((mod(k,3.0)+q.x)/3.0,(floor(k/3.0)+q.y)/2.0)).rgb;}\n' +
+      'void main(){vec4 a=uInv*vec4(v,1.0,1.0);vec3 d=normalize(a.xyz/a.w-uEye);if(uBoxOn>0.5){gl_FragColor=vec4(box(d),1.0);return;}\n' +
       ' float t=clamp(d.y,0.0,1.0);vec3 c=mix(uHor,uTop,pow(t,0.55));\n' +
       ' if(d.y<0.0)c=mix(uHor,uGround,clamp(-d.y*3.0,0.0,1.0));\n' +
       ' float s=max(dot(d,uSun),0.0);c+=vec3(1.0,0.95,0.8)*(pow(s,400.0)*1.2+pow(s,12.0)*0.18);\n' +
@@ -393,6 +400,12 @@
       if (!q.tx) { q.tx = gl.createTexture(); q.dirty = true; } if (!q.dirty) return q.tx; q.dirty = false;
       gl.bindTexture(gl.TEXTURE_2D, q.tx); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, q.cv);
       [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]].forEach(function (p) { gl.texParameteri(gl.TEXTURE_2D, p[0], p[1]); }); return q.tx;
+    }
+    // a game's own sky: six pictures (front, right, up, back, left, down) side by side in one texture
+    this.skybox = null; var boxes6 = {};
+    function boxTex(l) {
+      var key = l.join('|'), t = boxes6[key]; if (t) return t.tex; t = boxes6[key] = { tex: null, left: 6 }; var c = document.createElement('canvas'); c.width = 1536; c.height = 1024; var x = c.getContext('2d');
+      l.forEach(function (u, i) { var im = new Image(); im.crossOrigin = 'anonymous'; im.onload = function () { x.drawImage(im, i % 3 * 512, Math.floor(i / 3) * 512, 512, 512); if (!--t.left) { t.tex = tex(c, false); gl.bindTexture(gl.TEXTURE_2D, t.tex); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); } }; im.src = u; }); return null;
     }
     this.freeScreen = function (q) { if (q.tx) { gl.deleteTexture(q.tx); q.tx = null; } };
     this.shadows = false;
@@ -472,7 +485,7 @@
         var far = Math.max(b.w, b.h, b.d), dx = b.x + b.w / 2 - EYE[0], dy = b.y + b.h / 2 - EYE[1], dz = b.z + b.d / 2 - EYE[2];
         if (dx * dx + dy * dy + dz * dz > Math.pow(sky.fogFar + far, 2) || !boxVisible(VP, [b.x, b.y, b.z], [b.x + b.w, b.y + b.h, b.z + b.d])) continue;
         var t = q.cv ? screenTex(q) : pic(q.url), g, key; if (!t) continue;
-        if (q.mesh) { key = b.mesh; g = GEO[key]; if (!g || !g.T) continue; key = 'm' + key; } else { g = decalGeo(q.face, b.shape); key = q.face + (b.shape || 'block'); if (!g) continue; }
+        if (q.mesh) { key = b.mesh; g = GEO[key]; if (!g || !g.T) continue; key = 'm' + key; } else { g = decalGeo(q.face, b.shape, b.mesh); key = q.face + (b.mesh === 'mesh_head' ? 'head' : b.shape || 'block'); if (!g) continue; }
         if (!on) {
           on = true; gl.useProgram(PIC.p); gl.enableVertexAttribArray(0); gl.enableVertexAttribArray(1); gl.enableVertexAttribArray(2); gl.disableVertexAttribArray(3);
           gl.uniformMatrix4fv(u.uVP, false, VP); gl.uniform3fv(u.uEye, EYE); gl.uniform2f(u.uFog, sky.fogNear, sky.fogFar); gl.uniform3fv(u.uFogC, sky.horizon); gl.uniform3fv(u.uSun, sky.sun); gl.uniform1f(u.uAmb, sky.ambient); setLamps(u);
@@ -481,8 +494,8 @@
         var B = picBuf(key, g);
         if (cache !== B) { cache = B; gl.bindBuffer(gl.ARRAY_BUFFER, B.p); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0); gl.bindBuffer(gl.ARRAY_BUFFER, B.nb); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0); gl.bindBuffer(gl.ARRAY_BUFFER, B.t); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 0, 0); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, B.i); }
         if (bound !== t) { bound = t; gl.bindTexture(gl.TEXTURE_2D, t); }
-        gl.uniformMatrix4fv(u.uM, false, partMatrix({ x: b.x, y: b.y, z: b.z, w: b.w, h: b.h, d: b.d, r: b.r, s: b.s }).m);
-        if (q.tile && !q.mesh) { var z = decalSize(b, q.face); gl.uniform4f(u.uTile, z[0] / q.tile[0], z[1] / q.tile[1], (q.tile[2] || 0) / q.tile[0], (q.tile[3] || 0) / q.tile[1]); } else gl.uniform4f(u.uTile, 1, 1, 0, 0);
+        var pmx = q.m || partMatrix({ x: b.x, y: b.y, z: b.z, w: b.w, h: b.h, d: b.d, r: b.r, s: b.s }).m; if (b.pose && !q.m) pmx = M.mul(b.pose, pmx); gl.uniformMatrix4fv(u.uM, false, pmx);
+        if (q.uv) gl.uniform4f(u.uTile, q.uv[2], q.uv[3], q.uv[0], q.uv[1]); else if (q.tile && !q.mesh) { var z = decalSize(b, q.face); gl.uniform4f(u.uTile, z[0] / q.tile[0], z[1] / q.tile[1], (q.tile[2] || 0) / q.tile[0], (q.tile[3] || 0) / q.tile[1]); } else gl.uniform4f(u.uTile, 1, 1, 0, 0);
         gl.uniform1f(u.uLit, q.cv ? 0 : 1); gl.uniform1f(u.uClip, q.tile || q.mesh ? 0 : 1); gl.uniform3fv(u.uTint, q.c || [1, 1, 1]);
         gl.uniform1f(u.uAlpha, (q.alpha == null ? 1 : q.alpha) * (q.mesh && b.alpha != null ? b.alpha : 1)); gl.drawElements(gl.TRIANGLES, B.n, gl.UNSIGNED_SHORT, 0);
       }
@@ -491,10 +504,22 @@
     var tri = vbuf([-1, -1, 3, -1, -1, 3]);
 
     // static batches
-    var chunks = [];
+    var chunks = [], byCell = {};
     function freeChunks() { chunks.forEach(function (c) { gl.deleteBuffer(c.vb); gl.deleteBuffer(c.ib); }); chunks = []; }
     this.setStatic = function (boxes) {
-      freeChunks();
+      // only the regions where something changed are made again
+      var cells = {}, fresh = {}, old = byCell, out = []; function cellOf(b) { return (b.w > 300 || b.d > 300) ? 'big' : Math.floor((b.x + b.w / 2) / 96) + ',' + Math.floor((b.z + b.d / 2) / 96); }
+      boxes.forEach(function (b) {
+        if (b.hidden || b.glassy) return; var k = cellOf(b), q = cells[k] || (cells[k] = { l: [], h: 0 }), r = b.r, s = b.s, c = b.c;
+        q.l.push(b); q.h = (q.h * 31 + b.x * 7.13 + b.y * 13.7 + b.z * 3.31 + b.w * 5.9 + b.h * 2.3 + b.d * 1.7 + c[0] * 911 + c[1] * 577 + c[2] * 353 + (b.mt || 0) * 17 + (b.smooth ? 41 : 0) + (b.lava ? 43 : 0) + (b.grid ? 47 : 0) + (r ? r[0] * 101 + r[1] * 103 + r[3] * 107 + r[4] * 109 + r[6] * 113 + r[8] * 127 : 0) + (s ? s[0] * 131 + s[1] * 137 + s[2] * 139 : 0) + (b.shape ? b.shape.charCodeAt(0) * 149 + b.shape.length : 0) + (b.mesh ? b.mesh.length * 151 + b.mesh.charCodeAt(b.mesh.length - 1) + (GEO[b.mesh] ? 157 : 0) : 0)) % 1e9;
+      });
+      Object.keys(cells).forEach(function (k) {
+        var q = cells[k], was = old[k]; if (was && was.h === q.h && was.n === q.l.length) { fresh[k] = was; delete old[k]; } else { chunks = []; bake(q.l); fresh[k] = { h: q.h, n: q.l.length, c: chunks }; }
+        Array.prototype.push.apply(out, fresh[k].c);
+      });
+      chunks = []; Object.keys(old).forEach(function (k) { Array.prototype.push.apply(chunks, old[k].c); }); freeChunks(); byCell = fresh; chunks = out;
+    };
+    function bake(boxes) {
       // parts are batched by region (cells of 96 studs), so each batch has a bounding box and batches
       // outside the view are skipped: big worlds only draw what the camera sees
       var LIM = UINT ? 200000 : 65000, V = [], I = [], vc = 0, lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9], cell = null;
@@ -528,7 +553,7 @@
         });
       });
       flush();
-    };
+    }
 
     var sky = DEFAULT_SKY;
     this.setSky = function (s) { sky = Object.assign({}, DEFAULT_SKY, s || {}); };
@@ -554,7 +579,7 @@
       gl.disableVertexAttribArray(1); gl.disableVertexAttribArray(2); gl.disableVertexAttribArray(3);
       gl.bindBuffer(gl.ARRAY_BUFFER, tri); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, noiseTex);
-      gl.uniform1i(SKY.u.uNoise, 1);
+      gl.uniform1i(SKY.u.uNoise, 1); var bt = self.skybox && boxTex(self.skybox); gl.uniform1f(SKY.u.uBoxOn, bt ? 1 : 0); gl.uniform1i(SKY.u.uBox, 3); gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, bt || noiseTex);
       gl.uniformMatrix4fv(SKY.u.uInv, false, INV); gl.uniform3fv(SKY.u.uEye, EYE);
       gl.uniform3fv(SKY.u.uTop, sky.top); gl.uniform3fv(SKY.u.uHor, sky.horizon); gl.uniform3fv(SKY.u.uGround, sky.ground);
       gl.uniform3fv(SKY.u.uCloudC, sky.cloudColor); gl.uniform3fv(SKY.u.uSun, sky.sun);
@@ -662,7 +687,7 @@
       var V = M.look(eye, cam.target, [0, 1, 0]), P = M.persp(cam.fov || 1.05, W / H, .3, 900);
       VP = M.mul(P, V); INV = M.inv(VP) || M.id();
       var g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, css(sky.top)); g.addColorStop(.55, css(sky.horizon)); g.addColorStop(1, css(sky.horizon));
-      x.fillStyle = g; x.fillRect(0, 0, W, H);
+      if (this.clear) x.clearRect(0, 0, W, H); else { x.fillStyle = g; x.fillRect(0, 0, W, H); }
       var draw = [], sun = sky.sun;
       function proj(p) { var v = M.pt(V, p); if (v[2] > -.4) return null; var c = M.xf(P, v); return [(c[0] * .5 + .5) * W, (-c[1] * .5 + .5) * H, -v[2]]; }
       function shade(c, n, d) {
@@ -694,6 +719,9 @@
           var rr = Math.hypot(m[0], m[1], m[2]) * .5, ff = P[5] * H / 2 / s0[2];
           draw.push({ shadow: [s0[0], s0[1], rr * ff, rr * ff * .35], d: s0[2] + 50, col: 'rgba(0,0,0,' + (it.alpha || .3) + ')' });
           return;
+        }
+        var geo = it.full && it.mesh !== 'cube' && GEO[it.mesh]; if (geo && geo.I.length < 9000) { // a real shape (used by ViewportFrames)
+          var inv = M.inv(m) || M.id(); for (var ti = 0; ti < geo.I.length; ti += 3) { var tp = [0, 1, 2].map(function (e) { var q = geo.I[ti + e] * 3; return M.pt(m, [geo.P[q], geo.P[q + 1], geo.P[q + 2]]); }), nq = geo.I[ti] * 3, N = geo.N; addFace(tp, M.norm([inv[0] * N[nq] + inv[1] * N[nq + 1] + inv[2] * N[nq + 2], inv[4] * N[nq] + inv[5] * N[nq + 1] + inv[6] * N[nq + 2], inv[8] * N[nq] + inv[9] * N[nq + 1] + inv[10] * N[nq + 2]]), it.c, false); } return;
         }
         FACES.forEach(function (f) {
           var n = f[0], u = f[1], v = f[2];
@@ -763,5 +791,5 @@
     return best;
   }
 
-  G.ShellEngine = { version: '0.6.0', create: create, M: M, hex: hex, css: css, rayBoxes: rayBoxes, DEFAULT_SKY: DEFAULT_SKY, shaped: shaped, partMatrix: partMatrix, addMesh: addMesh, hasMesh: hasMesh, decalGeo: decalGeo };
+  G.ShellEngine = { version: '0.6.0', create: create, M: M, hex: hex, css: css, rayBoxes: rayBoxes, DEFAULT_SKY: DEFAULT_SKY, shaped: shaped, partMatrix: partMatrix, addMesh: addMesh, hasMesh: hasMesh, decalGeo: decalGeo, boxVisible: boxVisible };
 })(window);

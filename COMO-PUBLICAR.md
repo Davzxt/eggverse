@@ -121,9 +121,16 @@ Não precisa de loja. No Android, o Chrome oferece **Instalar app** (o site tamb
 
 No Studio, **Convert .rbxl** transforma um lugar do Roblox em `.nest`. Sons, decals, texturas, meshes e animações são só ids dentro do arquivo. Em **Assets → Game Assets**, o servidor baixa cada um pela API oficial de Asset Delivery do Roblox, com a sua chave de API. Eles ficam fora da biblioteca de assets.
 
-- Crie a chave no Creator Dashboard do Roblox, em **Open Cloud → API Keys**, só com a permissão de ler assets pelo asset delivery.
+- Crie a chave no Creator Dashboard do Roblox, em **Open Cloud → API Keys**, na sua conta (não em um grupo), só com a permissão `legacy-asset:manage`.
 - Cole a chave no Studio. Ela não é salva, a não ser que você (conta com cargo de dono) marque **Keep this key on my server**.
 - Com a chave guardada, os arquivos **ficam no Roblox**: a VPS guarda só o id de cada um e um cache de tamanho fixo (200 MB; mude com `EGG_CACHE_MB` no `.env`). A Vercel e o navegador de cada jogador guardam o resto, então a VPS manda cada arquivo poucas vezes. Se o arquivo mudar no Roblox depois de aprovado, ele deixa de aparecer até você trazer de novo.
 - Nunca use o cookie `.ROBLOSECURITY`: ele dá acesso total à conta. Nunca coloque a chave no repositório.
-- O servidor precisa alcançar `apis.roblox.com` e `*.rbxcdn.com`.
+- O servidor precisa alcançar `apis.roblox.com` e o endereço de arquivos que o Roblox responder (em geral `*.rbxcdn.com`).
 - Imagens e sons só aparecem para outros jogadores depois de aprovados em **Moderation → Files to review**.
+
+## Jogos convertidos rodando no servidor
+
+Cada sala de um jogo convertido roda em um processo próprio na VPS, sem acesso a arquivos, segredos ou outros programas. Em um teste com 20 jogadores e 150 peças soltas, uma sala usou 25% de um núcleo e 131 MB.
+
+- O limite de salas ao mesmo tempo é o dobro dos núcleos da VPS. Mude com `EGG_ROOMS` no `.env` (`0` desliga).
+- Sem vaga ou com pouca memória livre, o navegador de um jogador roda a sala, e o jogo continua funcionando.

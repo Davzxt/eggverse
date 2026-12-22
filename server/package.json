@@ -6,8 +6,8 @@
   "main": "src/server.js",
   "scripts": {
     "start": "node src/server.js",
-    "test": "node src/community-test.js && node src/assetdelivery-test.js && node src/game-test.js && node src/tools-test.js && node src/rbxl-test.js && node src/physics-test.js && node src/sync-test.js && node src/selftest.js",
-    "test:browser": "node src/browser-test.js && node src/convert-browser-test.js && node src/sync-browser-test.js"
+    "test": "node src/community-test.js && node src/assetdelivery-test.js && node src/game-test.js && node src/tools-test.js && node src/rbxl-test.js && node src/physics-test.js && node src/sync-test.js && node src/room-test.js && node src/selftest.js",
+    "test:browser": "node src/browser-test.js && node src/convert-browser-test.js && node src/sync-browser-test.js && node src/speed-browser-test.js"
   },
   "engines": {
     "node": ">=18"

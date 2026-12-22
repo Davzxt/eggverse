@@ -21,7 +21,7 @@
         case 'ls': h.ls && h.ls(m); break;
         case 'exec': h.exec && h.exec(m); break;
         case 'announce': h.announce && h.announce(m); break;
-        case 'host': case 'rp': case 'ds': case 'receipt': case 'pass': h.room && h.room(m); break;
+        case 'host': case 'rp': case 'ds': case 'receipt': case 'pass': case 'slog': h.room && h.room(m); break;
         case 'execaccess': h.execaccess && h.execaccess(m); break;
       }
   }

@@ -159,7 +159,7 @@ local function BC(n, g, b)
   return setmetatable({ Name = tostring(n), __hex = BN[n] or "#a3a2a5" }, BCm)
 end
 local function bcHex(h) for n, x in pairs(BN) do if x == h then return setmetatable({ Name = n, __hex = h }, BCm) end end return setmetatable({ Name = "Custom", __hex = h }, BCm) end
-R.BrickColor = { new = BC, Red = function() return BC("Bright red") end, Blue = function() return BC("Bright blue") end, Green = function() return BC("Bright green") end, Yellow = function() return BC("Bright yellow") end,
+R.BrickColor = { new = BC, random = function() local l = {} for n in pairs(BN) do l[#l + 1] = n end table.sort(l) return BC(l[math.random(#l)]) end, Red = function() return BC("Bright red") end, Blue = function() return BC("Bright blue") end, Green = function() return BC("Bright green") end, Yellow = function() return BC("Bright yellow") end,
   White = function() return BC("White") end, Black = function() return BC("Black") end, Gray = function() return BC("Medium stone grey") end, DarkGray = function() return BC("Dark stone grey") end,
   random = function() local k = {} for n in pairs(BN) do k[#k + 1] = n end table.sort(k) return BC(k[math.random(#k)]) end, palette = function() return BC("Medium stone grey") end }
 ---------------------------------------------------------------- small value types
@@ -172,7 +172,8 @@ R.ColorSequence = { new = function(a, b) if type(a) == "table" and a[1] then ret
 R.Rect = { new = function(a, b, c, d) return { Min = V2n(a, b), Max = V2n(c, d) } end }
 R.Region3 = { new = function(a, b) a, b = toV(a), toV(b) return { CFrame = CFr((a + b) / 2), Size = b - a, __lo = a, __hi = b } end }
 R.PhysicalProperties = { new = function() return {} end }
-R.Font = { new = function(f) return { Family = f } end, fromEnum = function(f) return { Family = f } end }
+local fontW = { Thin = 100, ExtraLight = 200, Light = 300, Regular = 400, Medium = 500, SemiBold = 600, Bold = 700, ExtraBold = 800, Heavy = 900 }
+R.Font = { new = function(f, w, st) return { Family = tostring(f), Weight = fontW[w] or tonumber(w) or 400, Italic = st == "Italic" } end, fromEnum = function(f) return { Family = tostring(f), Weight = 400 } end, fromName = function(f, w, st) return R.Font.new(f, w, st) end, fromId = function(f, w, st) return R.Font.new("SourceSans", w, st) end }
 R.TweenInfo = { new = function(t, style, dir, rep, rev, delay) return { Time = tonumber(t) or 1, EasingStyle = style, EasingDirection = dir, RepeatCount = tonumber(rep) or 0, Reverses = rev and true or false, DelayTime = tonumber(delay) or 0 } end }
 R.Ray = { new = function(o, d) o, d = toV(o), toV(d) return { Origin = o, Direction = d, Unit = { Origin = o, Direction = d.Unit } } end }
 R.RaycastParams = { new = function() return { FilterDescendantsInstances = {}, FilterType = "Exclude", IgnoreWater = false } end }
@@ -206,6 +207,7 @@ local function rsig(s, wrap)
   w.Wait = function() if wrap then return wrap(s:wait()) end return s:wait() end w.wait = w.Wait
   return w
 end
+R.BrickColor.Random = R.BrickColor.random
 ---------------------------------------------------------------- instances
 local InstMT = {}
 local function D(t) return rawget(t, "__d") end
@@ -248,6 +250,7 @@ local function setParent(t, p)
   if p ~= nil and not isInst(p) then error("Parent must be an Instance", 3) end
   if p == t then error("Attempt to set " .. d.name .. " as its own parent", 3) end
   local old = d.parent
+  if isInst(old) then D(old).ix = nil end if isInst(p) then D(p).ix = nil end
   if isInst(old) then local ok = D(old).kids for i, c in ipairs(ok) do if c == t then table.remove(ok, i) break end end fire(old, "ChildRemoved", t) end
   d.parent = p
   if isInst(p) then local pk = D(p).kids pk[#pk + 1] = t fire(p, "ChildAdded", t) local a, g = p, 0 while isInst(a) and g < 300 do fire(a, "DescendantAdded", t) a = D(a).parent g = g + 1 end end
@@ -256,8 +259,16 @@ local function setParent(t, p)
   for _, h in ipairs(hooks.reparent) do h(t, old, p) end
 end
 local M = {}
+-- the first child with a name. Big lists keep an index, made again when the list or a name in it changes
+local function kidNamed(t, n)
+  local d = rawget(t, "__d") if not d then return nil end local kids = d.kids local c = #kids
+  if c < 12 then for i = 1, c do local k = kids[i] if rawget(k, "__d").name == n then return k end end return nil end
+  local ix = d.ix
+  if not ix or d.ixn ~= c then ix = {} for i = c, 1, -1 do ix[rawget(kids[i], "__d").name] = kids[i] end d.ix, d.ixn = ix, c end
+  return ix[n]
+end
 function M.FindFirstChild(t, n, rec)
-  for _, c in ipairs(kidsOf(t)) do if D(c).name == n then return c end end
+  local r = kidNamed(t, n) if r then return r end
   if rec then for _, c in ipairs(kidsOf(t)) do local r = M.FindFirstChild(c, n, true) if r then return r end end end
   if t == ws then for _, pl in ipairs(G.players.list()) do if pl.name == n and X.__charOf then return X.__charOf(pl) end end end
   return nil
@@ -323,13 +334,18 @@ end
 -- legacy lowercase names
 M.findFirstChild = M.FindFirstChild M.FindFirstChildOfClass = M.FindFirstChildOfClass M.clone = M.Clone M.destroy = M.Destroy M.remove = M.Remove
 M.waitForChild = M.WaitForChild M.getChildren = M.GetChildren M.children = M.GetChildren M.isA = M.IsA M.IsDescendantOf = M.IsDescendantOf M.isDescendantOf = M.IsDescendantOf
-local function classGet(t, d, k) local c, g = d.cls, 0 while c and g < 12 do local f = GET[c] if f then local v, ok = f(t, d, k) if ok then return v, true end end c = BASE[c] g = g + 1 end return nil, false end
+local chains = {}
+local function classGet(t, d, k)
+  local l = chains[d.cls]
+  if not l then l = {} local c, g = d.cls, 0 while c and g < 12 do if GET[c] then l[#l + 1] = GET[c] end c = BASE[c] g = g + 1 end if X.ready then chains[d.cls] = l end end
+  for i = 1, #l do local v, ok = l[i](t, d, k) if ok then return v, true end end return nil, false
+end
 local EVENTS = { Changed = 1, ChildAdded = 1, ChildRemoved = 1, DescendantAdded = 1, DescendantRemoving = 1, AncestryChanged = 1, Destroying = 1, AttributeChanged = 1 }
 InstMT.__index = function(t, k)
-  local d = D(t)
+  local d = rawget(t, "__d")
   if k == "Name" or k == "name" then return d.name elseif k == "ClassName" or k == "className" then return d.cls elseif k == "Parent" then return d.parent end
-  local v, ok = classGet(t, d, k) if ok then return v end
   local m = M[k] if m then return m end
+  local v, ok = classGet(t, d, k) if ok then return v end
   if EVENTS[k] then return rsig(sig(t, k)) end
   local pv = d.props[k] if pv ~= nil then return pv end
   local c = M.FindFirstChild(t, k) if c then return c end
@@ -339,7 +355,7 @@ end
 InstMT.__newindex = function(t, k, v)
   local d = D(t)
   if k == "Parent" then setParent(t, v) return end
-  if k == "Name" then d.name = tostring(v) changed(t, "Name") return end
+  if k == "Name" then d.name = tostring(v) if isInst(d.parent) then D(d.parent).ix = nil end changed(t, "Name") return end
   X.pre(d, k)
   local c, g = d.cls, 0
   while c and g < 12 do local f = SET[c] if f and f(t, d, k, v) then changed(t, k, v) return end c = BASE[c] g = g + 1 end
@@ -381,6 +397,7 @@ local function setCF(t, d, cf)
 end
 GET.BasePart = function(t, d, k)
   local g = d.geo
+  if k == "Transparency" then return g and (1 - g.alpha) or 0, true elseif k == "CFrame" then return partCF(d), true end
   if k == "Position" then return partCF(d).p, true elseif k == "CFrame" then return partCF(d), true
   elseif k == "Size" then return g and g.s or V(1, 2, 1), true
   elseif k == "Orientation" or k == "Rotation" then local x, y, z = partCF(d):ToOrientation() return V(math.deg(x), math.deg(y), math.deg(z)), true
@@ -493,6 +510,7 @@ local function canRun(t)
   local w = where(t)
   if X.sync then
     if not X.begun then return false end
+    if not me and (d.cls == "LocalScript" or d.rc == "client") then return false end
     if (d.cls == "LocalScript" or d.rc == "client") and w == "player" and X.owner(t) ~= me then return false end
     if d.cls == "Script" and d.rc ~= "client" and X.role == "client" then return false end
   end
@@ -600,10 +618,10 @@ local function loadAnim(pl, a)
   tr.Play = function(self, fade, weight, speed)
     if speed then tr.Speed = tonumber(speed) or 1 end
     tr.IsPlaying = true playId = playId + 1 local myId = playId
-    if data and pl.isLocal then out({ op = "anim", name = data.name, speed = tr.Speed, loop = tr.Looped }) elseif data and pl.id and X.role == "host" then X.animate(pl, data.name, { speed = tr.Speed, loop = tr.Looped }) end
+    if data and pl.isLocal then out({ op = "anim", name = data.name, speed = tr.Speed, loop = tr.Looped }) elseif data and pl.rig then X.rigAnim(pl.rig, data.name, { speed = tr.Speed, loop = tr.Looped }) elseif data and pl.id and X.role == "host" then X.animate(pl, data.name, { speed = tr.Speed, loop = tr.Looped }) end
     if data and not tr.Looped then delay(data.len / math.max(0.05, tr.Speed), function() if playId == myId and tr.IsPlaying then tr.IsPlaying = false stopped:fire() ended:fire() end end) end
   end
-  tr.Stop = function() if not tr.IsPlaying then return end tr.IsPlaying = false playId = playId + 1 if data and pl.isLocal then out({ op = "anim", name = data.name, stop = true }) elseif data and pl.id and X.role == "host" then X.animate(pl, data.name, { stop = true }) end stopped:fire() end
+  tr.Stop = function() if not tr.IsPlaying then return end tr.IsPlaying = false playId = playId + 1 if data and pl.isLocal then out({ op = "anim", name = data.name, stop = true }) elseif data and pl.rig then X.rigAnim(pl.rig, data.name, { stop = true }) elseif data and pl.id and X.role == "host" then X.animate(pl, data.name, { stop = true }) end stopped:fire() end
   tr.AdjustSpeed = function(_, s) tr.Speed = tonumber(s) or 1 end tr.AdjustWeight = function() end
   tr.Destroy = tr.Stop
   return tr
@@ -669,7 +687,7 @@ GET.Humanoid = function(t, d, k)
   elseif k == "MaxHealth" then return d.props.MaxHealth or 100, true
   elseif k == "TakeDamage" then return function(_, amount) t.Health = t.Health - math.max(0, tonumber(amount) or 0) end, true
   elseif k == "Died" or k == "HealthChanged" then return rsig(sig(t,k)), true
-  elseif k == "LoadAnimation" then return function(_, a) return loadAnim({}, a) end, true end
+  elseif k == "LoadAnimation" then return function(_, a) return loadAnim({ rig = t }, a) end, true end
   return nil, false
 end
 SET.Humanoid = function(t, d, k, v)
@@ -685,7 +703,7 @@ SET.Humanoid = function(t, d, k, v)
   end
   return false
 end
-GET.Animator = function(t, d, k) if k == "LoadAnimation" then return function(_, a) local h = D(t).parent return loadAnim(isInst(h) and D(h).pl or {}, a) end, true elseif k == "GetPlayingAnimationTracks" then return function() return {} end, true end return nil, false end
+GET.Animator = function(t, d, k) if k == "LoadAnimation" then return function(_, a) local h = D(t).parent return loadAnim(isInst(h) and (D(h).pl or { rig = h }) or {}, a) end, true elseif k == "GetPlayingAnimationTracks" then return function() return {} end, true end return nil, false end
 charOf = function(pl)
   local c = chars[pl] if c then return c end
   c = newInst("Model", pl.name) local d = D(c) d.pl = pl d.noClone = true
@@ -709,7 +727,7 @@ local function plrInst(pl)
   return w
 end
 X.__backpack = function(pl) return M.FindFirstChild(plrInst(pl), "Backpack") end
-local function uidOf(name) local h = 7 for i = 1, #name do h = (h * 31 + name:byte(i)) % 2147483647 end return h end
+local function uidOf(name) local h = 7.0 for i = 1, #name do h = (h * 31.0 + name:byte(i)) % 2147483647.0 end return math.floor(h) end
 GET.BodyPosition = function(t, d, k)
   if k == "Position" or k == "position" then
     return d.props.Position or (d.parent and d.parent.Position) or V(0,0,0), true
@@ -1168,7 +1186,13 @@ do
     GetLocalPlayerTeleportData = function() return X.tdata end, SetTeleportGui = function() end, LocalPlayerArrivedFromTeleport = rsig(newSignal()), TeleportInitFailed = rsig(newSignal()) }
 end
 R.TeleportOptions = { new = function() local o = {} o.SetTeleportData = function(self, d) self.__tdata = d end o.GetTeleportData = function(self) return self.__tdata end return o end }
-X.Path = { CreatePath = function() local p = { Status = "NoPath" } local a, b p.ComputeAsync = function(_, x, y) a, b = toV(x), toV(y) p.Status = "Success" end p.GetWaypoints = function() if not a then return {} end return { { Position = a, Action = "Walk" }, { Position = b, Action = "Walk" } } end p.Blocked = rsig(newSignal()) p.Destroy = function() end return p end }
+X.Path = { CreatePath = function(_, agent) local p = { Status = "NoPath" } local pts, ag = {}, type(agent) == "table" and agent or {}
+    p.ComputeAsync = function(_, x, y) x, y = toV(x), toV(y)
+      if not X.sync then pts = { { Position = x, Action = "Walk" }, { Position = y, Action = "Walk" } } p.Status = "Success" return end
+      X.pathN = (X.pathN or 0) + 1 local id, s = X.pathN, newSignal() X.paths = X.paths or {} X.paths[id] = s
+      out({ op = "path", rid = id, a = { x.X, x.Y, x.Z }, b = { y.X, y.Y, y.Z }, o = { r = tonumber(ag.AgentRadius) or 2, h = tonumber(ag.AgentHeight) or 5, jump = ag.AgentCanJump ~= false } })
+      local ok, l = s:wait() pts = {} for i, q in ipairs(l or {}) do pts[i] = { Position = V(q[1], q[2], q[3]), Action = q[4], Label = "" } end p.Status = ok and "Success" or "NoPath" end
+    p.GetWaypoints = function() local r = {} for i, q in ipairs(pts) do r[i] = q end return r end p.CheckOcclusionAsync = function() return -1 end p.Blocked = rsig(newSignal()) p.Destroy = function() end return p end }
 X.Insert = { LoadAsset = function() error("Eggverse can't load things from Roblox. Put the model in your place and import the file.", 2) end }
 X.Physics = { RegisterCollisionGroup = function() end, CollisionGroupSetCollidable = function() end, SetPartCollisionGroup = function() end, CreateCollisionGroup = function() end, GetCollisionGroupName = function() return "Default" end, IsCollisionGroupRegistered = function() return true end }
 X.PPS = { PromptTriggered = rsig(newSignal()), PromptShown = rsig(newSignal()), PromptHidden = rsig(newSignal()) }
@@ -1176,12 +1200,11 @@ X.Policy = { GetPolicyInfoForPlayerAsync = function() return { AreAdsAllowed = f
 local tableServices = {
   ContentProvider = {
     RequestQueueSize = 0,
-    Preload = function() warnOnce("preload", "External Roblox assets cannot be preloaded in Eggverse.") end,
+    Preload = function() end,
     PreloadAsync = function(_, items, callback)
       for _, item in ipairs(items) do
         if type(item) == "string" or type(item) == "number" then
-          warnOnce("preload", "External Roblox assets cannot be preloaded in Eggverse.")
-          if callback then callback(tostring(item), "Failure") end
+          if callback then callback(tostring(item), X.assetRef(item) and "Success" or "Failure") end
         end
       end
     end
@@ -1263,6 +1286,7 @@ GET.DataModel = function(t, d, k)
   elseif k == "PlaceId" or k == "GameId" or k == "CreatorId" or k == "PrivateServerId" or k == "PrivateServerOwnerId" then return k == "PrivateServerId" and "" or 0, true
   elseif k == "JobId" then return "eggverse", true elseif k == "PlaceVersion" then return 1, true elseif k == "CreatorType" then return "User", true
   elseif k == "IsLoaded" then return function() return true end, true elseif k == "Loaded" or k == "Close" then return rsig(newSignal()), true
+  elseif k == "BindToClose" then return function(_, f) if type(f) == "function" then X.closers = X.closers or {} table.insert(X.closers, f) end end, true
   elseif k == "BindToClose" or k == "Shutdown" or k == "SetPlaceId" then return function() end, true
   elseif k == "GetObjects" or k == "HttpGet" or k == "HttpGetAsync" or k == "HttpPost" then return function() error("Eggverse can't load things from the internet or from Roblox", 2) end, true
   end
@@ -1295,6 +1319,7 @@ local function inPlay(t) local p, g = t, 0 while p and g < 300 do if p == ws the
 local function myChar() return me and charOf(me) end
 table.insert(hooks.reparent, function(t, old, new)
   local d = D(t)
+  if X.inViewport and (d.geo or d.cls == "Model") and not inWorld(t) then X.inViewport(t) end
   -- parts are in the world only while they are in Workspace (not held in a tool or worn by a character)
   local live = new ~= nil and inPlay(t)
   local list = descendants(t, { t })
@@ -1364,7 +1389,7 @@ rbxHooks.respawn = function(pd) local pl = pp(pd) if plrs[pl] then fire(plrs[pl]
 rbxHooks.leave = function(pd) local pl = pp(pd) local w, c = plrs[pl], chars[pl] if c then D(c).noDestroy = nil setParent(c, nil) end if w then setParent(w, nil) end plrs[pl], chars[pl] = nil, nil end
 G.players.chatted:connect(function(pl, text) local w = plrs[pl] if w then fire(w, "Chatted", text) end end)
 rbxHooks.sync = function() if X.sync then X.syncAll() end end
-X.srcNode, X.shop, X.passes = {}, {}, {}
+X.srcNode, X.shop, X.passes, X.ready = {}, {}, {}, true
 rbxHooks.init = function(m)
   if m.sync then X.sync = true rbxHooks.maxParts = 20000 X.tdata = m.tdata and jsonIn(m.tdata) or nil end
   for _, it in ipairs(m.shop or {}) do X.shop[it.kind .. it.id] = it end
@@ -1378,8 +1403,9 @@ rbxHooks.init = function(m)
   local function attach(t, parent) local d = D(t) d.parent = parent table.insert(D(parent).kids, t) end
   local srcByNode = {}
   for _, s in ipairs(m.scripts or {}) do if s.node ~= nil then srcByNode[s.node] = s end end
+  local V2K = { AnchorPoint = 1, CanvasPosition = 1, ImageRectOffset = 1, ImageRectSize = 1, MinSize = 1, MaxSize = 1 }
   local used, promptsIn, autoSounds, fxl = {}, {}, {}, {}
-  local FXC = { PointLight = 1, SpotLight = 1, SurfaceLight = 1, ParticleEmitter = 1, Fire = 1, Smoke = 1, Sparkles = 1, Beam = 1, Trail = 1 }
+  local FXC = { Humanoid = 1, Shirt = 1, Pants = 1, ShirtGraphic = 1, BodyColors = 1, Sky = 1, ColorCorrectionEffect = 1, BlurEffect = 1, PointLight = 1, SpotLight = 1, SurfaceLight = 1, ParticleEmitter = 1, Fire = 1, Smoke = 1, Sparkles = 1, Beam = 1, Trail = 1 }
   for i, n in ipairs(m.tree or {}) do
     if i % 1000 == 1 then stage("Building objects… " .. (i-1) .. " / " .. #m.tree) end
     local t
@@ -1409,8 +1435,8 @@ rbxHooks.init = function(m)
       if a.act then d.props.ActionText = a.act end if a.obj then d.props.ObjectText = a.obj end if a.hold then d.props.HoldDuration = a.hold end
       if a.rc then d.rc = a.rc end
       if a.gui then for k, v in pairs(a.gui) do
-        if type(v) == "table" and #v == 4 then v = R.UDim2.new(v[1], v[2], v[3], v[4])
-        elseif type(v) == "table" and #v == 2 then v = (k == "AnchorPoint") and V2n(v[1], v[2]) or R.UDim.new(v[1], v[2])
+        if type(v) == "table" and #v == 4 then v = k == "SliceCenter" and R.Rect.new(v[1], v[2], v[3], v[4]) or R.UDim2.new(v[1], v[2], v[3], v[4])
+        elseif type(v) == "table" and #v == 2 then v = V2K[k] and V2n(v[1], v[2]) or R.UDim.new(v[1], v[2])
         elseif type(v) == "string" and v:match("^#%x%x%x%x%x%x$") and (k:match("Color3$") or k == "Color") then v = hexC(v) end
         d.props[k] = v end end
       d.autoplay = a.play
@@ -1483,7 +1509,7 @@ local guiEvent
 do
   local GC = { CanvasGroup = "GuiObject", ScreenGui = "LayerCollector", BillboardGui = "LayerCollector", SurfaceGui = "LayerCollector", Frame = "GuiObject", ScrollingFrame = "GuiObject", TextLabel = "GuiLabel", TextButton = "GuiButton", TextBox = "GuiObject",
     ImageLabel = "GuiLabel", ImageButton = "GuiButton", GuiButton = "GuiObject", GuiLabel = "GuiObject", GuiObject = "GuiBase2d", LayerCollector = "GuiBase2d", GuiBase2d = "Instance",
-    UICorner = "UIComponent", UIStroke = "UIComponent", UIListLayout = "UIComponent", UIGridLayout = "UIComponent", UIPadding = "UIComponent", UIScale = "UIComponent", UIAspectRatioConstraint = "UIComponent", UIGradient = "UIComponent", UIComponent = "Instance" }
+    UICorner = "UIComponent", UIStroke = "UIComponent", UIListLayout = "UIComponent", UIGridLayout = "UIComponent", UIPadding = "UIComponent", UIScale = "UIComponent", UIAspectRatioConstraint = "UIComponent", UIGradient = "UIComponent", UISizeConstraint = "UIComponent", UITextSizeConstraint = "UIComponent", UIPageLayout = "UIComponent", UITableLayout = "UIListLayout", ViewportFrame = "GuiObject", VideoFrame = "GuiObject", UIComponent = "Instance" }
   for k, v in pairs(GC) do BASE[k] = v end
   local UD = function(a, b, c, d) return R.UDim2.new(a, b, c, d) end
   local DEF = {
@@ -1524,54 +1550,42 @@ do
     return nil, false
   end
   GET.UIComponent = function(t, d, k) if d.props[k] == nil and DEF[k] then return DEF[k](d.cls), true end return nil, false end
+  GET.UIPageLayout = function(t, d, k)
+    if k ~= "JumpTo" and k ~= "JumpToIndex" and k ~= "Next" and k ~= "Previous" then return nil, false end
+    return function(_, to) local l, at = {}, 0 for _, x in ipairs(kidsOf(d.parent)) do if isA(D(x).cls, "GuiObject") then l[#l + 1] = x if x == d.props.CurrentPage then at = #l - 1 end end end if #l == 0 then return end
+      if k == "Next" then to = l[(at + 1) % #l + 1] elseif k == "Previous" then to = l[(at - 1) % #l + 1] elseif k == "JumpToIndex" then to = l[(tonumber(to) or 0) % #l + 1] end t.CurrentPage = to end, true
+  end
   local queued = false
   local function pg() return me and M.FindFirstChild(plrInst(me), "PlayerGui") end
   local function hx(c) if getmetatable(c) == C3 then return cHex(c) end return nil end
   local function ud(u) if type(u) ~= "table" or not u.X then return nil end return { u.X.Scale or 0, u.X.Offset or 0, u.Y.Scale or 0, u.Y.Offset or 0 } end
   local function u1(u) if type(u) ~= "table" then return nil end return { u.Scale or 0, u.Offset or 0 } end
   local img = X.assetRef
-  -- Read the stored GUI properties directly and share the defaults by class.
-  -- Large interfaces otherwise traverse the full Instance inheritance chain per field.
-  local defaults = {}
+  -- an object as js/guilayout.js reads it: only the properties that were set, colors as text and places as numbers
+  local SKIP = { Parent = 1, Name = 1, Source = 1, Archivable = 1 }
+  local function plainV(k, v)
+    local t = type(v)
+    if t == "string" then if k == "Image" then return img(v) end if k == "Text" or k == "PlaceholderText" then return v:sub(1, 4000) end return (v:match("^Enum%..*%.([%w]+)$") or v):sub(1, 200)
+    elseif t == "number" or t == "boolean" then if v ~= v or v == math.huge or v == -math.huge then return nil end return v end
+    if t ~= "table" or isInst(v) then return nil end
+    if getmetatable(v) == C3 or getmetatable(v) == BCm then return cHex(v) elseif getmetatable(v) == V2 then return { v.X, v.Y }
+    elseif rawget(v, "Keypoints") then local o = {} for i2, q in ipairs(v.Keypoints) do if i2 > 20 then break end o[#o + 1] = q.Time or 0 o[#o + 1] = type(q.Value) == "table" and cHex(q.Value) or tonumber(q.Value) or 0 end return o
+    elseif rawget(v, "Min") and type(v.Min) == "table" then return { v.Min.X, v.Min.Y, v.Max.X, v.Max.Y }
+    elseif rawget(v, "Family") then return tostring(v.Family) .. "|" .. tostring(v.Weight or 400) .. "|" .. (v.Italic and "i" or "")
+    elseif type(rawget(v, "X")) == "table" then return ud(v) elseif rawget(v, "Scale") then return u1(v) end
+    return nil
+  end
   local function snap(obj, pid)
-    local d, c = D(obj), D(obj).cls
+    local d = D(obj) local c = d.cls
     if d.snapshot and d.snapshot.p == pid then return d.snapshot end
-    if not defaults[c] then
-      local fallback = {}
-      for k, fn in pairs(DEF) do fallback[k] = fn(c) end
-      defaults[c] = fallback
+    local v = {} for k, x in pairs(d.props) do if type(k) == "string" and not SKIP[k] then v[k] = plainV(k, x) end end
+    if (c == "TextLabel" or c == "TextButton") and v.Text == nil then v.Text = c == "TextLabel" and "Label" or "Button" end
+    if c == "UIPageLayout" and isInst(d.props.CurrentPage) and isInst(d.parent) then local n = 0 for _, k in ipairs(D(d.parent).kids) do if isA(D(k).cls, "GuiObject") then if k == d.props.CurrentPage then v.CurrentPage = n end n = n + 1 end end end
+    if c == "ViewportFrame" then -- the parts inside and the camera, for a small picture of their own
+      local l = {} for _, x in ipairs(descendants(obj)) do local g = D(x).geo if g and g.alpha > 0.02 and #l < 300 then local r = g.r l[#l + 1] = { m = { g.p.X, g.p.Y, g.p.Z, r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9] }, s = { g.s.X, g.s.Y, g.s.Z }, c = g.c, shape = g.shape, mesh = g.mesh, a = g.alpha } end end
+      local cam = d.props.CurrentCamera cam = isInst(cam) and D(cam).props or {} local cf = cam.CFrame or cam.CoordinateFrame if isCF(cf) then local L = cf.LookVector v.eye = { cf.p.X, cf.p.Y, cf.p.Z } v.at = { cf.p.X + L.X, cf.p.Y + L.Y, cf.p.Z + L.Z } end v.fov = tonumber(cam.FieldOfView) or 70 v.items = l
     end
-    local t = setmetatable({}, { __index = function(_, k)
-      local value = d.props[k]
-      if value ~= nil then return value end
-      return defaults[c][k]
-    end })
-    local n = { id = d.uid, p = pid, c = c, n = d.name:sub(1, 40) }
-    if c == "ScreenGui" then n.vis = t.Enabled ~= false n.z = tonumber(t.DisplayOrder) or 0
-    elseif isA(c, "GuiObject") then
-      n.order = tonumber(t.LayoutOrder) or 0 n.pos = ud(t.Position) n.size = ud(t.Size) local a = t.AnchorPoint n.an = { a.X, a.Y }
-      n.bg = hx(t.BackgroundColor3) n.bgt = tonumber(t.BackgroundTransparency) or 0 n.vis = t.Visible ~= false n.z = tonumber(t.ZIndex) or 1
-      n.bs = tonumber(t.BorderSizePixel) or 0 n.bc = hx(t.BorderColor3) n.rot = tonumber(t.Rotation) or 0 n.clip = t.ClipsDescendants == true
-      if c == "TextLabel" or c == "TextButton" or c == "TextBox" then
-        n.text = tostring(t.Text or ""):sub(1, 2000) n.tc = hx(t.TextColor3) n.ts = tonumber(t.TextSize) or 14 n.tsc = t.TextScaled == true n.tt = tonumber(t.TextTransparency) or 0
-        n.wrap = t.TextWrapped == true n.xa = tostring(t.TextXAlignment):match("[%a]+$") n.ya = tostring(t.TextYAlignment):match("[%a]+$")
-        if c == "TextBox" then n.ph = tostring(t.PlaceholderText or ""):sub(1, 200) n.clr = t.ClearTextOnFocus ~= false end
-      end
-      if c == "ImageLabel" or c == "ImageButton" then n.img = img(t.Image) n.it = tonumber(t.ImageTransparency) or 0 end
-      if c == "CanvasGroup" then n.transparency = tonumber(t.GroupTransparency) or 0 n.clip = true end
-      if c == "ScrollingFrame" then n.scroll = true end
-    else
-      if c == "UICorner" then n.r = u1(t.CornerRadius)
-      elseif c == "UIStroke" then n.th = tonumber(t.Thickness) or 1 n.sc = hx(t.Color)
-      elseif c == "UIGridLayout" then
-        n.cell = ud(t.CellSize) n.gap = ud(t.CellPadding) n.limit = tonumber(t.FillDirectionMaxCells) or 0
-        n.dir = tostring(t.FillDirection):match("[%a]+$")
-      elseif c == "UIScale" then n.scale = tonumber(t.Scale) or 1
-      elseif c == "UIAspectRatioConstraint" then n.ratio = tonumber(t.AspectRatio) or 1 n.byHeight = tostring(t.DominantAxis):match("Height$") ~= nil
-      elseif c == "UIListLayout" then n.dir = tostring(t.FillDirection):match("[%a]+$") n.pad = u1(t.Padding)
-      elseif c == "UIPadding" then n.pl = u1(t.PaddingLeft) n.pr = u1(t.PaddingRight) n.pt = u1(t.PaddingTop) n.pb = u1(t.PaddingBottom)
-      else return nil end
-    end
+    local n = { id = d.uid, p = pid, c = c, n = d.name:sub(1, 40), v = v }
     d.snapshot = n
     return n
   end
@@ -1608,8 +1622,11 @@ do
   end
   local function touches(t) local p = pg() return p ~= nil and isInst(t) and (t == p or M.IsDescendantOf(t, p)) end
   hooks.reparent[#hooks.reparent + 1] = function(t, old, new) local w = X.worldGui(new) or X.worldGui(old) or X.worldGui(t) if w then sendWorld(w) elseif not GC[D(t).cls] and #D(t).kids > 0 then for _, x in ipairs(descendants(t)) do if WG[D(x).cls] then sendWorld(x) end end end if GC[D(t).cls] and (touches(old) or touches(new) or touches(t)) then send() end end
+  local function viewport(t) if D(t).part then return end local g = 0 t = D(t).parent while isInst(t) and g < 30 do if D(t).cls == "ViewportFrame" then return t end t = D(t).parent g = g + 1 end end
+  X.inViewport = function(t) local v = viewport(t) if v then D(v).snapshot = nil if touches(v) then send() end end end
   X.onChange = function(t, k)
     local d = D(t)
+    if d.cls == "Camera" then for _, x in ipairs(descendants(pg() or t)) do if D(x).props.CurrentCamera == t then D(x).snapshot = nil send() end end elseif d.geo and not d.part then X.inViewport(t) end
     if GC[d.cls] then d.snapshot = nil local w = X.worldGui(t) if w then sendWorld(w) return end if touches(t) then send() end end
   end
   guiEvent = function(m)
@@ -1628,6 +1645,7 @@ do
       D(t).focused = true
       if t.ClearTextOnFocus then D(t).props.Text = "" changed(t, "Text", "") end
       fire(t, "Focused")
+    elseif ev == "scroll" then D(t).props.CanvasPosition = V2n(tonumber(m.x), tonumber(m.y)) D(t).snapshot = nil if D(t).pc and D(t).pc.CanvasPosition then D(t).pc.CanvasPosition:fire() end
     elseif ev == "text" then D(t).props.Text = tostring(m.text or ""):sub(1, 2000) changed(t, "Text", D(t).props.Text)
     elseif ev == "blur" then D(t).focused = false D(t).props.Text = tostring(m.text or ""):sub(1, 2000) changed(t, "Text", D(t).props.Text) fire(t, "FocusLost", m.enter == true) end
   end
@@ -1678,6 +1696,8 @@ end
 rbxHooks.event = function(m)
   local t = m.t
   if X.netEvent(m) then return end
+  if t == "close" then for _, f in ipairs(X.closers or {}) do spawnTask(f) end return end
+  if t == "path" then local s = X.paths and X.paths[m.rid] if s then X.paths[m.rid] = nil s:fire(m.ok == true, m.pts) end return end
   if t == "phys" then X.physEvent(m) return elseif t == "ds" then X.dsReply(m) return elseif t == "receipt" or t == "pass" then X.shopEvent(m) return end
   if t == "focus" then if m.active then focused:fire() else blurred:fire() end return end
   if t == "arrived" and me then
@@ -1761,6 +1781,13 @@ do
   local user = { GameSettings = settings, UserGameSettings = settings }
   function user:GetService(name) return self[name] or stub(name) end
   R.UserSettings = function() return user end
+end
+R.LoadLibrary = function(n)
+  if n ~= "RbxUtility" then return nil, "Eggverse only has RbxUtility" end
+  local u = { EncodeJSON = function(v) return jenc(v) end, DecodeJSON = function(s) return jdec(tostring(s)) end }
+  u.CreateSignal = function() local s = newSignal() local r = rsig(s) return setmetatable({ fire = function(_, ...) s:fire(...) end }, { __index = r }) end
+  u.Create = function(cls) return function(props) local o = R.Instance.new(cls) local par for k, v in pairs(props or {}) do if k == "Parent" then par = v elseif type(k) == "number" then v.Parent = o else o[k] = v end end if par then o.Parent = par end return o end end
+  return u
 end
 R.printidentity = function() print("Current identity is 2") end R.stats = function() return stub("Stats") end
 R.utf8 = utf8

@@ -39,8 +39,10 @@
     'local current = nil',
     'local function spawnTask(fn, ...) insert(tasks, { co = co_create(fn), at = 0, args = pack(...), side = current and current.side }) end',
     'local function runReady()',
-    '  local ready = {}',
-    '  for k = #tasks, 1, -1 do local t = tasks[k] if t.at <= clock then remove(tasks, k) insert(ready, 1, t) end end',
+    '  local ready, n, keep = {}, 0, 0',
+    '  local count = #tasks',
+    '  for k = 1, count do local t = tasks[k] if t.at <= clock then n = n + 1 ready[n] = t else keep = keep + 1 if keep ~= k then tasks[keep] = t end end end',
+    '  for k = keep + 1, count do tasks[k] = nil end',
     '  for _, t in ipairs(ready) do',
     '    reset(true) current = t',
     '    local ok, err = co_resume(t.co, unpack(t.args, 1, t.args.n))',
@@ -60,7 +62,7 @@
     'G.time = function() return clock end',
     'G.random = function(a, b) if a == nil then return math.random() end if b == nil then return math.random(a) end return math.random(a, b) end',
     'G.print = function(...) local t = pack(...) for i = 1, t.n do t[i] = tostring(t[i]) end out({ op = "log", text = table.concat(t, "  ") }) end',
-    'G.warn = function(...) local t = pack(...) for i = 1, t.n do t[i] = tostring(t[i]) end out({ op = "error", text = table.concat(t, "  ") }) end',
+    'G.warn = function(...) local t = pack(...) for i = 1, t.n do t[i] = tostring(t[i]) end out({ op = "error", warn = true, text = table.concat(t, "  ") }) end',
     // ---- signals
     'local Signal = {}',
     'Signal.__index = Signal',
@@ -364,6 +366,74 @@
     }
     return { dispatch: dispatch };
   }
-  root.EggLuaCore = { create: create };
+  /* The same runtime on Lua compiled to WebAssembly (vendor/wasmoon.js), many times faster. A message goes in as the
+   * text of a Lua table and what the scripts ask for comes out as JSON, so each message crosses only once.
+   * Time is the limit here, as in Roblox: a script that runs 10 seconds without wait() is stopped. */
+  var HEAD = [
+    'local load, concat, format, floor, jsOut, jsDec = load, table.concat, string.format, math.floor, __out, __dec',
+    'local ESC = {} for i = 0, 31 do ESC[string.char(i)] = format("\\\\u%04x", i) end ESC["\\""] = "\\\\\\"" ESC["\\\\"] = "\\\\\\\\"',
+    'local function put(v, b, d)',
+    '  local t = type(v)',
+    '  if t == "string" then b[#b + 1] = "\\"" .. v:gsub("[%c\\"\\\\]", ESC) .. "\\""',
+    '  elseif t == "number" then if v ~= v or v == math.huge or v == -math.huge then b[#b + 1] = "null" elseif v == floor(v) and v < 1e15 and v > -1e15 then b[#b + 1] = format("%d", v) else b[#b + 1] = format("%.10g", v) end',
+    '  elseif t == "boolean" then b[#b + 1] = v and "true" or "false"',
+    '  elseif t ~= "table" or d > 60 then b[#b + 1] = "null"',
+    '  elseif rawlen(v) > 0 then b[#b + 1] = "[" for i = 1, rawlen(v) do if i > 1 then b[#b + 1] = "," end put(rawget(v, i), b, d + 1) end b[#b + 1] = "]"',
+    '  else b[#b + 1] = "{" local first = true for k, x in next, v do if type(k) == "string" or type(k) == "number" then if first then first = false else b[#b + 1] = "," end put(tostring(k), b, d) b[#b + 1] = ":" put(x, b, d + 1) end end b[#b + 1] = "}" end',
+    'end',
+    '__enc = function(v) local b = {} put(v, b, 0) return concat(b) end',
+    '__dec = function(s) local src = jsDec(tostring(s)) if not src then return nil end local f = load(src, "=data", "t", {}) return f and f() end',
+    'local box, boxN = {}, 0',
+    '__out = function(op) if boxN < 20000 then boxN = boxN + 1 local b = {} put(op, b, 0) box[boxN] = concat(b) end end',
+    '__compile = function(src, name, env) if #src > 60000 then return nil, "script is too long" end return load(src, name, "t", env) end',
+    '__flush = function() if boxN > 0 then local s = "[" .. concat(box, ",") .. "]" box, boxN = {}, 0 jsOut(s) end end',
+    'for _, k in ipairs({ "dofile", "loadfile", "load", "loadstring", "require", "collectgarbage", "module", "package", "debug", "os", "io", "warn" }) do _G[k] = nil end',
+    ''].join('\n');
+  // a value as Lua source. Strings only use escapes Lua reads as single bytes, so nothing in them can end the string
+  function source(v, d) {
+    if (v === null || v === undefined || d > 60) return 'nil';
+    if (typeof v === 'number') return v !== v ? '(0/0)' : v === Infinity ? 'math.huge' : v === -Infinity ? '-1e999' : Number.isInteger(v) && Math.abs(v) < 1e15 ? String(v) : /[.e]/.test(String(v)) ? String(v) : v + '.0';
+    if (typeof v === 'boolean') return v ? 'true' : 'false';
+    if (typeof v === 'string') return quote(v);
+    if (Array.isArray(v)) { var l = []; for (var i = 0; i < v.length; i++) l.push(source(v[i], d + 1)); return '{' + l.join(',') + '}'; }
+    if (typeof v !== 'object') return 'nil';
+    var o = []; for (var k in v) if (Object.prototype.hasOwnProperty.call(v, k) && v[k] != null) o.push('[' + quote(k) + ']=' + source(v[k], d + 1));
+    return '{' + o.join(',') + '}';
+  }
+  function quote(s) { return '"' + s.replace(/[\x00-\x1f"\\\x7f]/g, function (c) { return '\\' + ('00' + c.charCodeAt(0)).slice(-3); }) + '"'; }
+  function createWasm(wasm, onOut, opts) {
+    opts = opts || {};
+    if (!root.EggLuaSync && typeof require === 'function') { try { root.EggLuaSync = require('./lua-sync.js'); } catch (e) { /* the browser loads it by itself */ } }
+    var L = wasm.luaL_newstate(), M = wasm.module, LIMIT = opts.seconds ? opts.seconds * 1000 : 10000, SAFE = 60000, from = Date.now(), inUser = false;
+    function lib(name, open) { M.ccall('luaL_requiref', null, ['number', 'string', 'number', 'number'], [L, name, open, 1]); wasm.lua_settop(L, -2); }
+    void lib;
+    ['base', 'coroutine', 'table', 'string', 'math', 'utf8'].forEach(function (n) { wasm['luaopen_' + n](L); if (n === 'base') wasm.lua_settop(L, -2); else wasm.lua_setglobal(L, n); });
+    function fn(name, f) { wasm.lua_pushcclosure(L, M.addFunction(f, 'ii'), 0); wasm.lua_setglobal(L, name); }
+    fn('__out', function (l) { onOut(JSON.parse(wasm.lua_tolstring(l, 1, null))); return 0; });
+    fn('__dec', function (l) { var t; try { t = 'return ' + source(JSON.parse(wasm.lua_tolstring(l, 1, null)), 0); } catch (e) { return 0; } text(l, t); return 1; });
+    fn('__reset', function (l) { from = Date.now(); inUser = !!wasm.lua_toboolean(l, 1); return 0; });
+    fn('__stage', function (l) { if (opts.progress) opts.progress(wasm.lua_tolstring(l, 1, null)); return 0; });
+    var hook = M.addFunction(function (l) {
+      if (opts.memory && inUser && M.HEAPU8.length > opts.memory) { wasm.lua_pushstring(l, 'this game uses too much memory'); wasm.lua_error(l); }
+      if (Date.now() - from < (inUser ? LIMIT : SAFE)) return;
+      from = Date.now(); wasm.lua_pushstring(l, inUser ? 'script ran too long without wait() (endless loop?)' : 'the game is too big for scripts to start'); wasm.lua_error(l);
+    }, 'vii');
+    wasm.lua_sethook(L, hook, 8, 200000); // LUA_MASKCOUNT; coroutines made later have it too
+    function text(l, s) { var n = M.lengthBytesUTF8(s), p = M._malloc(n + 1); M.stringToUTF8(s, p, n + 1); wasm.lua_pushlstring(l, p, n); M._free(p); }
+    function run(src, name) { // the source is copied to the heap: a big game does not fit the stack
+      var n = M.lengthBytesUTF8(src), p = M._malloc(n + 1); M.stringToUTF8(src, p, n + 1);
+      var bad = wasm.luaL_loadbufferx(L, p, n, name, 't'); M._free(p);
+      if (!bad) bad = wasm.lua_pcallk(L, 0, 0, 0, 0, null);
+      if (!bad) return null; var e = wasm.lua_tolstring(L, -1, null); wasm.lua_settop(L, -2); return String(e);
+    }
+    var full = PRELUDE.replace(/\nfunction __dispatch/, function () { return '\n' + (root.EggLuaRoblox || '').replace('--@SYNC', function () { return root.EggLuaSync || ''; }) + '\nfunction __dispatch'; });
+    var bad = run('do ' + HEAD + ' end ' + full, '=runtime'); if (bad) throw new Error('Lua prelude failed: ' + bad);
+    return { wasm: true, dispatch: function (msg) {
+      from = Date.now(); inUser = false;
+      var failure = run('__dispatch(' + source(msg, 0) + ')', '=message') || undefined; if (failure) onOut([{ op: 'error', text: failure }]);
+      from = Date.now(); run('__flush()', '=flush'); return failure;
+    } };
+  }
+  root.EggLuaCore = { create: create, createWasm: createWasm };
   if (typeof module === 'object' && module.exports) module.exports = root.EggLuaCore;
 })(typeof self !== 'undefined' ? self : this);

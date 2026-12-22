@@ -66,24 +66,25 @@
     TextureId: 1, MeshId: 1, MeshContent: 1, MeshType: 1, Scale: 1,
     DisplayOrder: 1, ResetOnSpawn: 1, CornerRadius: 1, Padding: 1, FillDirection: 1, Thickness: 1, PaddingLeft: 1, PaddingRight: 1, PaddingTop: 1, PaddingBottom: 1, AutoButtonColor: 1 };
   // properties kept as they are, for js/lua-sync.js: joints, forces, effects and GUIs in the world
-  var J2 = ['Part0', 'Part1', 'Attachment0', 'Attachment1', 'Enabled'], FORCE = ['Velocity', 'Position', 'Force', 'AngularVelocity', 'VectorVelocity', 'CFrame', 'MaxForce', 'MaxTorque', 'P', 'D', 'Responsiveness', 'Enabled'], LIGHT = ['Color', 'Brightness', 'Range', 'Angle', 'Face', 'Enabled'];
+  var J2 = ['Part0', 'Part1', 'Attachment0', 'Attachment1', 'Enabled', 'CurrentCamera'], FORCE = ['Velocity', 'Position', 'Force', 'AngularVelocity', 'VectorVelocity', 'CFrame', 'MaxForce', 'MaxTorque', 'P', 'D', 'Responsiveness', 'Enabled'], LIGHT = ['Color', 'Brightness', 'Range', 'Angle', 'Face', 'Enabled'];
   var ACT = ['ActuatorType', 'AngularVelocity', 'Velocity', 'MotorMaxTorque', 'MotorMaxForce', 'ServoMaxTorque', 'ServoMaxForce', 'TargetAngle', 'TargetPosition', 'AngularSpeed', 'Speed', 'LimitsEnabled', 'LowerAngle', 'UpperAngle', 'LowerLimit', 'UpperLimit', 'Enabled'];
   var WORLDGUI = ['Enabled', 'AlwaysOnTop', 'Size', 'StudsOffset', 'StudsOffsetWorldSpace', 'MaxDistance', 'Face', 'CanvasSize', 'PixelsPerStud', 'SizingMode'];
   var PX = { Attachment: ['CFrame'], Weld: ['C0', 'C1', 'Enabled'], RigidConstraint: ['Enabled'], WeldConstraint: ['Enabled'], RotateV: ['C0', 'C1'], RotateP: ['C0', 'C1'], Rotate: ['C0', 'C1'], HingeConstraint: ACT, PrismaticConstraint: ACT, CylindricalConstraint: ACT, BallSocketConstraint: ['Enabled'],
     RodConstraint: ['Length', 'Enabled'], RopeConstraint: ['Length', 'Enabled'], SpringConstraint: ['FreeLength', 'Stiffness', 'Damping', 'Enabled'], PointLight: LIGHT, SpotLight: LIGHT, SurfaceLight: LIGHT,
     ParticleEmitter: ['Color', 'Transparency', 'Size', 'Rate', 'Lifetime', 'Speed', 'Rotation', 'RotSpeed', 'SpreadAngle', 'Acceleration', 'Drag', 'EmissionDirection', 'Texture', 'LightEmission', 'LockedToPart', 'Enabled'],
     Beam: ['Color', 'Transparency', 'Width0', 'Width1', 'CurveSize0', 'CurveSize1', 'Segments', 'Texture', 'LightEmission', 'Enabled'], Trail: ['Color', 'Transparency', 'Lifetime', 'Texture', 'LightEmission', 'Enabled'],
-    Fire: ['Color', 'SecondaryColor', 'size_xml', 'heat_xml', 'Size', 'Heat', 'Enabled'], Smoke: ['Color', 'size_xml', 'opacity_xml', 'riseVelocity_xml', 'Size', 'Opacity', 'RiseVelocity', 'Enabled'], Sparkles: ['SparkleColor', 'Color', 'Enabled'], BillboardGui: WORLDGUI, SurfaceGui: WORLDGUI };
+    Fire: ['Color', 'SecondaryColor', 'size_xml', 'heat_xml', 'Size', 'Heat', 'Enabled'], Smoke: ['Color', 'size_xml', 'opacity_xml', 'riseVelocity_xml', 'Size', 'Opacity', 'RiseVelocity', 'Enabled'], Sparkles: ['SparkleColor', 'Color', 'Enabled'], Shirt: ['ShirtTemplate'], Pants: ['PantsTemplate'], ShirtGraphic: ['Graphic'], Sky: ['SkyboxBk', 'SkyboxDn', 'SkyboxFt', 'SkyboxLf', 'SkyboxRt', 'SkyboxUp', 'CelestialBodiesShown'], BodyColors: ['HeadColor', 'TorsoColor', 'LeftArmColor', 'RightArmColor', 'LeftLegColor', 'RightLegColor', 'HeadColor3', 'TorsoColor3', 'LeftArmColor3', 'RightArmColor3', 'LeftLegColor3', 'RightLegColor3'],
+    Humanoid: ['DisplayName', 'HipHeight', 'DisplayDistanceType', 'NameDisplayDistance', 'HealthDisplayDistance'], ColorCorrectionEffect: ['Brightness', 'Contrast', 'Saturation', 'TintColor', 'Enabled'], BlurEffect: ['Size', 'Enabled'], Atmosphere: ['Density', 'Color', 'Haze'], BloomEffect: ['Intensity', 'Size', 'Enabled'], ScreenGui: ['ZIndexBehavior'], UIGradient: ['Color', 'Transparency', 'Rotation', 'Enabled'], ViewportFrame: ['Ambient', 'LightColor'], Camera: ['CFrame', 'FieldOfView'], BillboardGui: WORLDGUI, SurfaceGui: WORLDGUI };
   ['ManualWeld', 'Snap', 'Glue', 'Motor6D', 'Motor'].forEach(function (c) { PX[c] = PX.Weld; });
   ['BodyVelocity', 'BodyPosition', 'BodyGyro', 'BodyForce', 'BodyThrust', 'BodyAngularVelocity', 'VectorForce', 'LinearVelocity', 'AngularVelocity', 'AlignPosition', 'AlignOrientation'].forEach(function (c) { PX[c] = FORCE; });
-  var FACES6 = ['Right', 'Top', 'Back', 'Left', 'Bottom', 'Front'], NAMES = { ActuatorType: ['None', 'Motor', 'Servo'], Face: FACES6, EmissionDirection: FACES6, SizingMode: ['FixedSize', 'PixelsPerStud'] }, XMLNAME = { size_xml: 'Size', heat_xml: 'Heat', opacity_xml: 'Opacity', riseVelocity_xml: 'RiseVelocity' };
+  var FACES6 = ['Right', 'Top', 'Back', 'Left', 'Bottom', 'Front'], NAMES = { DisplayDistanceType: ['Viewer', 'Subject', 'None'], ZIndexBehavior: ['Global', 'Sibling'], ActuatorType: ['None', 'Motor', 'Servo'], Face: FACES6, EmissionDirection: FACES6, SizingMode: ['FixedSize', 'PixelsPerStud'] }, XMLNAME = { size_xml: 'Size', heat_xml: 'Heat', opacity_xml: 'Opacity', riseVelocity_xml: 'RiseVelocity' };
   Object.keys(PX).forEach(function (c) { PX[c].forEach(function (k) { WANT[k] = 1; }); }); ['ChildData', 'ChildData2', 'InitialSize', 'UsePartColor'].concat(J2).forEach(function (k) { WANT[k] = 1; });
   var RAW = { AttributesSerialize: 1, ChildData: 1, ChildData2: 1 };
   function n4(v) { return Math.round(v * 1e4) / 1e4; }
   function pxOf(cls, pr) {
     var o = {}, any = false;
     (PX[cls] || []).forEach(function (k) {
-      var v = pr[k]; if (v === undefined || v === null) return; var to = XMLNAME[k] || k;
+      var v = pr[k]; if (v === undefined || v === null) return; if (cls === 'BodyColors' && typeof v === 'number') { o[k + '3'] = ['c', brickHex(v)]; any = true; return; } var to = XMLNAME[k] || k;
       if (NAMES[k]) v = NAMES[k][v]; else if (typeof v === 'number') { if (!isFinite(v)) v = v > 0 ? 1e9 : v < 0 ? -1e9 : undefined; else v = n4(v); } else if (typeof v === 'string') v = v.trim().slice(0, 256) || undefined;
       else if (v.p && v.r) v = ['cf'].concat(v.p.map(n4), v.r.map(n4)); else if (v.seq) v = [v.seq].concat(v.k.map(n4)); else if (v.r !== undefined) v = ['c', '#' + h2(v.r * 255) + h2(v.g * 255) + h2(v.b * 255)]; else if (v.r8 !== undefined) v = ['c', '#' + h2(v.r8) + h2(v.g8) + h2(v.b8)];
       else if (Array.isArray(v)) v = [v.length === 2 ? 'v2' : v.length === 3 ? 'v' : 'u'].concat(v.map(function (x) { return isFinite(x) ? n4(x) : x > 0 ? 1e9 : -1e9; })); else if (typeof v !== 'boolean') return;
@@ -92,15 +93,22 @@
     return any ? o : null;
   }
   // screen GUI properties kept for the game (see js/gui.js); enums as their names
-  var GUIP = { CellSize:'u2', CellPadding:'u2', FillDirectionMaxCells:'n', Scale:'n', GroupTransparency:'n',
-    AspectRatio:'n', DominantAxis:['Width','Height'], LayoutOrder: 'n', Size: 'u2', Position: 'u2', AnchorPoint: 'v2', BackgroundColor3: 'c', BackgroundTransparency: 'n', Visible: 'b', ZIndex: 'n', TextColor3: 'c', TextSize: 'n', TextScaled: 'b',
-    TextTransparency: 'n', TextWrapped: 'b', BorderSizePixel: 'n', BorderColor3: 'c', Rotation: 'n', Image: 's', ImageTransparency: 'n', ClipsDescendants: 'b', Text: 's', PlaceholderText: 's',
-    ClearTextOnFocus: 'b', TextXAlignment: ['Left', 'Right', 'Center'], TextYAlignment: ['Top', 'Center', 'Bottom'], DisplayOrder: 'n', ResetOnSpawn: 'b', Enabled: 'b', CornerRadius: 'u',
-    Padding: 'u', FillDirection: ['Horizontal', 'Vertical'], Thickness: 'n', Color: 'c', PaddingLeft: 'u', PaddingRight: 'u', PaddingTop: 'u', PaddingBottom: 'u', AutoButtonColor: 'b' };
+var GUIP = { Size: 'u2', Position: 'u2', AnchorPoint: 'v2', BackgroundColor3: 'c', BackgroundTransparency: 'n', Visible: 'b', ZIndex: 'n', LayoutOrder: 'n', Rotation: 'n', BorderSizePixel: 'n', BorderColor3: 'c', BorderMode: ['Outline', 'Middle', 'Inset'], ClipsDescendants: 'b', Active: 'b', SizeConstraint: ['RelativeXY', 'RelativeXX', 'RelativeYY'], AutomaticSize: ['None', 'X', 'Y', 'XY'],
+    Text: 's', TextColor3: 'c', TextSize: 'n', TextScaled: 'b', TextTransparency: 'n', TextWrapped: 'b', TextStrokeColor3: 'c', TextStrokeTransparency: 'n', RichText: 'b', LineHeight: 'n', MaxVisibleGraphemes: 'n', TextTruncate: ['None', 'AtEnd', 'SplitWord'], TextXAlignment: ['Left', 'Right', 'Center'], TextYAlignment: ['Top', 'Center', 'Bottom'], FontFace: 's', PlaceholderText: 's', PlaceholderColor3: 'c', ClearTextOnFocus: 'b', MultiLine: 'b',
+    Font: ['Legacy', 'Arial', 'ArialBold', 'SourceSans', 'SourceSansBold', 'SourceSansLight', 'SourceSansItalic', 'Bodoni', 'Garamond', 'Cartoon', 'Code', 'Highway', 'SciFi', 'Arcade', 'Fantasy', 'Antique', 'SourceSansSemibold', 'Gotham', 'GothamMedium', 'GothamBold', 'GothamBlack', 'AmaticSC', 'Bangers', 'Creepster', 'DenkOne', 'Fondamento', 'FredokaOne', 'GrenzeGotisch', 'IndieFlower', 'JosefinSans', 'Jura', 'Kalam', 'LuckiestGuy', 'Merriweather', 'Michroma', 'Nunito', 'Oswald', 'PatrickHand', 'PermanentMarker', 'Roboto', 'RobotoCondensed', 'RobotoMono', 'Sarpanch', 'SpecialElite', 'TitilliumWeb', 'Ubuntu', 'BuilderSans', 'BuilderSansMedium', 'BuilderSansBold', 'BuilderSansExtraBold'],
+    Image: 's', ImageTransparency: 'n', ImageColor3: 'c', ImageRectOffset: 'v2', ImageRectSize: 'v2', ScaleType: ['Stretch', 'Slice', 'Tile', 'Fit', 'Crop'], SliceCenter: 'u2', SliceScale: 'n', TileSize: 'u2', ResampleMode: ['Default', 'Pixelated'], CanvasSize: 'u2', CanvasPosition: 'v2', AutomaticCanvasSize: ['None', 'X', 'Y', 'XY'], ScrollBarThickness: 'n', ScrollBarImageColor3: 'c', ScrollBarImageTransparency: 'n', ScrollingEnabled: 'b', ScrollingDirection: { 1: 'X', 2: 'Y', 4: 'XY' },
+    DisplayOrder: 'n', ResetOnSpawn: 'b', Enabled: 'b', IgnoreGuiInset: 'b', AutoButtonColor: 'b', GroupTransparency: 'n', CornerRadius: 'u', Padding: 'u', PaddingLeft: 'u', PaddingRight: 'u', PaddingTop: 'u', PaddingBottom: 'u', Thickness: 'n', Color: 'c', Transparency: 'n', ApplyStrokeMode: ['Contextual', 'Border'], CellSize: 'u2', CellPadding: 'u2', FillDirectionMaxCells: 'n', FillDirection: ['Horizontal', 'Vertical'], HorizontalAlignment: ['Center', 'Left', 'Right'], VerticalAlignment: ['Center', 'Top', 'Bottom'], SortOrder: ['Name', 'Custom', 'LayoutOrder'], StartCorner: ['TopLeft', 'TopRight', 'BottomLeft', 'BottomRight'], Wraps: 'b',
+    Scale: 'n', AspectRatio: 'n', AspectType: ['FitWithinMaxSize', 'ScaleWithParentSize'], DominantAxis: ['Width', 'Height'], MinSize: 'v2', MaxSize: 'v2', MinTextSize: 'n', MaxTextSize: 'n' };
+  var STYLES = { Frame: ['Custom', 'ChatBlue', 'RobloxSquare', 'RobloxRound', 'ChatGreen', 'ChatRed', 'DropShadow'], Button: ['Custom', 'RobloxButtonDefault', 'RobloxButton', 'RobloxRoundButton', 'RobloxRoundDefaultButton', 'RobloxRoundDropdownButton'] }, FONTSIZE = [8, 9, 10, 11, 12, 14, 18, 24, 36, 48, 28, 32, 42, 60, 96];
+  WANT.Style = WANT.FontSize = 1;
   Object.keys(GUIP).forEach(function (k) { WANT[k] = 1; });
-  var GUIKEEP = /^(ScreenGui|Frame|ScrollingFrame|TextLabel|TextButton|TextBox|ImageLabel|ImageButton|UICorner|UIStroke|UIListLayout|UIPadding|UIGridLayout|UIScale|UIAspectRatioConstraint|CanvasGroup)$/;
-  function guiProps(pr) {
+  var GUIKEEP = /^(ScreenGui|Frame|ScrollingFrame|TextLabel|TextButton|TextBox|ImageLabel|ImageButton|CanvasGroup|ViewportFrame|UI(Corner|Stroke|ListLayout|Padding|GridLayout|Scale|AspectRatioConstraint|SizeConstraint|TextSizeConstraint|PageLayout|TableLayout|Gradient))$/;
+  function guiProps(pr, cls) {
     var g = {}, any = false;
+    if (pr.Style > 0) { var sn = STYLES[/Button$/.test(cls) ? 'Button' : 'Frame'][pr.Style]; if (sn) { g.Style = sn; any = true; } }
+    if (pr.TextSize === undefined && FONTSIZE[pr.FontSize] && /^Text/.test(cls)) { g.TextSize = FONTSIZE[pr.FontSize]; any = true; }
+    if (typeof pr.Color === 'object' && pr.Color && pr.Color.seq) pr = Object.assign({}, pr, { Color: undefined, Transparency: undefined }); // a UIGradient: kept with its sequences
+
     Object.keys(GUIP).forEach(function (k) {
       var v = pr[k], t = GUIP[k]; if (v === undefined || v === null) return;
       if (t === 'u2' && Array.isArray(v) && v.length === 4) v = v.map(function (x) { return Math.round(x * 1e4) / 1e4; });
@@ -110,7 +118,7 @@
       else if (t === 'n' && typeof v === 'number' && isFinite(v)) v = Math.round(v * 1e4) / 1e4;
       else if (t === 'b' && typeof v === 'boolean') v = v;
       else if (t === 's' && typeof v === 'string') v = v.slice(0, 2000);
-      else if (Array.isArray(t) && typeof v === 'number') { v = t[v]; if (!v) return; }
+      else if (typeof t === 'object' && typeof v === 'number') { v = t[v]; if (!v) return; }
       else return;
       g[k] = v; any = true;
     });
@@ -196,6 +204,8 @@
       case 0x15: for (i = 0; i < n; i++) { var nk = c.u32(), ns = []; for (var a1 = 0; a1 < nk; a1++) { ns.push(c.f32(), c.f32()); c.f32(); } out[i] = { seq: 'ns', k: ns }; } return out;
       case 0x16: for (i = 0; i < n; i++) { var ck = c.u32(), cs = []; for (var a2 = 0; a2 < ck; a2++) { cs.push(c.f32(), c.f32(), c.f32(), c.f32()); c.f32(); } out[i] = { seq: 'cs', k: cs }; } return out;
       case 0x17: for (i = 0; i < n; i++) out[i] = { seq: 'nr', k: [c.f32(), c.f32()] }; return out;
+      case 0x18: { var q4 = [floats(c, n), floats(c, n), floats(c, n), floats(c, n)]; for (i = 0; i < n; i++) out[i] = [q4[0][i], q4[1][i], q4[2][i], q4[3][i]]; return out; }
+      case 0x20: for (i = 0; i < n; i++) { var fam = c.str(), wt = c.u8() | c.u8() << 8, it = c.u8(); c.str(); out[i] = fam + '|' + wt + '|' + (it ? 'i' : ''); } return out;
       case 0x05: { var dv = new DataView(c.b.buffer, c.b.byteOffset + c.o, n * 8); for (i = 0; i < n; i++) out[i] = dv.getFloat64(i * 8, true); c.o += n * 8; return out; }
       case 0x13: return refs(c, n);
       case 0x06: { var us = floats(c, n), uo = inter(c, n); for (i = 0; i < n; i++) out[i] = [us[i], zz(uo[i])]; return out; }
@@ -248,6 +258,8 @@
     if (t === 'Color3') return { r: kid(e, 'R'), g: kid(e, 'G'), b: kid(e, 'B') };
     if (t === 'UDim2') return [kid(e, 'XS'), kid(e, 'XO'), kid(e, 'YS'), kid(e, 'YO')];
     if (t === 'UDim') return [kid(e, 'S'), kid(e, 'O')];
+    if (t === 'Rect2D') { var mn = e.getElementsByTagName('min')[0], mx = e.getElementsByTagName('max')[0]; return mn && mx ? [kid(mn, 'X'), kid(mn, 'Y'), kid(mx, 'X'), kid(mx, 'Y')] : undefined; }
+    if (t === 'Font') { var fu = e.getElementsByTagName('url')[0], fw = e.getElementsByTagName('Weight')[0], fs = e.getElementsByTagName('Style')[0]; return fu ? fu.textContent + '|' + (fw ? parseInt(fw.textContent, 10) || 400 : 400) + '|' + (fs && fs.textContent === 'Italic' ? 'i' : '') : undefined; }
     if (t === 'Vector2') return [kid(e, 'X'), kid(e, 'Y')];
     return undefined;
   }
@@ -267,7 +279,7 @@
   }
   var ASSETS = { Sound: 'sounds', Decal: 'decals', Texture: 'textures', SurfaceAppearance: 'surface looks', ParticleEmitter: 'particle effects', Animation: 'animations', Sky: 'skies', SpecialMesh: 'special meshes' };
   // kept as objects (scripts still find them), but the engine has nothing to show or do for them
-var NODRAW = { ViewportFrame: '3D frames (ViewportFrame)', VideoFrame: 'videos', Sky: 'custom skies', Shirt: 'shirts', Pants: 'pants', ShirtGraphic: 'T-shirts', Atmosphere: 'light effects', BloomEffect: 'light effects', BlurEffect: 'light effects', ColorCorrectionEffect: 'light effects', SunRaysEffect: 'light effects', DepthOfFieldEffect: 'light effects', UniversalConstraint: 'joints of other kinds (UniversalConstraint, PlaneConstraint...)', PlaneConstraint: 'joints of other kinds (UniversalConstraint, PlaneConstraint...)', LineForce: 'joints of other kinds (UniversalConstraint, PlaneConstraint...)', Torque: 'joints of other kinds (UniversalConstraint, PlaneConstraint...)' };
+var NODRAW = { VideoFrame: 'videos', SunRaysEffect: 'light effects', DepthOfFieldEffect: 'light effects', UniversalConstraint: 'joints of other kinds (UniversalConstraint, PlaneConstraint...)', PlaneConstraint: 'joints of other kinds (UniversalConstraint, PlaneConstraint...)', LineForce: 'joints of other kinds (UniversalConstraint, PlaneConstraint...)', Torque: 'joints of other kinds (UniversalConstraint, PlaneConstraint...)' };
   // services that need Roblox itself, or a server of the game's own
   var OFFLINE = { HttpService: 'web requests', MessagingService: 'messages between servers', BadgeService: 'Roblox badges', InsertService: 'loading models by id', PathfindingService: 'finding a way around walls (it goes straight)' };
   var SCRIPTS = { Script: 1, LocalScript: 1, ModuleScript: 1 };
@@ -420,7 +432,7 @@ var NODRAW = { ViewportFrame: '3D frames (ViewportFrame)', VideoFrame: 'videos',
         hour = Number.isFinite(pr.ClockTime) ? pr.ClockTime : match ? +match[1] + match[2] / 60 : undefined;
         if (Number.isFinite(hour)) a.hour = hour = (hour % 24 + 24) % 24;
       }
-      ['PrimaryPart','Part0','Part1','Attachment0','Attachment1','Adornee'].forEach(function (key) {
+      ['PrimaryPart','Part0','Part1','Attachment0','Attachment1','Adornee','CurrentCamera'].forEach(function (key) {
         var ref = pr[key];
         if (ref != null) links.push([node, key, ref.ref != null ? ref.ref : ref]);
       });
@@ -457,10 +469,11 @@ var NODRAW = { ViewportFrame: '3D frames (ViewportFrame)', VideoFrame: 'videos',
     function meshFor(o, id) { // the exported mesh of a MeshPart, or of a part's SpecialMesh
       var pr = o.props, src = null, special = null;
       if (o.cls === 'MeshPart') src = pr.MeshId || pr.MeshContent;
-      else (children[String(id)] || []).forEach(function (c) { var k = inst[c]; if (k && k.cls === 'SpecialMesh' && !special) special = k; });
+      else (children[String(id)] || []).forEach(function (c) { var k = inst[c]; if (k && /^(SpecialMesh|BlockMesh|CylinderMesh)$/.test(k.cls) && !special) special = k; });
       if (special) {
-        var mt = special.props.MeshType;
-        if (mt === 3) return { shape: 'ball' }; if (mt === 4) return { shape: 'cyl' }; if (mt === 2) return { shape: 'wedge' };
+        var mt = special.cls === 'BlockMesh' ? 6 : special.cls === 'CylinderMesh' ? 7 : special.props.MeshType, k0 = Array.isArray(special.props.Scale) ? special.props.Scale : [1, 1, 1], z0 = (pr.size || pr.Size).map(function (v, k) { return r3(Math.max(.05, Math.min(SIZE, Math.abs(v * k0[k])))); });
+        if (mt === 0) { meshes.mesh_head = meshes.mesh_head || headMesh(); var hd = Math.min(z0[0], z0[2]); return { shape: 'mesh', mesh: 'mesh_head', s: [hd, z0[1], hd] }; }
+        if (mt === 3) { var b0 = Math.min(z0[0], z0[1], z0[2]); return { shape: 'ball', s: [b0, b0, b0] }; } if (mt === 4) return { shape: 'cyl', s: z0 }; if (mt === 2) return { shape: 'wedge', s: z0 }; if (mt === 6) return k0.every(function (v) { return Math.abs(v - 1) < .01; }) ? null : { shape: 'block', s: z0 }; if (mt === 7) return { shape: 'cyl', s: [z0[1], z0[0], z0[2]], up: 1 };
         if (mt !== 5 && mt !== undefined) return null;
         src = special.props.MeshId || special.props.MeshContent;
       }
@@ -471,7 +484,8 @@ var NODRAW = { ViewportFrame: '3D frames (ViewportFrame)', VideoFrame: 'videos',
     }
     function addNode(id, parentIdx, inWorld) {
       var o = inst[id]; if (!o || id === terrainFolder || id === meshFolder) return;
-      if (DROP[o.cls] || o.cls === 'Team' || o.cls === 'Teams') return;
+      var pc = inst[o.parent && o.parent.ref !== undefined ? o.parent.ref : o.parent];
+      if ((DROP[o.cls] && !(o.cls === 'Camera' && pc && GUI.test(pc.cls))) || o.cls === 'Team' || o.cls === 'Teams') return;
       if (GUI.test(o.cls) && !GUIKEEP.test(o.cls) && !PX[o.cls]) { counts.guiOther++; }
       if (tree.length >= MAX_NODES) { counts.nodesCut++; return; }
       // the old surface joints (Snap, Glue) only matter when one of their parts can move
@@ -500,12 +514,14 @@ var NODRAW = { ViewportFrame: '3D frames (ViewportFrame)', VideoFrame: 'videos',
         if (o.cls === 'Texture') a.tile = [pr.StudsPerTileU || 2, pr.StudsPerTileV || 2, pr.OffsetStudsU || 0, pr.OffsetStudsV || 0].map(r3);
       }
       if (pr.ImageContent && !pr.Image) pr.Image = pr.ImageContent;
-      if (GUIKEEP.test(o.cls)) { var gp = guiProps(pr); if (gp) a.gui = gp; counts.gui++; }
+      if (GUIKEEP.test(o.cls)) { var gp = guiProps(pr, o.cls); if (gp) a.gui = gp; counts.gui++; }
       if (isPart(o)) {
         var q = partGeo(o, inWorld ? counts : null);
         if (q) {
           var mf = (o.cls === 'MeshPart' || o.cls === 'Part') ? meshFor(o, id) : null;
-          if (mf && mf.shape) { q.shape = mf.shape; if (mf.mesh) { q.mesh = mf.mesh; counts.meshed++; if (inWorld && o.cls === 'MeshPart') counts.approx--; } if (!q.s) q.s = [q.w, q.h, q.d]; if (mf.s) q.s = mf.s; }
+          if (mf && mf.shape) { q.shape = mf.shape; if (mf.mesh) { q.mesh = mf.mesh; counts.meshed++; if (inWorld && o.cls === 'MeshPart') counts.approx--; } if (!q.s) q.s = [q.w, q.h, q.d]; if (mf.s) { // the drawn size is the mesh's: the box around it follows
+              q.s = mf.s; var R1 = pr.CFrame.r; if (mf.up) { R1 = mul3(R1, [0, -1, 0, 1, 0, 0, 0, 0, 1]); q.r = R1.map(function (v) { return Math.round(v * 1e4) / 1e4; }); } var bx = [0, 3, 6].map(function (i) { return r3(Math.abs(R1[i]) * mf.s[0] + Math.abs(R1[i + 1]) * mf.s[1] + Math.abs(R1[i + 2]) * mf.s[2]); });
+              q.x = r3(q.x + (q.w - bx[0]) / 2); q.y = r3(q.y + (q.h - bx[1]) / 2); q.z = r3(q.z + (q.d - bx[2]) / 2); q.w = bx[0]; q.h = bx[1]; q.d = bx[2]; } }
           else if (mf && mf.missing) counts.meshMissing++;
           if (o.cls === 'UnionOperation' || o.cls === 'IntersectOperation') {
             var cd = pr.ChildData && pr.ChildData.length ? pr.ChildData : pr.ChildData2, uk = cd && cd.length ? cd.length + ':' + hashBytes(cd) + ':' + (pr.size || pr.Size).map(r3).join('x') : '', un = o.cls === 'UnionOperation' && uk ? (unions[uk] !== undefined ? unions[uk] : (unions[uk] = union(o))) : null;
@@ -630,7 +646,7 @@ var NODRAW = { ViewportFrame: '3D frames (ViewportFrame)', VideoFrame: 'videos',
     else if (counts.terrainBad) report.push('The exported terrain could not be read (' + counts.terrainBad + '). Export it again.');
     else if (counts.terrain) report.push('Terrain is inside the file in a format only Roblox can read. To bring it: open this place in Roblox Studio, run the Eggverse terrain exporter (Docs → Terrain), save, and import again. Or make terrain here with the Terrain tool.');
     if (counts.gui) report.push(counts.gui + ' GUI objects kept (ScreenGui, frames, text, buttons, text boxes, images): they show on the player\'s screen and their scripts run.');
-    if (counts.guiOther) report.push(counts.guiOther + ' GUI objects of other kinds (ViewportFrame, VideoFrame...) were left out.');
+    if (counts.guiOther) report.push(counts.guiOther + ' GUI objects of other kinds (VideoFrame...) were left out.');
     if (emptyScripts) report.push(emptyScripts + ' scripts contain only an export notice. Their server code is missing from the file.');
     if (bytecodeComments) report.push('Removed ' + bytecodeComments + ' redundant bytecode comments to make room for Lua source.');
     if (counts.scriptsSkipped) report.push(counts.scriptsSkipped + ' scripts did not fit (200 scripts, 60,000 characters each, 800,000 in all).');
@@ -649,6 +665,10 @@ var NODRAW = { ViewportFrame: '3D frames (ViewportFrame)', VideoFrame: 'videos',
     var usedM = {}; parts.forEach(function (p) { if (p.mesh) usedM[p.mesh] = 1; }); tree.forEach(function (n) { if (n.g && n.g.mesh) usedM[n.g.mesh] = 1; });
     if (Object.keys(usedM).length) { data.meshes = {}; Object.keys(usedM).forEach(function (k) { if (meshes[k]) data.meshes[k] = meshes[k]; }); }
     return { data: data, report: report, issues: issues, stats: { parts: parts.length, scripts: scripts.length, objects: tree.length, gui: counts.gui, sounds: counts.sounds, pictures: pics, anims: counts.anims, tools: counts.tools } };
+  }
+  function headMesh() { // the classic head: a cylinder with rounded edges, in a unit box
+    var P = [], I = [], N = 20, prof = [[0, -.5], [.3, -.5], [.4, -.47], [.47, -.4], [.5, -.3], [.5, .3], [.47, .4], [.4, .47], [.3, .5], [0, .5]]; prof.forEach(function (q) { for (var i = 0; i < N; i++) { var a = i / N * 2 * Math.PI; P.push(Math.round(q[0] * Math.sin(a) * 1e4) / 1e4, q[1], Math.round(q[0] * Math.cos(a) * 1e4) / 1e4); } });
+    for (var r = 0; r + 1 < prof.length; r++) for (var i = 0; i < N; i++) { var a = r * N + i, b = r * N + (i + 1) % N, c = a + N, d = b + N; if (r > 0) I.push(a, b, c); if (r + 2 < prof.length) I.push(b, d, c); else I.push(a, b, d); } return { p: P, i: I };
   }
   function hashBytes(b) { var h = 2166136261; for (var i = 0; i < b.length; i++) { h ^= b[i]; h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
   function hashStr(s) { var h = 2166136261; for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }

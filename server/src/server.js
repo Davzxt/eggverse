@@ -24,7 +24,7 @@ const zlib = require('zlib');
 const { WebSocketServer } = require('ws');
 const DB = require('./db');
 
-const VERSION = '0.12.0';
+const VERSION = '0.12.1';
 const PORT = +process.env.PORT || 8080;
 const HOST = process.env.HOST || '0.0.0.0';
 const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, '..', 'data'));
@@ -434,7 +434,7 @@ const CONTENT_ID = /^\s*(?:rbxassetid:\/\/\d+|rbxasset:\/\/[\w./-]+|https?:\/\/(
 const LUA_STR = /"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\[(=*)\[[\s\S]*?\]\1\]/g;
 const GAME_TOOLS = ['build', 'paint', 'delete', 'sword', 'blaster'], BUILD_TOOLS = ['build', 'paint', 'delete'], COMBAT_TOOLS = ['sword', 'blaster'];
 // meshes from the creator's own files (positions in a unit box, triangles as indexes)
-const MESH_KEY = /^mesh_[0-9a-z]{1,8}$/;
+const MESH_KEY = /^mesh_[0-9a-z]{1,24}$/;
 function validateMeshes(ms) {
   if (ms === undefined || ms === null) return {};
   if (typeof ms !== 'object' || Array.isArray(ms)) return 'The meshes are broken';
@@ -515,7 +515,7 @@ function validateNest(d) {
         if (Array.isArray(src.rot) && src.rot.length === 9 && src.rot.every(v => n(v,1.001))) a.rot = src.rot;
         if (src.links && typeof src.links === 'object') {
           a.links = {};
-          for (const key of ['PrimaryPart','Part0','Part1','Attachment0','Attachment1','Adornee']) {
+          for (const key of ['PrimaryPart','Part0','Part1','Attachment0','Attachment1','Adornee','CurrentCamera']) {
             const ref = src.links[key];
             if (Number.isInteger(ref) && ref >= 0 && ref < d.tree.length) a.links[key] = ref;
           }
@@ -556,7 +556,7 @@ function validateNest(d) {
         if (Array.isArray(src.grip) && src.grip.length === 12 && src.grip.every((v) => n(v, 1e4))) a.grip = src.grip;
         if (src.gui && typeof src.gui === 'object') { // screen GUI properties (see site/js/rbx-import.js)
           const g = {};
-          for (const k of Object.keys(src.gui).slice(0, 40)) {
+          for (const k of Object.keys(src.gui).slice(0, 80)) {
             if (!/^[A-Za-z0-9]{1,30}$/.test(k)) continue;
             const v = src.gui[k];
             if (typeof v === 'boolean') g[k] = v;
@@ -897,7 +897,7 @@ AD = require('./assetdelivery').create({ db, send, limited, F, now, isStaff, isO
 C = require('./community').create({ db, x, send, limited, F, notice, items, catalog, rank, isStaff, modlog, nextId, now, role, presence, nestSummary, userCard, DATA_DIR });
 
 /* ---------------- static site (optional) ---------------- */
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.txt': 'text/plain' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.txt': 'text/plain', '.wasm': 'application/wasm' };
 function serveStatic(req, res, urlPath) {
   let p; try { p = decodeURIComponent(urlPath.split('?')[0]); } catch (e) { res.writeHead(400); return res.end(); }
   if (p.endsWith('/')) p += 'index.html';
@@ -1127,7 +1127,7 @@ function onConnect(ws, nest, ip) {
       case 'exec': return onExec(p, c, m);
       case 'adminop': return onAdminOp(p, c, m);
       case 'emote': if (['wave', 'dance', 'cheer'].includes(m.e)) broadcast(c, { t: 'emote', id: p.id, e: m.e }, p, p); break;
-      case 'crack': broadcast(c, { t: 'crack', id: p.id }, p, p); break;
+      case 'crack': p.deadAt = now(); broadcast(c, { t: 'crack', id: p.id }, p, p); break;
       case 'toss': {
         const blast = m.k === 'blast' && (allow.tools || []).includes('blaster');
         if (Array.isArray(m.aim) && m.aim.length === 3 && !limited('toss:' + p.id, blast ? 6 : 4, 1000)) broadcast(c, { t: 'toss', id: p.id, aim: m.aim.map((v) => num(v, 25000)), k: blast ? 'blast' : undefined }, p, p);
@@ -1202,14 +1202,14 @@ function onChat(p, c, m) {
     if (r.flag) fileReport(null, p, r.reason === 'harm' ? 'self-harm' : 'personal-info', 'Automatic: the chat filter blocked a message', { nest: c.nest, clutch: c.idx, chat: c.chat.slice(-40) });
     return;
   }
-  broadcast(c, { t: 'chat', id: p.id, name: p.name, text: r.text }, p, p);
+  broadcast(c, { t: 'chat', id: p.id, name: p.name, text: r.text }, p, p); if (c.kid) ROOMS.chat(c, p, r.text);
 }
 
 // 10 Hz state broadcast per clutch
 setInterval(() => {
   for (const c of clutches.values()) {
     const l = []; for (const p of c.players.values()) if (p.dirty) { p.dirty = false; l.push({ id: p.id, p: p.s.p, yaw: p.s.yaw, walk: p.s.walk, air: p.s.air, emote: p.s.emote, tm: p.s.tm, eq: p.s.eq, hp: p.s.hp, cl: p.s.cl || undefined, si: p.s.si || undefined }); }
-    if (l.length) broadcast(c, { t: 'S', l });
+    if (l.length) { broadcast(c, { t: 'S', l }); if (c.kid) ROOMS.states(c, l); }
   }
 }, 100).unref();
 // drop dead connections

@@ -4,8 +4,11 @@ const assert = require('node:assert/strict');
 global.window = global.self = global;
 const fengari = (() => { try { return require('../../site/vendor/fengari-web.js'); } catch (e) { return global.fengari; } })() || global.fengari;
 require('../../site/js/lua-roblox.js');
-const Core = require('../../site/js/lua-core.js'), Physics = require('../../site/js/physics.js'), CANNON = require('../../site/vendor/cannon-es.js');
+const Core = require('../../site/js/lua-core.js'), Physics = require('../../site/js/physics.js'), RAPIER = require('../../site/vendor/rapier.js');
 const part = (id, k, x, y, z, o) => Object.assign({ id, k, name: 'P' + k, x, y, z, w: 4, h: 2, d: 4, c: '#ffffff' }, o);
+// both Lua machines must do the same: WebAssembly (what players use) and the JavaScript one kept for old browsers
+const Wasm = require('../../site/vendor/wasmoon.js').LuaWasm, WASM = require('node:path').join(__dirname, '../../site/vendor/wasmoon.wasm');
+async function play(fast) {
 const TREE = [
   { c: 'Workspace', n: 'Workspace', p: -1 }, { c: 'Part', n: 'Floor', p: 0, k: 1 }, { c: 'Part', n: 'Button', p: 0, k: 2 }, { c: 'ClickDetector', n: 'ClickDetector', p: 2 }, { c: 'Part', n: 'Crate', p: 0, k: 4 },
   { c: 'ReplicatedStorage', n: 'ReplicatedStorage', p: -1 }, { c: 'RemoteEvent', n: 'Say', p: 5 }, { c: 'RemoteFunction', n: 'Ask', p: 5 }, { c: 'Model', n: 'Tower', p: 5 }, { c: 'Part', n: 'Top', p: 8, g: { x: 0, y: 10, z: 0, w: 2, h: 2, d: 2, c: '#00ff00' } }, { c: 'StringValue', n: 'Status', p: 5, a: { v: 'idle' } },
@@ -41,8 +44,8 @@ local n, s, x, y = RS.Ask:InvokeServer(2, 3) print("answer", n, s, x, y)`;
 const SOURCES = { 13: ['Script', 'script.Parent.Activated:Connect(function() print("hammer", script.Parent.Parent.Name) end)'], 15: ['Script', MAIN], 18: ['LocalScript', CLIENT], 20: ['Script', 'script.Parent.Touched:Connect(function(h) local p = game.Players:GetPlayerFromCharacter(h.Parent) if p and not script.Parent:GetAttribute(p.Name) then script.Parent:SetAttribute(p.Name, true) print("pad", p.Name) end end)'] };
 const saved = {}; let time = 0;
 function machine(id, name) {
-  const M = { id, name, logs: [], errors: [], ops: [], parts: {}, sent: 0 }, phys = Physics.create(CANNON);
-  M.vm = Core.create(fengari, (ops) => {
+  const M = { id, name, logs: [], errors: [], ops: [], parts: {}, sent: 0 }, phys = Physics.create(RAPIER);
+  const give = (ops) => {
     phys.ops(ops);
     for (const o of ops) {
       if (o.op === 'phys') continue; M.ops.push(o);
@@ -51,7 +54,8 @@ function machine(id, name) {
       else if (o.op === 'new') M.parts[o.part.id] = o.part; else if (o.op === 'del') delete M.parts[o.id]; else if (o.op === 'place' && M.parts[o.id]) Object.assign(M.parts[o.id], o); else if (o.op === 'set' && M.parts[o.id]) M.parts[o.id][o.k] = o.v;
       else if (o.op === 'player' && o.cmd === 'damage') M.hp -= o.a;
     }
-  });
+  };
+  M.vm = fast ? Core.createWasm(fast.pop(), give, { seconds: 2 }) : Core.create(fengari, give);
   M.hp = 100; const parts = [part(1, 1, -20, -2, -20, { w: 40, d: 40 }), part(2, 2, 8, 0, 8), part(3, 4, 0, 6, 10, { loose: 1 }), part(4, 19, -10, 0, 0)]; parts.forEach((p) => { M.parts[p.id] = Object.assign({}, p); });
   phys.init(parts); M.phys = phys;
   M.vm.dispatch({ t: 'init', sync: true, wait: true, shop: [{ kind: 'pass', id: '55', name: 'VIP', price: 5 }], players: [{ id: 'me', name: 'guest', isMe: true }], teams: [], tree: TREE, parts, scripts: Object.keys(SOURCES).map((n) => ({ name: TREE[n].n, node: +n, cls: SOURCES[n][0], source: SOURCES[n][1] })) });
@@ -103,5 +107,8 @@ assert.equal(exec(B, state), 'true  3  true  true  hello'); assert.equal(exec(C,
 assert.equal(exec(C, 'local n = 0 for _, x in ipairs(workspace:GetChildren()) do if x.Name == "Tower" then n = n + 1 end end print(n, game.ReplicatedStorage.Status.Value, #game.Players.Bia:GetChildren())'), '1  idle  5');
 assert.equal(exec(C, 'print(game.Players.Bia.leaderstats.Coins.Value)'), '40');
 for (const M of [A, B, C]) assert.deepEqual(M.errors.filter((e) => !/Infinite yield/.test(e)), []);
-console.log('Shared games: replication, remotes, data, tools, late joiners, limits and a new host passed (' + Math.round(A.sent / 1024) + ' KB from the first host)');
-process.exit(0);
+const n = A.errors.length; A.vm.dispatch({ t: 'run', name: 'loop', source: 'while true do end' }); assert(/ran too long/.test(A.errors[n])); assert.equal(exec(A, 'print(1 + 1)'), '2');
+assert.equal(exec(A, 'print(os.execute, io, load, dofile, debug.getinfo, collectgarbage, string.dump)'), 'nil  nil  nil  nil  nil  nil  nil'); assert.equal(exec(A, 'print("\\0a\\"]]ção\\n" .. #"ção", 7 / 2, 2^53)').startsWith('\0a"]]ção\n5  3.5'), true);
+console.log((fast ? 'WebAssembly. ' : 'JavaScript. ') + 'Shared games: replication, remotes, data, tools, late joiners, limits and a new host passed (' + Math.round(A.sent / 1024) + ' KB from the first host)');
+}
+(async () => { await RAPIER.init(); await play([await Wasm.initialize(WASM), await Wasm.initialize(WASM), await Wasm.initialize(WASM)]); await play(null); process.exit(0); })().catch((e) => { console.error(e); process.exit(1); });

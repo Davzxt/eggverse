@@ -86,7 +86,17 @@ function create(d) {
    * The files are kept for the converted game only: they are marked `game` and left out of the asset library. */
   const RBX = process.env.EGG_RBX_ASSETS || 'https://apis.roblox.com/asset-delivery-api/v1/assetId/';
   const TEST = !!process.env.EGG_RBX_ASSETS; // tests use a fake Roblox on this machine
-  const hostOk = (l) => { try { const h = new URL(l); return TEST ? h.hostname === '127.0.0.1' : h.protocol === 'https:' && /(^|\.)rbxcdn\.com$/.test(h.hostname); } catch (e) { return false; } };
+// the file address comes in Roblox's own answer. It is usually on rbxcdn.com, but Roblox may use others: any public https
+  // host will do, never an address inside this network. The key is not sent there
+  const INSIDE = /^(0|10|127|169\.254|192\.168|172\.(1[6-9]|2\d|3[01])|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\.|^(::1?$|::ffff:|f[cd]|fe[89ab])/i;
+  async function address(l, from) {
+    let h; try { h = new URL(l, from); } catch (e) { throw new Error('Roblox answered without a file address'); }
+    if (TEST) { if (h.hostname !== '127.0.0.1') throw new Error('Roblox answered with an unknown address (' + h.hostname + ')'); return h.href; }
+    if (h.protocol === 'http:') h.protocol = 'https:';
+    if (h.protocol !== 'https:' || h.port || !/\.[a-z]{2,}$/i.test(h.hostname) || /\.(local|internal|lan|home)$/i.test(h.hostname)) throw new Error('Roblox answered with an unknown address (' + String(h.hostname || h.protocol).slice(0, 80) + ')');
+    const ips = await require('dns').promises.lookup(h.hostname, { all: true }).catch(() => []); if (!ips.length || ips.some((x) => INSIDE.test(x.address))) throw new Error('The address of the file can\'t be reached (' + h.hostname.slice(0, 80) + ')');
+    return h.href;
+  }
   async function bytes(r, max) {
     const out = []; let n = 0;
     for await (const c of r.body) { n += c.length; if (n > max) throw new Error('The file is too big'); out.push(Buffer.from(c)); }
@@ -107,8 +117,9 @@ function create(d) {
       loc = j.location || (j.locations && j.locations[0] && j.locations[0].location);
       if (!loc) throw new Error('Roblox did not give this asset');
     }
-    if (!loc || !hostOk(loc)) throw new Error('Roblox answered with an unknown address');
-    r = await get(loc, {}); // the key stays with Roblox's API: it is not sent to the file address
+    if (!loc) throw new Error('Roblox answered without a file address');
+    let at = RBX + id;
+    for (let hop = 0; hop < 4; hop++) { at = await address(loc, at); r = await get(at, {}); if (r.status < 300 || r.status >= 400) break; loc = r.headers.get('location') || ''; }
     if (!r.ok) throw new Error('The file could not be downloaded (' + r.status + ')');
     return bytes(r, 12e6);
   }

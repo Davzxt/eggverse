@@ -1,7 +1,7 @@
 /* Eggverse Lua host: starts the script Worker for a Nest and applies what scripts ask for to the game. */
 (function (G) {
   'use strict';
-  var worker = null, A = null, watched = {}, touching = {}, stats = {}, tickT = 0, ready = false, queue = [];
+  var worker = null, A = null, watched = {}, touching = {}, stats = {}, tickT = 0, busy = 0, owed = 0, ready = false, queue = [];
   function post(m) { if (!worker) return; if (!ready && m.t !== 'init') { if (queue.length < 200) queue.push(m); return; } worker.postMessage(m); }
   function lid(a) { return String(a.luaId || a.id); }
   function pinfo(a) { return { id: lid(a), name: a.name, isMe: !!a.isMe, bot: !!a.bot, x: a.p[0], y: a.p[1], z: a.p[2], team: a.team ? { name: a.team.name, color: a.team.color } : null }; }
@@ -20,6 +20,7 @@
         var m = e.data;
         try {
           if (m.t === 'out') apply(m.ops);
+          if (m.t === 'tock') { busy = 0; return; }
           if (m.t === 'beat' && A.beat) A.beat();
           if (m.t === 'progress' && A.progress) A.progress(m.message);
           if (m.t === 'initialized' && A.initialized) A.initialized(m.error);
@@ -45,7 +46,7 @@
     run: function (source, name, by, mine) { source = luau(source); modulesFor(source).then(function (mods) { post({ t: 'run', source: source, name: name || 'Executor', by: by || '', mine: !!mine, modules: mods }); }); },
     tick: function (dt, time, actors) {
       if (!worker) return;
-      tickT -= dt;
+      tickT -= dt; owed += dt;
       // touches: local actors overlapping watched parts (sent once when the touch starts)
       var ids = Object.keys(watched);
       if (ids.length) actors.forEach(function (a) {
@@ -57,8 +58,10 @@
           touching[k] = hit;
         });
       });
-      if (tickT > 0) return; tickT = .05;
-      post({ t: 'tick', dt: .05, time: time, players: actors.map(function (a) { return { id: lid(a), x: a.p[0], y: a.p[1], z: a.p[2], health: a.hp, direction: a.direction, airborne: !!a.air, climbing: !!a.climbing, vy: a.v[1], speed: Math.hypot(a.v[0], a.v[2]), dead: !!a.dead }; }) });
+      // one tick at a time: when the scripts are behind, the missed time goes in the next one instead of queueing up
+      if (tickT > 0 || (busy && performance.now() - busy < 15000)) return; tickT = Math.max(0, tickT + 1 / 30);
+      var step = Math.min(.25, owed); owed = 0; if (ready) busy = performance.now();
+      post({ t: 'tick', dt: step, time: time, players: actors.map(function (a) { return { id: lid(a), x: a.p[0], y: a.p[1], z: a.p[2], health: a.hp, direction: a.direction, airborne: !!a.air, climbing: !!a.climbing, vy: a.v[1], speed: Math.hypot(a.v[0], a.v[2]), dead: !!a.dead }; }) });
     },
     // shared games: messages of the room ({ t: 'net' | 'rp' | 'ds' | 'receipt' | 'pass' })
     room: function (m) { if (m.t === 'rp' && !m.from) m = { t: 'rp', d: tidy(m.d) }; post(m); },
@@ -205,12 +208,12 @@
   function apply(ops) {
     var dirty = false;
     // parts changed by scripts are drawn every frame instead of being baked into the static world mesh
-    function dyn(b) { if (b.dynamic) return; b.dynamic = 1; b.hidden = 1; A.addDynamic(b); dirty = true; }
+    function dyn(b) { b._ch = performance.now(); if (b.dynamic) return; b.dynamic = 1; b.hidden = 1; A.addDynamic(b); dirty = true; }
     ops.forEach(function (o) {
       if (!o) return;
       switch (o.op) {
         case 'log': A.log(String(o.text).slice(0, 300), false); break;
-        case 'error': A.log((o.script ? o.script + ': ' : '') + String(o.text).slice(0, 300), true); break;
+        case 'error': A.log((o.script ? o.script + ': ' : '') + String(o.text).slice(0, 300), true, !!o.warn); break;
         case 'watch': watched[o.id] = 1; break;
         case 'set': { var b = A.partById(o.id); if (!b) break; if (o.k === 'c') { b.hexc = o.v; b.c = G.ShellEngine.hex(o.v); dyn(b); } else if (o.k === 'noCollide') { b.ghost = !!o.v; if (A.solidChanged) A.solidChanged(b); } else if (o.k === 'invisible') { b.invis = !!o.v; b.hidden = b.invis || !!b.dynamic; if (!b.dynamic) dirty = true; } else if (o.k === 'kill') b.kill = !!o.v; else if (o.k === 'name') b.name = o.v; else if (o.k === 'alpha') { b.alpha = o.v; dyn(b); } else if (o.k === 'climb') b.climb = !!o.v; break; }
         case 'move': case 'resize': { var m = A.partById(o.id); if (!m) break; m.x = o.x; m.y = o.y; m.z = o.z; if (o.op === 'resize') { m.w = o.w; m.h = o.h; m.d = o.d; } delete m._o; dyn(m); break; }
@@ -226,6 +229,7 @@
         case 'promptdel': if (A.promptDel) A.promptDel(o.id); break;
         case 'decal': if (A.decal) A.decal(o); break;
         case 'fx': if (A.fx) A.fx(o); break;
+        case 'ranim': if (A.rigAnim) A.rigAnim(o); break;
         case 'gui3': if (A.gui3) A.gui3(o); break;
         case 'net': if (A.netSend) A.netSend({ t: 'rp', to: o.to, d: o.d }); break;
         case 'ds': if (A.ds) A.ds(o); break;
