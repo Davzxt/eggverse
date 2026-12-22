@@ -47,7 +47,8 @@
 <li><b>Meshes</b> (MeshParts and SpecialMeshes) keep their shape when you run the mesh exporter first (see <a href="#meshes">Meshes</a>). Without it they are boxes of the same size.</li>
 <li><b>Seats and VehicleSeats</b>: touch one to sit, jump to get up. In a VehicleSeat the move keys set <code>Throttle</code> and <code>Steer</code> for the game's scripts. <code>Seat.Occupant</code>, <code>Seat:Sit()</code>, <code>Humanoid.Sit</code>, <code>Humanoid.SeatPart</code> and <code>Humanoid.Seated</code> work.</li>
 <li><b>Tools</b> show a picture of their parts in the hotbar. To use your own picture, upload it in the Executor's Assets tab and put its id (<code>ast_...</code>) in the tool's <code>TextureId</code>.</li>
-<li><b>Terrain</b> comes along when you run the exporter first (see <a href="#terrain">Terrain</a>).</li>
+<li><b>Terrain</b> comes along by itself, the new kind and the old blocky one (see <a href="#terrain">Terrain</a>).</li>
+<li><b>Meshes</b> change only the look of a part. Scripts can change them, and the Grip of a tool, while the game runs.</li>
 <li><b>Screen GUIs</b> in StarterGui come along and show on each player's screen (see <a href="#gui">Screen GUIs</a>).</li>
 <li><b>Animations</b> saved in the file (KeyframeSequences) play on the Eggo with <code>Humanoid:LoadAnimation</code>.</li>
 <li><b>Sounds, decals, textures, meshes and animations</b> are only ids inside a place. Open <b>Assets &gt; Game Assets</b> in Studio to bring them.</li></ul>
@@ -68,7 +69,7 @@
 <h2 class="ph" id="terrain">Terrain</h2><div class="box"><div class="in">
 <p>Eggverse terrain is made of blocks of 4 studs (or 1, 2 or 8), in 22 materials: grass, ground, sand, rock, water, snow, mud, ice, slate, concrete, brick, asphalt, basalt, lava, sandstone, salt, limestone, pavement, leafy grass, cobblestone, wood planks and glacier. Water can be swum in (Space goes up). Lava cracks Eggos.</p>
 <p><b>Make it in Studio:</b> pick the <b> Terrain</b> tool. Add, Remove or Paint with a brush, choose the material and size, or press <b>Generate</b> for hills or a flat ground.</p>
-<p><b>Bring it from Roblox Studio:</b> Roblox saves terrain in a format that isn't public, so the file can't be read directly. Instead:</p>
+<p><b>From Roblox:</b> the converter reads it from the place file, as blocks of 4 studs. If the converter says that it could not be read (places with Expanded Terrain keep it outside the file):</p>
 <ol><li>Open your place in Roblox Studio and paste the <a href="/tools/eggverse-terrain-export.lua" download>Eggverse terrain exporter</a> in the Command Bar, then press Enter.</li>
 <li>It reads the terrain around the center (1024 × 384 × 1024 studs). For another area, add a Part named <code>EggverseTerrainBounds</code> that covers it before you run it.</li>
 <li>It makes a folder <code>EggverseTerrain</code> in Workspace. Save the place and import the file into Eggverse Studio as usual.</li></ol></div></div>

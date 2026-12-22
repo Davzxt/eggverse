@@ -93,7 +93,7 @@
       teams: (set.teams || []).slice(0, 8),
       tree: data.tree || null, anims: data.anims || [], sounds: data.sounds || {}, assets: data.assets || {}, gear: set.gear || 0,
       // a game from Roblox runs its server Scripts once for the whole room (js/lua-sync.js); other Nests run them for each player
-      sync: !!(data.tree && data.tree.length) && set.sync !== false, shop: set.shop || [], places: set.places || {},
+      sync: !!(data.tree && data.tree.length) && set.sync !== false, shop: set.shop || [], places: set.places || {}, terrain: set.terrain || null,
       build: function () {
         var boxes = boxesOf(data), spawns = boxes.filter(function (b) { return b.spawn; });
         function at(b) { return { p: [b.x + b.w / 2, b.y + b.h + .05, b.z + b.d / 2], yaw: b.yaw != null ? b.yaw : null }; }

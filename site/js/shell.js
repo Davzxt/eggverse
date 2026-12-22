@@ -182,12 +182,12 @@
   function decalGeo(face, shape, mesh) {
     if (mesh === 'mesh_head') return face === 5 ? DECALGEO.head || (DECALGEO.head = headDecal()) : null;
     var key = face + (shape || 'block'); if (DECALGEO[key] !== undefined) return DECALGEO[key];
-    if (shape === 'ball' || shape === 'mesh' || shape === 'cwedge' || (shape === 'cyl' && face !== 0 && face !== 3) || (shape === 'wedge' && face === 5)) return (DECALGEO[key] = null);
+    if (shape === 'ball' || shape === 'mesh' || shape === 'cwedge' || shape === 'ellip' || (shape === 'vcyl' && face !== 1 && face !== 4) || (shape === 'cyl' && face !== 0 && face !== 3) || (shape === 'wedge' && face === 5)) return (DECALGEO[key] = null);
     // outward normal, and the picture's up; its right side is -normal x up
     var n = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [-1, 0, 0], [0, -1, 0], [0, 0, -1]][face], up = face === 1 || face === 4 ? [0, 0, -1] : [0, 1, 0];
     var ri = [up[1] * n[2] - up[2] * n[1], up[2] * n[0] - up[0] * n[2], up[0] * n[1] - up[1] * n[0]];
     var pts = [[0, 1], [1, 1], [1, 0], [0, 0]]; // u, v: bottom left, bottom right, top right, top left
-    if (shape === 'cyl') { pts = []; for (var k = 0; k < 24; k++) pts.push([.5 + .5 * Math.cos(k / 12 * Math.PI), .5 - .5 * Math.sin(k / 12 * Math.PI)]); }
+    if (shape === 'cyl' || shape === 'vcyl') { pts = []; for (var k = 0; k < 24; k++) pts.push([.5 + .5 * Math.cos(k / 12 * Math.PI), .5 - .5 * Math.sin(k / 12 * Math.PI)]); }
     if (shape === 'wedge' && (face === 0 || face === 3)) pts = pts.filter(function (q) { return !(q[1] === 0 && ri[2] * (q[0] - .5) < 0); }); // no corner above the low end
     var P = [], T = [], N = [], I = [];
     pts.forEach(function (q) {
@@ -199,12 +199,25 @@
     return (DECALGEO[key] = { P: P, N: N, T: T, I: I });
   }
   function decalSize(b, face) { var s = b.s || [b.w, b.h, b.d]; return face === 0 || face === 3 ? [s[2], s[1]] : face === 1 || face === 4 ? [s[0], s[2]] : [s[0], s[1]]; }
+  function headMesh() { // the classic head: a cylinder with rounded edges, in a unit box
+    var P = [], I = [], N = 20, prof = [[0, -.5], [.3, -.5], [.4, -.47], [.47, -.4], [.5, -.3], [.5, .3], [.47, .4], [.4, .47], [.3, .5], [0, .5]]; prof.forEach(function (q) { for (var i = 0; i < N; i++) { var a = i / N * 2 * Math.PI; P.push(Math.round(q[0] * Math.sin(a) * 1e4) / 1e4, q[1], Math.round(q[0] * Math.cos(a) * 1e4) / 1e4); } });
+    for (var r = 0; r + 1 < prof.length; r++) for (var i = 0; i < N; i++) { var a = r * N + i, b = r * N + (i + 1) % N, c = a + N, d = b + N; if (r > 0) I.push(a, b, c); if (r + 2 < prof.length) I.push(b, d, c); else I.push(a, b, d); } return { p: P, i: I };
+  }
+  (function () { var h = headMesh(); addMesh('mesh_head', h.p, h.i); })();
   function hasMesh(key) { return !!(key && GEO[key] && GEO[key].user); }
   function shaped(b) { return !!((b.shape && b.shape !== 'block') || b.r); }
   function partMatrix(b) {
     var s = b.s || [b.w, b.h, b.d], r = b.r || [1, 0, 0, 0, 1, 0, 0, 0, 1];
     var R = [r[0], r[3], r[6], 0, r[1], r[4], r[7], 0, r[2], r[5], r[8], 0, 0, 0, 0, 1];
-    var base = M.chain(M.T(b.x + b.w / 2, b.y + b.h / 2, b.z + b.d / 2), R), mesh = 'cube', m;
+    var base = M.chain(M.T(b.x + b.w / 2, b.y + b.h / 2, b.z + b.d / 2), R), v = b.v;
+    if (v) return shapeMatrix(M.chain(base, M.T(v.o[0], v.o[1], v.o[2])), v.shape, v.s, v.mesh);
+    return shapeMatrix(base, b.shape, s, b.mesh);
+  }
+  // a shape of size s in the space of base (also for tools held in the hand)
+  function shapeMatrix(base, shape, s, key) {
+    var mesh = 'cube', m, b = { shape: shape, mesh: key };
+    if (shape === 'ellip') return { mesh: 'sphere', m: M.chain(base, M.S(s[0], s[1], s[2])) };
+    if (shape === 'vcyl') return { mesh: 'cyl', m: M.chain(base, M.S(s[0], s[1], s[2])) };
     if (b.shape === 'ball') { var k = Math.min(s[0], s[1], s[2]); m = M.chain(base, M.S(k, k, k)); mesh = 'sphere'; }
     else if (b.shape === 'cyl') { var dd = Math.min(s[1], s[2]); m = M.chain(base, M.RZ(Math.PI / 2), M.S(dd, s[0], dd)); mesh = 'cyl'; }
     else if (b.shape === 'wedge') { m = M.chain(base, M.S(s[0], s[1], s[2]), M.RY(Math.PI)); mesh = 'wedge'; }
@@ -482,10 +495,10 @@
       var on = false, u = PIC.u, cache = null, bound = null;
       for (var i = 0; i < list.length; i++) {
         var q = list[i], b = q.b; if (!b || b.gone || (b.invis && !q.cv) || (b.hidden && !b.dynamic && !q.cv)) continue;
-        var far = Math.max(b.w, b.h, b.d), dx = b.x + b.w / 2 - EYE[0], dy = b.y + b.h / 2 - EYE[1], dz = b.z + b.d / 2 - EYE[2];
-        if (dx * dx + dy * dy + dz * dz > Math.pow(sky.fogFar + far, 2) || !boxVisible(VP, [b.x, b.y, b.z], [b.x + b.w, b.y + b.h, b.z + b.d])) continue;
+        var V = b.v, ex = V ? Math.max(V.s[0], V.s[1], V.s[2]) : 0, far = Math.max(b.w, b.h, b.d) + ex, dx = b.x + b.w / 2 - EYE[0], dy = b.y + b.h / 2 - EYE[1], dz = b.z + b.d / 2 - EYE[2];
+        if (dx * dx + dy * dy + dz * dz > Math.pow(sky.fogFar + far, 2) || !boxVisible(VP, [b.x - ex, b.y - ex, b.z - ex], [b.x + b.w + ex, b.y + b.h + ex, b.z + b.d + ex])) continue;
         var t = q.cv ? screenTex(q) : pic(q.url), g, key; if (!t) continue;
-        if (q.mesh) { key = b.mesh; g = GEO[key]; if (!g || !g.T) continue; key = 'm' + key; } else { g = decalGeo(q.face, b.shape, b.mesh); key = q.face + (b.mesh === 'mesh_head' ? 'head' : b.shape || 'block'); if (!g) continue; }
+        var shp = V ? V.shape : b.shape, mk = V ? V.mesh : b.mesh; if (q.mesh) { key = q.gk || mk; g = GEO[key]; if (!g || !g.T) continue; key = 'm' + key; } else { g = decalGeo(q.face, shp, mk); key = q.face + (mk === 'mesh_head' ? 'head' : shp || 'block'); if (!g) continue; }
         if (!on) {
           on = true; gl.useProgram(PIC.p); gl.enableVertexAttribArray(0); gl.enableVertexAttribArray(1); gl.enableVertexAttribArray(2); gl.disableVertexAttribArray(3);
           gl.uniformMatrix4fv(u.uVP, false, VP); gl.uniform3fv(u.uEye, EYE); gl.uniform2f(u.uFog, sky.fogNear, sky.fogFar); gl.uniform3fv(u.uFogC, sky.horizon); gl.uniform3fv(u.uSun, sky.sun); gl.uniform1f(u.uAmb, sky.ambient); setLamps(u);
@@ -494,7 +507,7 @@
         var B = picBuf(key, g);
         if (cache !== B) { cache = B; gl.bindBuffer(gl.ARRAY_BUFFER, B.p); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0); gl.bindBuffer(gl.ARRAY_BUFFER, B.nb); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0); gl.bindBuffer(gl.ARRAY_BUFFER, B.t); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 0, 0); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, B.i); }
         if (bound !== t) { bound = t; gl.bindTexture(gl.TEXTURE_2D, t); }
-        var pmx = q.m || partMatrix({ x: b.x, y: b.y, z: b.z, w: b.w, h: b.h, d: b.d, r: b.r, s: b.s }).m; if (b.pose && !q.m) pmx = M.mul(b.pose, pmx); gl.uniformMatrix4fv(u.uM, false, pmx);
+        var pmx = q.m || partMatrix({ x: b.x, y: b.y, z: b.z, w: b.w, h: b.h, d: b.d, r: b.r, s: b.s, v: V && { shape: 'block', s: V.s, o: V.o } }).m; if (b.pose && !q.m) pmx = M.mul(b.pose, pmx); gl.uniformMatrix4fv(u.uM, false, pmx);
         if (q.uv) gl.uniform4f(u.uTile, q.uv[2], q.uv[3], q.uv[0], q.uv[1]); else if (q.tile && !q.mesh) { var z = decalSize(b, q.face); gl.uniform4f(u.uTile, z[0] / q.tile[0], z[1] / q.tile[1], (q.tile[2] || 0) / q.tile[0], (q.tile[3] || 0) / q.tile[1]); } else gl.uniform4f(u.uTile, 1, 1, 0, 0);
         gl.uniform1f(u.uLit, q.cv ? 0 : 1); gl.uniform1f(u.uClip, q.tile || q.mesh ? 0 : 1); gl.uniform3fv(u.uTint, q.c || [1, 1, 1]);
         gl.uniform1f(u.uAlpha, (q.alpha == null ? 1 : q.alpha) * (q.mesh && b.alpha != null ? b.alpha : 1)); gl.drawElements(gl.TRIANGLES, B.n, gl.UNSIGNED_SHORT, 0);
@@ -511,7 +524,7 @@
       var cells = {}, fresh = {}, old = byCell, out = []; function cellOf(b) { return (b.w > 300 || b.d > 300) ? 'big' : Math.floor((b.x + b.w / 2) / 96) + ',' + Math.floor((b.z + b.d / 2) / 96); }
       boxes.forEach(function (b) {
         if (b.hidden || b.glassy) return; var k = cellOf(b), q = cells[k] || (cells[k] = { l: [], h: 0 }), r = b.r, s = b.s, c = b.c;
-        q.l.push(b); q.h = (q.h * 31 + b.x * 7.13 + b.y * 13.7 + b.z * 3.31 + b.w * 5.9 + b.h * 2.3 + b.d * 1.7 + c[0] * 911 + c[1] * 577 + c[2] * 353 + (b.mt || 0) * 17 + (b.smooth ? 41 : 0) + (b.lava ? 43 : 0) + (b.grid ? 47 : 0) + (r ? r[0] * 101 + r[1] * 103 + r[3] * 107 + r[4] * 109 + r[6] * 113 + r[8] * 127 : 0) + (s ? s[0] * 131 + s[1] * 137 + s[2] * 139 : 0) + (b.shape ? b.shape.charCodeAt(0) * 149 + b.shape.length : 0) + (b.mesh ? b.mesh.length * 151 + b.mesh.charCodeAt(b.mesh.length - 1) + (GEO[b.mesh] ? 157 : 0) : 0)) % 1e9;
+        q.l.push(b); q.h = (q.h * 31 + b.x * 7.13 + b.y * 13.7 + b.z * 3.31 + b.w * 5.9 + b.h * 2.3 + b.d * 1.7 + c[0] * 911 + c[1] * 577 + c[2] * 353 + (b.mt || 0) * 17 + (b.smooth ? 41 : 0) + (b.v ? b.v.n * 1.37 : 0) + (b.lava ? 43 : 0) + (b.grid ? 47 : 0) + (r ? r[0] * 101 + r[1] * 103 + r[3] * 107 + r[4] * 109 + r[6] * 113 + r[8] * 127 : 0) + (s ? s[0] * 131 + s[1] * 137 + s[2] * 139 : 0) + (b.shape ? b.shape.charCodeAt(0) * 149 + b.shape.length : 0) + (b.mesh ? b.mesh.length * 151 + b.mesh.charCodeAt(b.mesh.length - 1) + (GEO[b.mesh] ? 157 : 0) : 0)) % 1e9;
       });
       Object.keys(cells).forEach(function (k) {
         var q = cells[k], was = old[k]; if (was && was.h === q.h && was.n === q.l.length) { fresh[k] = was; delete old[k]; } else { chunks = []; bake(q.l); fresh[k] = { h: q.h, n: q.l.length, c: chunks }; }
@@ -530,9 +543,9 @@
       list.forEach(function (e) {
         var b = e.b;
         if (e.k !== cell) { if (vc > 4000) flush(); cell = e.k; }
-        var col = b.c, tris = shaped(b) ? partTris(b) : null;
+        var col = b.c, tris = shaped(b) || b.v ? partTris(b) : null;
         if (vc + (tris ? tris.length * 3 : 24) > LIM) flush();
-        var ex = tris ? Math.max(b.w, b.h, b.d) * .9 : 0; // a turned part can reach outside its box a little
+        var ex = tris ? Math.max(b.w, b.h, b.d) * .9 + (b.v ? Math.max(b.v.s[0], b.v.s[1], b.v.s[2]) + Math.abs(b.v.o[0]) + Math.abs(b.v.o[1]) + Math.abs(b.v.o[2]) : 0) : 0; // a turned part can reach outside its box a little
         lo = [Math.min(lo[0], b.x - ex), Math.min(lo[1], b.y - ex), Math.min(lo[2], b.z - ex)]; hi = [Math.max(hi[0], b.x + b.w + ex), Math.max(hi[1], b.y + b.h + ex), Math.max(hi[2], b.z + b.d + ex)];
         if (tris) {
           tris.forEach(function (t) {
@@ -675,7 +688,7 @@
       faces = [];
       boxes.forEach(function (b) {
         if (b.hidden || b.glassy) return;
-        if (shaped(b)) { partTris(b).forEach(function (t) { var n = M.norm([t.n[0][0] + t.n[1][0] + t.n[2][0], t.n[0][1] + t.n[1][1] + t.n[2][1], t.n[0][2] + t.n[1][2] + t.n[2][2]]); faces.push({ p: t.p, n: n, c: b.lava ? [1, .35, .05] : b.c, lava: b.lava }); }); return; }
+        if (shaped(b) || b.v) { partTris(b).forEach(function (t) { var n = M.norm([t.n[0][0] + t.n[1][0] + t.n[2][0], t.n[0][1] + t.n[1][1] + t.n[2][1], t.n[0][2] + t.n[1][2] + t.n[2][2]]); faces.push({ p: t.p, n: n, c: b.lava ? [1, .35, .05] : b.c, lava: b.lava }); }); return; }
         boxFaces(b, faces);
       });
     };
@@ -791,5 +804,5 @@
     return best;
   }
 
-  G.ShellEngine = { version: '0.6.0', create: create, M: M, hex: hex, css: css, rayBoxes: rayBoxes, DEFAULT_SKY: DEFAULT_SKY, shaped: shaped, partMatrix: partMatrix, addMesh: addMesh, hasMesh: hasMesh, decalGeo: decalGeo, boxVisible: boxVisible };
+  G.ShellEngine = { version: '0.6.0', create: create, M: M, hex: hex, css: css, rayBoxes: rayBoxes, DEFAULT_SKY: DEFAULT_SKY, shaped: shaped, partMatrix: partMatrix, shapeMatrix: shapeMatrix, addMesh: addMesh, hasMesh: hasMesh, decalGeo: decalGeo, boxVisible: boxVisible };
 })(window);

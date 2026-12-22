@@ -45,7 +45,7 @@ window.EggUserNests.ready().then(function () {
     regMeshes(p.data.meshes);
     proj = p; parts = p.data.parts; undoS = []; redoS = []; sel = null; curScript = null; terrainLoad((p.data.settings || {}).terrain || null);
     node = null; openN = { s0: 1 }; $('ptitle').textContent = p.title || 'Untitled'; if (parts.length) $('conv').hidden = true;
-    document.title = (p.title || 'Untitled') + ' · Eggverse Studio'; looks = {}; loadLooks();
+    document.title = (p.title || 'Untitled') + ' · Eggverse Studio'; loadLooks();
     eng.setSky(window.EggNests.SKIES[(p.data.settings || {}).sky] || window.EggNests.SKIES.day);
     $('home').hidden = true; $('editor').hidden = true; unsaved = false; $('saved').textContent = 'Saved';
     var bb = UN.bounds(UN.boxesOf(p.data)); cam.target = bb.c.slice(); cam.dist = Math.min(160, bb.r * 1.6); cam.yaw = .7; cam.pitch = .55;
@@ -80,7 +80,7 @@ window.EggUserNests.ready().then(function () {
       try {
         var o = JSON.parse(r.result); if (!o || !o.data || !Array.isArray(o.data.parts)) throw new Error('not a .nest file');
         o.data.parts = o.data.parts.filter(function (p) { return p && isFinite(p.x) && isFinite(p.y) && isFinite(p.z) && p.w > 0 && p.h > 0 && p.d > 0 && /^#[0-9a-f]{6}$/i.test(p.c); }).slice(0, 50000);
-        o.data.scripts = (o.data.scripts || []).filter(function (s) { return s && typeof s.source === 'string'; }).slice(0, 200).map(function (s) { var q = { name: String(s.name || 'Script').slice(0, 40), source: s.source.slice(0, 60000) }; if (s.cls) q.cls = s.cls; if (s.node != null) q.node = s.node; return q; });
+        o.data.scripts = (o.data.scripts || []).filter(function (s) { return s && typeof s.source === 'string'; }).slice(0, 1000).map(function (s) { var q = { name: String(s.name || 'Script').slice(0, 40), source: s.source.slice(0, 60000) }; if (s.cls) q.cls = s.cls; if (s.node != null) q.node = s.node; return q; });
         var p = { id: uid(), title: String(o.title || 'Imported Nest').slice(0, 40), desc: String(o.desc || '').slice(0, 300), tag: o.tag || 'Other', color: /^#[0-9a-f]{6}$/i.test(o.color) ? o.color : '#1fa39a', data: o.data, created: Date.now(), updated: Date.now() };
         store = UN.projects(); store.projects[p.id] = p; UN.saveProjects(store); openProject(p);
       } catch (e) { toast('Could not import: ' + e.message); }
@@ -177,7 +177,7 @@ window.EggUserNests.ready().then(function () {
           add.forEach(function (p) { p.x += Math.round(t[0]); p.z += Math.round(t[2]); delete p.spawn; parts.push(p); });
           // a model added to an open project: its objects join the tree (Workspace and StarterPack)
           mergeTree(res.data, add);
-          res.data.scripts.forEach(function (s) { if (proj.data.scripts.length < 200) proj.data.scripts.push(s); });
+          res.data.scripts.forEach(function (s) { if (proj.data.scripts.length < 1000) proj.data.scripts.push(s); });
           dirtyStatic = true; renderExplorer(); renderScripts(); markUnsaved(); $('home').hidden = true; $('conv').hidden = true; loadLooks();
           out('Added model "' + base + '": ' + add.length + ' parts' + (add.length < res.data.parts.length ? ' (the Nest is full at 50,000)' : '') + '.');
         } else {
@@ -198,15 +198,11 @@ window.EggUserNests.ready().then(function () {
   function resize() { var r = cv.getBoundingClientRect(), d = Math.min(1.5, window.devicePixelRatio || 1); eng.resize(Math.max(1, Math.round(r.width * d)), Math.max(1, Math.round(r.height * d))); }
   addEventListener('resize', resize);
   function camEye() { var cp = Math.cos(cam.pitch); return [cam.target[0] + Math.sin(cam.yaw) * cp * cam.dist, cam.target[1] + Math.sin(cam.pitch) * cam.dist, cam.target[2] + Math.cos(cam.yaw) * cp * cam.dist]; }
-  function boxes() { return parts.map(function (p, i) { var b = { x: p.x, y: p.y, z: p.z, w: p.w, h: p.h, d: p.d, c: hex(p.c), i: i }; if (p.lava) b.lava = 1; if (p.smooth || p.water) b.smooth = 1; if (p.invisible) b.hidden = 1; if (p.shape && p.shape !== 'block') b.shape = p.shape; if (p.mesh) b.mesh = p.mesh; if (p.r) b.r = p.r; if (p.s) b.s = p.s; if (p.k != null) b.k = p.k; if (p.mt) b.mt = p.mt; if (p.alpha != null && p.alpha < .97 && !p.invisible) { b.alpha = Math.max(.12, p.alpha); b.glassy = 1; } var L = p.k != null && looks[p.k]; if (L && (!p.shape || p.shape === 'mesh' || p.shape === 'block')) { b.shape = 'mesh'; b.mesh = L.mesh; b.s = L.s; } return b; }).concat(tBoxes); }
-  // the linked files, shown in the view: meshes by part key (the project itself keeps its own shapes), pictures by the engine
-  var looks = {};
+  function boxes() { return parts.map(function (p, i) { var b = { x: p.x, y: p.y, z: p.z, w: p.w, h: p.h, d: p.d, c: hex(p.c), i: i }; if (p.lava) b.lava = 1; if (p.smooth || p.water) b.smooth = 1; if (p.invisible) b.hidden = 1; if (p.shape && p.shape !== 'block') b.shape = p.shape; if (p.mesh) b.mesh = p.mesh; if (p.r) b.r = p.r; if (p.s) b.s = p.s; if (p.k != null) b.k = p.k; if (p.mt) b.mt = p.mt; if (p.alpha != null && p.alpha < .97 && !p.invisible) { b.alpha = Math.max(.12, p.alpha); b.glassy = 1; } return b; }).concat(tBoxes); }
+  // the linked files, shown in the view
   function loadLooks() {
-    var p = proj; if (!p || !CFG.server || !Object.keys(p.data.assets || {}).length) { dirtyStatic = true; return; }
-    AS.loadMine(true).catch(function () {}).then(function () {
-      var c = { assets: p.data.assets, tree: (p.data.tree || []).map(function (n) { return n.g ? Object.assign({}, n, { g: null }) : n; }), parts: parts.filter(function (q) { return q.k != null; }).map(function (q) { return { k: q.k, w: q.w, h: q.h, d: q.d, s: q.s }; }) };
-      return AS.applyMeshes(c).then(function () { if (proj !== p) return; looks = {}; c.parts.forEach(function (q) { if (/^ad/.test(q.mesh || '')) looks[q.k] = q; }); dirtyStatic = true; });
-    });
+    var p = proj; dirtyStatic = true; if (!p || !CFG.server || !Object.keys(p.data.assets || {}).length) return;
+    AS.loadMine(true).catch(function () {}).then(function () { return AS.loadMeshes(p.data); }).then(function () { if (proj === p) dirtyStatic = true; });
   }
   /* ---------------- terrain (voxels of 4 studs, see js/terrain.js) ---------------- */
   var TR = window.EggTerrain, tv = null, tset = null, tBoxes = [], tDirty = false, tMat = 1, tSize = 3, tMode = 'add';
@@ -280,7 +276,7 @@ window.EggUserNests.ready().then(function () {
       if (keys.KeyE) cam.target[1] += sp; if (keys.KeyQ) cam.target[1] -= sp;
     }
     if (!proj) return;
-    if (dirtyStatic) { cache = boxes(); eng.setStatic(cache); eng.pictures = AS.pictures(proj.data, cache); dirtyStatic = false; }
+    if (dirtyStatic) { cache = boxes(); AS.dress(proj.data, cache, function () { dirtyStatic = true; }); eng.setStatic(cache); eng.pictures = AS.pictures(proj.data, cache); dirtyStatic = false; }
     var list = [];
     cache.forEach(function (b) { if (b.glassy && !b.terrain) { var pm = SE.partMatrix(b); list.push({ mesh: pm.mesh, m: pm.m, c: b.c, alpha: b.alpha }); } });
     parts.forEach(function (p, i) { if (p.invisible) list.push({ mesh: 'cube', m: M.chain(M.T(p.x + p.w / 2, p.y + p.h / 2, p.z + p.d / 2), M.S(p.w, p.h, p.d)), c: hex(p.c), alpha: .3 }); });
@@ -527,7 +523,7 @@ window.EggUserNests.ready().then(function () {
     } catch (x) { toast('Could not add the file', x.message); }
     if (proj === p) drawAssets();
   };
-  // every missing asset, one at a time (the server allows a limited number of requests per minute)
+  // every missing asset
   $('adGo').onclick = async function () {
     if (busy) { stopAd = true; return; }
     var key = $('adKey').value.trim(), p = proj, msg = $('adMsg');
@@ -536,22 +532,27 @@ window.EggUserNests.ready().then(function () {
     if (/_\|WARNING|ROBLOSECURITY/i.test(key)) { $('adKey').value = ''; msg.textContent = 'That is a login cookie, not an API key. Never share it with anyone.'; return; }
     if (!CFG.server || !Store.loggedIn()) { msg.textContent = 'Log in on the Eggverse home page first.'; return; }
     if (key && $('adSave').checked && !$('adKeep').hidden) { try { await Store.api('/ad/rbxkey', { key: key }); $('adKey').value = ''; key = ''; keyState(); } catch (x) { msg.textContent = x.message; return; } }
-    var todo = AS.needs(p.data).filter(function (e) { return !AS.linked(p.data, e); }), done = 0, bad = [], slow = 0; busy = true; stopAd = false; $('adGo').textContent = 'Stop';
-    for (var i = 0; i < todo.length && !stopAd; i++) {
-      var e = todo[i]; msg.textContent = 'Bringing ' + (i + 1) + ' of ' + todo.length + '…';
-      try {
-        var j = await Store.api('/ad/roblox', { id: e.uri.replace(/\D/g, ''), kind: e.kind, key: key || undefined, mine: true });
-        if (j.file) addAnim(p, e.uri, Uint8Array.from(atob(j.file), function (c) { return c.charCodeAt(0); }).buffer); else link(p, e.uri, j.asset);
-        done++; slow = 0;
-      } catch (x) {
-        if (x.status === 429 && slow < 3) { slow++; i--; msg.textContent = 'Waiting a moment: ' + x.message; await new Promise(function (ok) { setTimeout(ok, 20000); }); continue; }
-        bad.push(e.uses[0] + ' (' + e.uri + '): ' + x.message); out(bad[bad.length - 1], true); slow = 0; if (x.down) break;
+    var todo = AS.needs(p.data).filter(function (e) { return !AS.linked(p.data, e); }), done = 0, bad = []; busy = true; stopAd = false; $('adGo').textContent = 'Stop';
+    // 12 files in each request and 3 requests at a time. What Roblox asks to wait for goes back to the end of the line
+    var next = todo.slice(), left = 0, wait = 0, from = Date.now(), fatal = '';
+    function say(t) { msg.textContent = t || (done + bad.length) + ' of ' + todo.length + '…'; }
+    async function worker() {
+      while (next.length && !stopAd && !fatal) {
+        var l = next.splice(0, 12); if (wait > Date.now()) { say('Roblox asked to wait a moment…'); await new Promise(function (ok) { setTimeout(ok, wait - Date.now()); }); }
+        var a; try { a = (await Store.api('/ad/roblox-many', { items: l.map(function (e) { return { id: e.uri.replace(/\D/g, ''), kind: e.kind }; }), key: key || undefined, mine: true })).items; }
+        catch (x) { if (++left > 5 || x.status === 401) { fatal = x.message; next = l.concat(next); return; } next = next.concat(l); wait = Date.now() + (x.status === 429 ? 10000 : 2000); continue; }
+        l.forEach(function (e, i) {
+          var j = a[i] || { error: 'No answer' };
+          if (j.code === 429 && (e.tries = (e.tries || 0) + 1) < 6) { next.push(e); wait = Date.now() + 4000 * e.tries; return; }
+          try { if (j.error) throw new Error(j.error); if (j.file) addAnim(p, e.uri, Uint8Array.from(atob(j.file), function (c) { return c.charCodeAt(0); }).buffer); else link(p, e.uri, j.asset); done++; }
+          catch (x) { bad.push(e.uses[0] + ' (' + e.uri + '): ' + x.message); out(bad[bad.length - 1], true); }
+        });
+        say();
       }
-      if (done && done % 20 === 0) store1(p);
-      await new Promise(function (ok) { setTimeout(ok, 400); });
     }
+    await Promise.all([worker(), worker(), worker()]); if (fatal) bad.push(fatal);
     busy = false; $('adGo').textContent = 'Bring missing assets'; store1(p);
-    msg.textContent = done + ' of ' + todo.length + ' assets added.' + (bad.length ? ' ' + bad.length + ' failed. ' + bad[0] + (bad.length > 1 ? ' The rest are in Output.' : '') : '');
+    msg.textContent = done + ' of ' + todo.length + ' assets added in ' + Math.max(1, Math.round((Date.now() - from) / 1000)) + ' s.' + (bad.length ? ' ' + bad.length + ' failed. ' + bad[0] + (bad.length > 1 ? ' The rest are in Output.' : '') : '');
     if (proj === p) drawAssets();
   };
   $('setForm').onsubmit = function (e) {

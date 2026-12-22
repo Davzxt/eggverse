@@ -46,6 +46,9 @@
   // greedy merge: runs along x, then equal runs stacked along z, into boxes (far fewer than voxels)
   function toBoxes(t, vox) {
     var v = vox || decode(t), nx = t.n[0], ny = t.n[1], nz = t.n[2], r = t.r, o = t.o, out = [];
+    // what nobody can see, solid on its six sides, goes with its neighbour: far fewer boxes for a hill of many materials
+    var w = v, hard = MATS.map(function (m) { return m && m[2] !== 'w' && m[2] !== 'l' ? 1 : 0; }), sx = 1, sz = nx, sy = nx * nz;
+    if (ny > 2) { v = w.slice(); for (var q = 1; q < ny - 1; q++) for (var e = 1; e < nz - 1; e++) for (var a = 1, g = (q * nz + e) * nx + 1; a < nx - 1; a++, g++) if (hard[w[g]] && hard[w[g - sx]] && hard[w[g + sx]] && hard[w[g - sz]] && hard[w[g + sz]] && hard[w[g - sy]] && hard[w[g + sy]]) v[g] = hard[v[g - 1]] ? v[g - 1] : w[g]; }
     for (var y = 0; y < ny; y++) {
       var open = {}; // "x0,len,code" -> box still growing along z
       for (var z = 0; z < nz; z++) {
@@ -71,6 +74,24 @@
     });
     return res;
   }
-  var api = { MATS: MATS, codeOf: codeOf, decode: decode, encode: encode, validate: validate, toBoxes: toBoxes, MAX_VOX: MAX_VOX };
+  // the skin of the solid ground as triangles, for the physics: only faces that something can touch, joined along their rows
+  function shell(t, vox) {
+    var v = vox || decode(t), n = t.n, r = t.r, o = t.o, st = [1, n[0] * n[2], n[0]], P = [], I = [], hard = MATS.map(function (m) { return m && m[2] !== 'w' ? 1 : 0; });
+    for (var ax = 0; ax < 3; ax++) for (var side = 0; side < 2; side++) {
+      var a = ax === 0 ? 2 : 0, b = ax === 1 ? 2 : 1, c = [0, 0, 0]; // rows go along a
+      for (c[ax] = 0; c[ax] < n[ax]; c[ax]++) { var edge = side ? c[ax] === n[ax] - 1 : c[ax] === 0, step = side ? st[ax] : -st[ax];
+        for (c[b] = 0; c[b] < n[b]; c[b]++) { var from = -1;
+          for (c[a] = 0; c[a] <= n[a]; c[a]++) {
+            var on = false; if (c[a] < n[a]) { var i = c[0] + c[1] * st[1] + c[2] * st[2]; on = hard[v[i]] && (edge || !hard[v[i + step]]); }
+            if (on && from < 0) from = c[a]; else if (!on && from >= 0) {
+              var k = P.length / 3; [[from, 0], [c[a], 0], [c[a], 1], [from, 1]].forEach(function (q) { var p = [0, 0, 0]; p[ax] = c[ax] + side; p[a] = q[0]; p[b] = c[b] + q[1]; P.push(o[0] + p[0] * r, o[1] + p[1] * r, o[2] + p[2] * r); });
+              var turn = (ax === 1) !== (side === 1); /* outward */ if (turn) I.push(k, k + 1, k + 2, k, k + 2, k + 3); else I.push(k, k + 2, k + 1, k, k + 3, k + 2); from = -1; }
+          } } }
+    }
+    return { P: new Float32Array(P), I: new Uint32Array(I) };
+  }
+  // both, as js/physics.js wants them
+  function ground(t) { var v = decode(t); return { boxes: toBoxes(t, v).filter(function (q) { return (MATS[q.mat] || [])[2] !== 'w'; }).map(function (q) { return [q.x, q.y, q.z, q.w, q.h, q.d]; }), shell: shell(t, v) }; }
+  var api = { shell: shell, ground: ground, MATS: MATS, codeOf: codeOf, decode: decode, encode: encode, validate: validate, toBoxes: toBoxes, MAX_VOX: MAX_VOX };
   if (typeof module === 'object' && module.exports) module.exports = api; else root.EggTerrain = api;
 })(typeof self !== 'undefined' ? self : this);

@@ -38,6 +38,8 @@ These were read for ideas about features and flow. No code from them is in Eggve
 - Retrorium16 (Apache-2.0): route layout of a revival site.
 - studio-lite (MIT): how a browser viewer reads place files; its example places were used only to
   test the converter on this machine and are not in the repository.
+- rbx-dom pull request 444 (MIT): the layout of Terrain.SmoothGrid. The layout of the older ClusterGridV2 was worked out
+  from the data of old public place files, used only to test on this machine; none of them is in the repository.
 - rustudio (GPL-3.0): Studio features and workflow.
 - RbxJs2016, MegaRbx2016 (AGPL-3.0), 2012-roblox (GPL-3.0), rainway-source (no license file):
   feature lists only.

@@ -66,7 +66,8 @@ function clipOk(c) {
 const EGG_URI = /^eggasset:\/\/(\d{1,12})$/;
 
 function create(d) {
-  const { db, send, limited, F, now, isStaff, nextId, log, modlog, DATA_DIR } = d;
+  const { db, send: send0, limited, F, now, isStaff, nextId, log, modlog, DATA_DIR } = d;
+  const send = (res, code, j, origin) => res.got ? res.got(code, j) : send0(res, code, j, origin); // an answer of its own, or one of many
   const CDN = path.join(DATA_DIR, 'cdn'), BUNDLES = path.join(DATA_DIR, 'bundles');
   fs.mkdirSync(CDN, { recursive: true }); fs.mkdirSync(BUNDLES, { recursive: true });
   const get = (id) => db.kvGet('ad', String(id));
@@ -162,18 +163,30 @@ function create(d) {
     }).catch((e) => { failed.set(v.hash, now()); if (failed.size > 5000) failed = new Map(); log('remote asset', a.id, e.message); throw e; }).finally(() => coming.delete(v.hash));
     coming.set(v.hash, p); return p;
   }
-  async function roblox(res, origin, u, body) {
+  // many files at once: Roblox is asked for up to 10 at a time for the whole server
+  let asking = 0; const line = [];
+  function turn(f) { return new Promise((ok, no) => { line.push(() => { asking++; f().then(ok, no).finally(() => { asking--; if (line.length) line.shift()(); }); }); if (asking < 10 && line.length) line.shift()(); }); }
+  async function robloxMany(res, origin, u, body) {
+    const items = Array.isArray(body.items) ? body.items.slice(0, 20) : [], keep = { owned: null };
+    const out = await Promise.all(items.map((it) => turn(() => new Promise((ok) => {
+      const got = (code, j) => { ok(Object.assign({ id: String(it && it.id), code }, j)); return true; };
+      Promise.resolve(roblox({ got }, origin, u, { id: it && it.id, kind: it && it.kind, key: body.key, mine: body.mine }, keep)).catch(() => got(500, { error: 'The server could not add this file' }));
+    }))));
+    return send0(res, 200, { items: out }, origin);
+  }
+  async function roblox(res, origin, u, body, keep) {
     const id = String(body.id || ''), kind = String(body.kind || '');
-const own = d.isOwner(u) ? serverKey() : '', key = String(body.key || own); // the server's own key is for the site owner only
+    const own = d.isOwner(u) ? serverKey() : '', key = String(body.key || own); // the server's own key is for the site owner only
     if (!/^\d{1,20}$/.test(id) || !KINDS[kind]) return send(res, 400, { error: 'Bad asset id' }, origin);
     if (!goodKey(key)) return send(res, 400, { error: 'A Roblox API key is needed' }, origin);
     if (body.mine !== true) return send(res, 400, { error: 'Only bring assets you made or may use' }, origin);
-    const have = db.kvAll('ad').map((r) => r.val).find((a) => a.owner === u.id && a.rbx === id && a.kind === kind && !a.removed);
+    const all = keep && keep.owned || db.kvAll('ad').map((r) => r.val).filter((a) => a.owner === u.id); if (keep) keep.owned = all; // read once for a whole batch
+    const have = all.find((a) => a.rbx === id && a.kind === kind && !a.removed);
     if (have) { // brought before there was a key on the server: from now on it can stay at Roblox too
       if (own && own === key && !have.remote) { have.remote = true; have.bytes = 0; put(have); trimSoon(); }
       return send(res, 200, { asset: card(have, u) }, origin);
     }
-    if (limited('rbx:' + u.id, 1500, 3600e3)) return send(res, 429, { error: 'That is a lot of assets. Try again in an hour.' }, origin);
+    if (limited('rbx:' + u.id, 6000, 3600e3)) return send(res, 429, { error: 'That is a lot of assets. Try again in an hour.' }, origin);
     try {
       const b = await material(id, kind, key);
       if (kind === 'animation') { // turned into Eggo moves by the converter, on the creator's device
@@ -312,7 +325,7 @@ const own = d.isOwner(u) ? serverKey() : '', key = String(body.key || own); // t
     return false;
   }
   function apiPost(req, res, route, origin, q, u, body) {
-    if (!['/ad/upload', '/ad/roblox', '/ad/rbxkey', '/ad/review', '/ad/delete', '/nests/publish-bundle', '/nests/assetmap'].includes(route)) return false;
+    if (!['/ad/upload', '/ad/roblox', '/ad/roblox-many', '/ad/rbxkey', '/ad/review', '/ad/delete', '/nests/publish-bundle', '/nests/assetmap'].includes(route)) return false;
     if (!u) return send(res, 401, { error: 'Log in first' }, origin);
     if (route === '/ad/upload') return upload(res, origin, u, body);
     if (route === '/ad/rbxkey') { // the site owner keeps a key on this server, so their game's files can stay at Roblox
@@ -322,6 +335,7 @@ const own = d.isOwner(u) ? serverKey() : '', key = String(body.key || own); // t
       fs.writeFileSync(KEYFILE, String(body.key), { mode: 0o600 }); fs.chmodSync(KEYFILE, 0o600); modlog(u, 'roblox key saved', { name: u.name }, '');
       return send(res, 200, { saved: true }, origin);
     }
+    if (route === '/ad/roblox-many') return robloxMany(res, origin, u, body);
     if (route === '/ad/roblox') return roblox(res, origin, u, body);
     if (route === '/nests/publish-bundle') return publishBundle(res, origin, u, body);
     if (route === '/ad/delete') {

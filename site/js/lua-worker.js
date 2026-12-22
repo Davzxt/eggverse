@@ -37,7 +37,7 @@ self.onmessage = function (e) {
   waiting = []; progress('Preparing script engine…');
   machine().then(function (v) {
     vm = v;
-    if (m.sync) { importScripts('/js/physics.js'); phys = self.EggPhysics.create(null); phys.init(m.parts || []); }
+    if (m.sync) { importScripts('/js/physics.js'); phys = self.EggPhysics.create(null); phys.init(m.parts || []); if (m.ground) { importScripts('/js/terrain.js'); phys.ground(self.EggTerrain.ground(m.ground)); m.ground = null; } }
     handle(m); var l = waiting; waiting = null; l.forEach(handle);
   }).catch(function (err) { self.postMessage({ t: 'initialized', error: 'Lua runtime: ' + err.message }); });
 };

@@ -46,17 +46,17 @@
     if (state.hold && !state.emote) { ra = -1.57; if (state.swing != null) ra = -1.57 - Math.sin(Math.min(1, state.swing) * Math.PI) * 1.4; }
     if (bob || twist) base = M.chain(base, M.T(0, bob, 0), M.RY(twist));
     var P = state.pose || null;
-    if (P && P.torso) base = M.chain(base, M.T(0, 3, 0), qm(P.torso), M.T(0, -3, 0));
-    function limb(name, ang) { return P && P[name] ? qm(P[name]) : M.RX(ang); }
-    var RA = limb('rarm', ra);
-    state.handM = M.chain(base, M.T(1.5, 4, 0), RA, M.T(0, -1, 0));
+    if (P && P.torso) base = M.chain(base, M.T(0, 3, 0), qm(P.torso.q || P.torso), M.T(0, -3, 0));
+    // a limb hangs from its joint at x, y; a weld may put it anywhere from the middle of the torso
+    function limb(name, ang, x, y) { var j = P && P[name]; if (j && j.p) return M.chain(base, M.T(j.p[0], 3 + j.p[1], j.p[2]), qm(j.q)); return M.chain(base, M.T(x, y, 0), j ? qm(j) : M.RX(ang), M.T(0, -1, 0)); }
+    state.handM = limb('rarm', ra, -1.5, 4);
 
     out.push({ mesh: 'body', m: M.chain(base, M.T(0, 3, 0), M.S(2, 2, 1)), c: col(c.torso) });
-    out.push({ mesh: 'body', m: M.chain(base, M.T(-1.5, 4, 0), limb('larm', la), M.T(0, -1, 0), M.S(1, 2, 1)), c: col(c.larm) });
+    out.push({ mesh: 'body', m: M.chain(limb('larm', la, 1.5, 4), M.S(1, 2, 1)), c: col(c.larm) });
     out.push({ mesh: 'body', m: M.chain(state.handM, M.S(1, 2, 1)), c: col(c.rarm) });
-    out.push({ mesh: 'body', m: M.chain(base, M.T(-.5, 2, 0), limb('lleg', ll), M.T(0, -1, 0), M.S(1, 2, 1)), c: col(c.lleg) });
-    out.push({ mesh: 'body', m: M.chain(base, M.T(.5, 2, 0), limb('rleg', rl), M.T(0, -1, 0), M.S(1, 2, 1)), c: col(c.rleg) });
-    var hb = P && P.head ? M.chain(base, M.T(0, 4, 0), qm(P.head), M.T(0, -4, 0)) : base;
+    out.push({ mesh: 'body', m: M.chain(limb('lleg', ll, .5, 2), M.S(1, 2, 1)), c: col(c.lleg) });
+    out.push({ mesh: 'body', m: M.chain(limb('rleg', rl, -.5, 2), M.S(1, 2, 1)), c: col(c.rleg) });
+    var hb = P && P.head ? M.chain(base, M.T(0, 4, 0), qm(P.head.q || P.head), M.T(0, -4, 0)) : base;
 
     if (!P && !state.air && !state.emote && !state.sit && !state.climb) {
       var rest = 1 - (state.walk || 0);

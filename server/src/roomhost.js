@@ -10,6 +10,7 @@ const path = require('path'), SITE = path.join(__dirname, '../../site/js/'), VEN
 global.self = global.window = global;
 require(SITE + 'lua-roblox.js'); const Core = require(SITE + 'lua-core.js'), Physics = require(SITE + 'physics.js'), RAPIER = require(VENDOR + 'rapier.js'), { LuaWasm } = require(VENDOR + 'wasmoon.js');
 require(SITE + 'lua.js'); const luau = global.window.EggLua.luau;
+const TERRAIN = require(SITE + 'terrain.js');
 let vm = null, phys = null, timer = null, last = 0, time = 0, logs = 0;
 const parts = new Map(), watched = new Set(), touching = new Set(), players = new Map();
 const tell = (m) => { if (process.connected) process.send(m); };
@@ -45,7 +46,7 @@ async function start(m) {
   const wasm = await LuaWasm.initialize(VENDOR + 'wasmoon.wasm'); await RAPIER.init(); phys = Physics.create(RAPIER);
   vm = Core.createWasm(wasm, give, { memory: m.memory }); const d = m.data, S = d.settings || {};
   const list = d.parts.map((p, i) => { const q = { id: i + 1, k: p.k, name: p.name || 'Part', x: p.x, y: p.y, z: p.z, w: p.w, h: p.h, d: p.d, c: p.c, kill: !!(p.kill || p.lava), noCollide: !!p.noCollide, invisible: !!p.invisible }; for (const k of ['r', 's', 'shape', 'mesh', 'alpha', 'loose', 'sf']) if (p[k] != null) q[k] = p[k]; if (p.climb) q.climb = true; return q; });
-  list.forEach((p) => parts.set(p.id, Object.assign({}, p))); phys.init(list);
+  list.forEach((p) => parts.set(p.id, Object.assign({}, p))); phys.init(list); if (S.terrain) phys.ground(TERRAIN.ground(S.terrain));
   const teams = (S.teams || []).map((t) => ({ name: t.name, color: t.color }));
   const err = vm.dispatch({ t: 'init', sync: true, wait: true, shop: S.shop || [], teams, players: m.players, parts: list, tree: d.tree, anims: d.anims || [], sounds: d.sounds || {}, assets: d.assets || {}, scripts: d.scripts.map((s) => ({ name: s.name, cls: s.cls, node: s.node, source: luau(s.source) })) });
   if (err) throw new Error(err);

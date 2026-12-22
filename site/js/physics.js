@@ -31,11 +31,13 @@
   function A(v) { return [v.x, v.y, v.z]; }
 
   function create(engine) {
-    var R = engine || null, parts = new Map(), joints = new Map(), movers = new Map(), npcs = new Map(), bodies = new Set(), owner = new Map(), posts = new Map(), cons = [], glued = new Map(), fresh = new Set();
+    var R = engine || null, parts = new Map(), joints = new Map(), movers = new Map(), npcs = new Map(), bodies = new Set(), owner = new Map(), posts = new Map(), cons = [], floor = [], skin = null, glued = new Map(), fresh = new Set();
     var world = null, events = null, on = null, dirty = false, moves = new Map(), hits = [], hitAt = {}, reached = [], clock = 0, acc = 0, people = {}, gravity = 196.2, slow = 0;
     function begin() {
       if (world || !R || on === null) return;
       gravity = on; world = new R.World({ x: 0, y: -gravity, z: 0 }); world.integrationParameters.lengthUnit = 1; world.integrationParameters.contact_natural_frequency = 90; world.numSolverIterations = 6; events = new R.EventQueue(false);
+      parts.set(-1, { id: -1, shape: 'none', ghost: true, loose: false, sf: null, p: [0, 0, 0], q: [0, 0, 0, 1], s: [.01, .01, .01] }); // the world itself, for what is welded to the terrain
+      if (skin && skin.I.length) world.createCollider(R.ColliderDesc.trimesh(skin.P, skin.I, R.TriMeshFlags.FIX_INTERNAL_EDGES).setFriction(.6)); // one shape: thousands of still boxes would cost time in every step
       parts.forEach(function (p) { if (!p.loose) still(p); }); dirty = true;
     }
     /* ---- parts ---- */
@@ -58,35 +60,40 @@
       var c = world.createCollider(d, body || undefined); owner.set(c.handle, p.id); p.c = c; return c;
     }
     function off(p) { if (p.c) { owner.delete(p.c.handle); world.removeCollider(p.c, true); p.c = null; } }
-    function still(p) { if (!world || p.c) return; put(p, p.p, p.q, null); }
+    function still(p) { if (!world || p.c || p.id < 0) return; put(p, p.p, p.q, null); }
     function follow(p) { if (!p.c || p.body) return; var post = posts.get(p.id); if (!post) { p.c.setTranslation(V(p.p)); p.c.setRotation(Qn(p.lie ? mulQ(p.q, p.lie) : p.q)); } else { post.setTranslation(V(p.p), true); post.setRotation(Qn(mulQ(p.q, conj(p.postQ))), true); } }
     /* ---- surfaces: parts put against each other stick by glue, welds, or studs in inlets, as in classic Roblox ---- */
     var AXIS = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [-1, 0, 0], [0, -1, 0], [0, 0, -1]];
-    function sticks(a, b) { if (a === 1 || a === 2 || b === 1 || b === 2) return true; return (a === 3 && b === 4) || (a === 4 && b === 3) || (a === 5 && b >= 3) || (b === 5 && a >= 3); }
+    function sticks(a, b) { if (a > 5 || b > 5) return false; if (a === 1 || a === 2 || b === 1 || b === 2) return true; return (a === 3 && b === 4) || (a === 4 && b === 3) || (a === 5 && b >= 3) || (b === 5 && a >= 3); }
     function reach(p, t) { var e = 0; for (var i = 0; i < 3; i++) e += Math.abs(dot(turn(p.q, AXIS[i]), t)) * p.s[i] / 2; return e; }
     function glue() {
       var list = []; fresh.forEach(function (id) { var p = parts.get(id); if (p && p.shape !== 'ball') list.push(p); }); fresh.clear(); if (!list.some(function (p) { return p.sf; })) return;
       var cells = new Map(), C = 12, big = [], turnN = new Map(list.map(function (p, i) { return [p, i]; }));
       function box(p) { var e = AXIS.slice(0, 3).map(function (t) { return reach(p, t) + .1; }); return [p.p[0] - e[0], p.p[1] - e[1], p.p[2] - e[2], p.p[0] + e[0], p.p[1] + e[1], p.p[2] + e[2]]; }
       function over(b, f) { for (var x = Math.floor(b[0] / C); x <= Math.floor(b[3] / C); x++) for (var y = Math.floor(b[1] / C); y <= Math.floor(b[4] / C); y++) for (var z = Math.floor(b[2] / C); z <= Math.floor(b[5] / C); z++) f(x + ',' + y + ',' + z); }
-      parts.forEach(function (p) { if (p.shape === 'ball' || p.shape === 'mesh') return; p.bb = box(p); if ((p.bb[3] - p.bb[0]) * (p.bb[4] - p.bb[1]) * (p.bb[5] - p.bb[2]) > 4e5) { big.push(p); return; } over(p.bb, function (k) { var l = cells.get(k); if (!l) cells.set(k, l = []); l.push(p); }); });
+      parts.forEach(function (p) { if (p.shape === 'ball' || p.shape === 'mesh' || p.id < 0) return; p.bb = box(p); if ((p.bb[3] - p.bb[0]) * (p.bb[4] - p.bb[1]) * (p.bb[5] - p.bb[2]) > 4e5) { big.push(p); return; } over(p.bb, function (k) { var l = cells.get(k); if (!l) cells.set(k, l = []); l.push(p); }); });
       list.forEach(function (p) {
         if (p.shape === 'mesh') return; var seen = new Set([p]), near = big.slice(); if (big.indexOf(p) >= 0) return; over(p.bb, function (k) { (cells.get(k) || []).forEach(function (q) { if (!seen.has(q)) { seen.add(q); near.push(q); } }); });
         near.forEach(function (q) {
           if ((!p.loose && !q.loose) || (!p.sf && !q.sf) || (turnN.has(q) && turnN.get(q) < turnN.get(p)) || p.bb[0] > q.bb[3] || p.bb[3] < q.bb[0] || p.bb[1] > q.bb[4] || p.bb[4] < q.bb[1] || p.bb[2] > q.bb[5] || p.bb[5] < q.bb[2]) return;
           for (var f = 0; f < 6; f++) {
-            var a = p.sf ? +p.sf[f] : 0, n = turn(p.q, AXIS[f]), m = turn(conj(q.q), [-n[0], -n[1], -n[2]]), g = -1; for (var i = 0; i < 6; i++) if (dot(m, AXIS[i]) > .999) g = i; if (g < 0) continue; var b = q.sf ? +q.sf[g] : 0; if (!sticks(a, b)) continue;
-            var d = sub3(q.p, p.p); if (Math.abs(dot(d, n) - p.s[f % 3] / 2 - q.s[g % 3] / 2) > .06) continue;
+            var a = p.sf ? +p.sf[f] : 0, n = turn(p.q, AXIS[f]), m = turn(conj(q.q), [-n[0], -n[1], -n[2]]), g = -1; for (var i = 0; i < 6; i++) if (dot(m, AXIS[i]) > .999) g = i; if (g < 0) continue; var b = q.sf ? +q.sf[g] : 0; var turns = a > 5 || b > 5; if (!turns && !sticks(a, b)) continue;
+            var d = sub3(q.p, p.p); if (Math.abs(dot(d, n) - p.s[f % 3] / 2 - q.s[g % 3] / 2) > .09) continue;
             var t1 = turn(p.q, AXIS[(f + 1) % 3]), t2 = turn(p.q, AXIS[(f + 2) % 3]); if (Math.abs(dot(d, t1)) > p.s[(f + 1) % 3] / 2 + reach(q, t1) - .05 || Math.abs(dot(d, t2)) > p.s[(f + 2) % 3] / 2 + reach(q, t2) - .05) continue;
+            if (turns) { // a wheel on a hinge or motor surface: it turns around the middle of that face
+              var ow = a > 5 ? p : q, nn = a > 5 ? n : [-n[0], -n[1], -n[2]], ci = add3(ow.p, [nn[0] * ow.s[(a > 5 ? f : g) % 3] / 2, nn[1] * ow.s[(a > 5 ? f : g) % 3] / 2, nn[2] * ow.s[(a > 5 ? f : g) % 3] / 2]), hw = 1 + n[2], qz = hw < 1e-4 ? [1, 0, 0, 0] : (function () { var l = Math.hypot(-n[1], n[0], hw); return [-n[1] / l, n[0] / l, 0, hw / l]; })(), W = { p: ci, q: qz };
+              joints.set('h' + p.id + ':' + q.id, { id: 'h', c: 'Rotate', auto: 1, a: p.id, b: q.id, F0: mul(inv(p), W), F1: mul(inv(q), W) }); break;
+            }
             glued.set(p.id < q.id ? p.id + ':' + q.id : q.id + ':' + p.id, { a: p.id, b: q.id, rel: mul(inv(p), q) }); break;
           }
         });
       });
     }
-    function unglue(set) { var some = false; glued.forEach(function (j, k) { if (set.has(j.a) || set.has(j.b)) { glued.delete(k); some = true; } }); if (some) dirty = true; }
+    function unglue(set) { var some = false; glued.forEach(function (j, k) { if (set.has(j.a) || set.has(j.b)) { glued.delete(k); some = true; } }); joints.forEach(function (j, k) { if (j.auto && (set.has(j.a) || set.has(j.b))) { joints.delete(k); some = true; } }); if (some) dirty = true; }
     /* ---- which parts move together ---- */
     function rebuild() {
-      dirty = false; glue(); var up = new Map(), links = new Map();
+      dirty = false; if (hand) { hand = false; glued.forEach(function (j, k) { var a = parts.get(j.a), b = parts.get(j.b); if (!a || !b || (!a.hand && !b.hand)) return; var n = mul(inv(a), b); if (Math.hypot(n.p[0] - j.rel.p[0], n.p[1] - j.rel.p[1], n.p[2] - j.rel.p[2]) > .06) { glued.delete(k); fresh.add(j.a); fresh.add(j.b); } }); parts.forEach(function (p) { p.hand = false; }); }
+      glue(); var up = new Map(), links = new Map();
       function top(x) { while (up.get(x) !== x) { up.set(x, up.get(up.get(x))); x = up.get(x); } return x; }
       function link(a, b, rel) { if (!links.has(a)) links.set(a, []); links.get(a).push([b, rel]); }
       joints.forEach(function (j) {
@@ -131,7 +138,7 @@
     function join() {
       cons.forEach(function (c) { try { world.removeImpulseJoint(c, true); } catch (e) { /* went with its body */ } }); cons = []; posts.forEach(function (b, id) { var p = parts.get(id); if (p && !p.body) { if (p.c) owner.delete(p.c.handle); p.c = null; } world.removeRigidBody(b); posts.delete(id); if (p && !p.body) still(p); }); var J = R.JointData, D = Math.PI / 180;
       joints.forEach(function (j) {
-        if (j.rigid) return; var a = side(j.a, F(j.f0)), b = side(j.b, F(j.f1)); if (!a || !b || a.b.handle === b.b.handle || (!a.mass && !b.mass)) return;
+        if (j.rigid) return; var a = side(j.a, j.F0 || F(j.f0)), b = side(j.b, j.F1 || F(j.f1)); if (!a || !b || a.b.handle === b.b.handle || (!a.mass && !b.mass)) return;
         function make(d) { var c = world.createImpulseJoint(d, a.b, b.b, true); c.setContactsEnabled(false); cons.push(c); return c; }
         var pa = V(a.f.p), pb = V(b.f.p), m = Math.max(a.mass, b.mass);
         if (j.c === 'RopeConstraint') make(J.rope(j.len, pa, pb));
@@ -151,7 +158,7 @@
         }
       });
     }
-    var spins = [], forced = [], busy = 0;
+    var spins = [], forced = [], busy = 0, hand = false;
     function A4(q) { return [q.x, q.y, q.z, q.w]; }
     /* ---- forces the scripts ask for ---- */
     function turnTo(b, q, rate, cap) { var d = mulQ(q, conj(A4(b.rotation()))); if (d[3] < 0) d = [-d[0], -d[1], -d[2], -d[3]]; var s = Math.hypot(d[0], d[1], d[2]); if (s < 1e-5) { b.setAngvel({ x: 0, y: 0, z: 0 }, true); return; } var w = Math.min(cap, 2 * Math.atan2(s, d[3]) * rate) / s; b.setAngvel({ x: d[0] * w, y: d[1] * w, z: d[2] * w }, true); }
@@ -176,6 +183,7 @@
         b.setLinvel({ x: tx, y: v.y, z: tz }, true);
       });
     }
+    function held(B) { if (cons.some(function (c) { return c.body1().handle === B.b.handle || c.body2().handle === B.b.handle; })) return true; if (movers.size) for (var m of movers.values()) { var p = parts.get(m.a); if (p && p.body === B) return true; } return false; }
     function member(B, id) { for (var i = 0; i < B.members.length; i++) if (B.members[i].id === id) return B.members[i]; }
     function place(B, id) { var m = member(B, id), q = A4(B.b.rotation()); return { p: add3(turn(q, m.off), A(B.b.translation())), q: mulQ(q, m.q) }; }
     function f3(v) { return Math.round(v * 1000) / 1000; }
@@ -215,7 +223,8 @@
         else if ((o.op === 'place' || o.op === 'move' || o.op === 'resize') && !o.i) {
           p = parts.get(o.id); if (!p) return; var same = true;
           if (o.op === 'move') p.p = [o.x + (o.w || p.s[0]) / 2, o.y + (o.h || p.s[1]) / 2, o.z + (o.d || p.s[2]) / 2]; else same = set(p, o);
-          if (!same) { if (glued.size) unglue(new Set([p.id])); fresh.add(p.id); if (p.loose) { p.moved = !!p.body; dirty = true; } else if (world) { off(p); still(p); } }
+          if (!same) { unglue(new Set([p.id])); fresh.add(p.id); if (p.loose) { p.moved = !!p.body; dirty = true; } else if (world) { off(p); still(p); } }
+          if (glued.size && (p.loose || p.tied)) { p.hand = hand = true; if (p.anchor != null) dirty = true; } // a script pulled it off, or took all of it somewhere
           moved(p);
         } else if (o.op === 'set' && o.k === 'noCollide') { p = parts.get(o.id); if (p) { p.ghost = !!o.v; if (p.c) p.c.setSensor(p.ghost); } }
       });
@@ -238,7 +247,10 @@
         }
         slow = slow * .9 + (Date.now() - t0) * .1;
         events.drainCollisionEvents(function (x, y, started) { if (!started || hits.length >= 300) return; var a = owner.get(x), b = owner.get(y); if (a == null || b == null) return; var k = a < b ? a + ':' + b : b + ':' + a; if (hitAt[k] > clock - .3) return; hitAt[k] = clock; hits.push([a, b]); });
-        busy = 0; world.forEachActiveRigidBody(function (b) { var B = b.userData; if (!B || !B.members) return; busy++; var t = b.translation(); if (!isFinite(t.x + t.y + t.z)) { b.setTranslation({ x: 0, y: -600, z: 0 }, true); b.setLinvel({ x: 0, y: 0, z: 0 }, true); }
+        busy = 0; world.forEachActiveRigidBody(function (b) { var B = b.userData; if (!B || !B.members) return; busy++; var t = b.translation();
+          // what only trembles in place for two seconds is put to rest (a touch, a script or a player wakes it)
+          var rf = B.ref, rq = b.rotation(); if (!rf || Math.abs(rf[1] - t.x) + Math.abs(rf[2] - t.y) + Math.abs(rf[3] - t.z) > .12 || Math.abs(rf[4] * rq.x + rf[5] * rq.y + rf[6] * rq.z + rf[7] * rq.w) < .9998) B.ref = [clock, t.x, t.y, t.z, rq.x, rq.y, rq.z, rq.w];
+          else if (clock - rf[0] > 2 && !B.npc && !held(B)) { b.sleep(); B.ref = null; } if (!isFinite(t.x + t.y + t.z)) { b.setTranslation({ x: 0, y: -600, z: 0 }, true); b.setLinvel({ x: 0, y: 0, z: 0 }, true); }
           if (B.at && Math.abs(B.at[0] - t.x) + Math.abs(B.at[1] - t.y) + Math.abs(B.at[2] - t.z) < .0008) { var r = b.rotation(); if (Math.abs(r.x - B.at[3]) + Math.abs(r.y - B.at[4]) + Math.abs(r.z - B.at[5]) < .0005) return; } var q = b.rotation(); B.at = [t.x, t.y, t.z, q.x, q.y, q.z]; carry(B); });
       }
       if (!moves.size && !hits.length && !reached.length) return null;
@@ -249,6 +261,7 @@
     function look(x, z) { return map.get((x >> 3) * 100003 + (z >> 3)) || []; }
     function chart() {
       if (map && Date.now() - mapAt < 1500 && !map.old) return; map = new Map(); mapAt = Date.now();
+      floor.forEach(function (f) { var b = [f[0], f[1], f[2], f[0] + f[3], f[1] + f[4], f[2] + f[5]]; for (var x = Math.floor(b[0] - 3) >> 3; x <= Math.floor(b[3] + 3) >> 3; x++) for (var z = Math.floor(b[2] - 3) >> 3; z <= Math.floor(b[5] + 3) >> 3; z++) { var k = x * 100003 + z, l = map.get(k); if (!l) map.set(k, l = []); l.push(b); } });
       parts.forEach(function (p) {
         if (p.ghost || (p.body && p.body.npc)) return; var s = p.s, u = turn(p.q, [s[0] / 2, 0, 0]), v = turn(p.q, [0, s[1] / 2, 0]), w = turn(p.q, [0, 0, s[2] / 2]), e = [0, 1, 2].map(function (i) { return Math.abs(u[i]) + Math.abs(v[i]) + Math.abs(w[i]); });
         var b = [p.p[0] - e[0], p.p[1] - e[1], p.p[2] - e[2], p.p[0] + e[0], p.p[1] + e[1], p.p[2] + e[2]], x0 = Math.floor(b[0] - 3) >> 3, x1 = Math.floor(b[3] + 3) >> 3, z0 = Math.floor(b[2] - 3) >> 3, z1 = Math.floor(b[5] + 3) >> 3; if ((x1 - x0) * (z1 - z0) > 40000) return;
@@ -282,7 +295,7 @@
       }
       return { ok: false, pts: [] };
     }
-    var api = { path: path, init: function (l) { l.forEach(add); }, ops: ops, step: step, count: function () { return bodies.size; }, wanted: function () { return on !== null && !R; }, engine: function (r) { R = r; begin(); }, parts: parts, note: null };
+    var api = { ground: function (g) { floor = g.boxes; skin = g.shell; }, path: path, init: function (l) { l.forEach(add); }, ops: ops, step: step, count: function () { return bodies.size; }, wanted: function () { return on !== null && !R; }, engine: function (r) { R = r; begin(); }, parts: parts, note: null };
     return api;
   }
   root.EggPhysics = { create: create };

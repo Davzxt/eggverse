@@ -417,6 +417,9 @@ local function physOf(t, d)
   local p, c = d.props, d.cls
   if JOINT[c] then
     local a, b, ca, cb if live(t) and p.Enabled ~= false then a, b, ca, cb = frames(d) end
+    if RIGID[c] and p.Terrain and live(t) and (a == nil) ~= (b == nil) then -- welded to the terrain, or to the world: it stays where it is
+      local id = a or b if d.pin ~= id then d.pin = id joints[t] = true phys({ k = "joint", id = d.uid, c = c, rigid = true, a = -1, b = id, f0 = m12(partCF(D(byPid[id]))), f1 = m12(CFr(V(0, 0, 0))) }) end return end
+    d.pin = nil
     if not a or not b or a == b then if joints[t] then joints[t] = nil phys({ k = "unjoint", id = d.uid }) end return end
     if c == "WeldConstraint" then local A, B = partCF(D(byPid[a])), partCF(D(byPid[b])) if d.relA ~= a or d.relB ~= b then d.relA, d.relB, d.rel = a, b, A:Inverse() * B end ca, cb = d.rel, CFr(V(0, 0, 0)) end
     joints[t] = true
@@ -484,7 +487,7 @@ X.limbOf = function(t, d)
   if d.limb and (not on or d.limb[1] ~= x.pl or d.limb[2] ~= j) then out({ op = "arm", pl = rawget(d.limb[1], "__id"), j = d.limb[2], key = d.uid }) d.limb = nil end
   if not on then return end
   c = (isCF(p.C0) and p.C0 or CFr(V(0, 0, 0))) * (isCF(p.C1) and p.C1 or CFr(V(0, 0, 0))):Inverse() if flip then c = c:Inverse() end
-  local qx, qy, qz, qw = rToQuat(c.r) d.limb = { x.pl, j } out({ op = "arm", pl = rawget(x.pl, "__id"), j = j, key = d.uid, q = { qx, qy, qz, qw }, motor = d.pl ~= nil })
+  local qx, qy, qz, qw = rToQuat(c.r) d.limb = { x.pl, j } out({ op = "arm", pl = rawget(x.pl, "__id"), j = j, key = d.uid, q = { qx, qy, qz, qw }, p = { c.p.X, c.p.Y, c.p.Z }, motor = d.pl ~= nil })
 end
 X.breakJoints = function(t) X.glue("unauto", t) local set = {} for _, x in ipairs(descendants(t, { t })) do set[x] = true end
   for j in pairs(joints) do local p = D(j).props if set[p.Part0] or set[p.Part1] or set[j] then M.Destroy(j) end end end

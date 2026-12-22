@@ -24,7 +24,7 @@ const zlib = require('zlib');
 const { WebSocketServer } = require('ws');
 const DB = require('./db');
 
-const VERSION = '0.12.2';
+const VERSION = '0.12.3';
 const PORT = +process.env.PORT || 8080;
 const HOST = process.env.HOST || '0.0.0.0';
 const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, '..', 'data'));
@@ -458,7 +458,7 @@ function validateNest(d) {
   const n = (v, lim) => typeof v === 'number' && isFinite(v) && Math.abs(v) <= lim;
   const parts = [];
   for (const p of d.parts) {
-    if (!p || !n(p.x, 20000) || !n(p.y, 20000) || !n(p.z, 20000) || !n(p.w, 1024) || !n(p.h, 1024) || !n(p.d, 1024) || p.w <= 0 || p.h <= 0 || p.d <= 0 || !HEX.test(p.c)) return 'A part has a bad size, position or color';
+    if (!p || !n(p.x, 20000) || !n(p.y, 20000) || !n(p.z, 20000) || !n(p.w, 4096) || !n(p.h, 4096) || !n(p.d, 4096) || p.w <= 0 || p.h <= 0 || p.d <= 0 || !HEX.test(p.c)) return 'A part has a bad size, position or color';
     const name = String(p.name || 'Part').slice(0, 40);
     if (F.check(name).action === 'blocked') return 'A part name breaks the Community Rules: ' + name;
     const q = { name, x: p.x, y: p.y, z: p.z, w: p.w, h: p.h, d: p.d, c: p.c };
@@ -477,16 +477,16 @@ function validateNest(d) {
     if (p.neon) q.neon = 1;
     if (Number.isInteger(p.mt) && p.mt >= 4 && p.mt <= 10) q.mt = p.mt;
     if (p.climb) q.climb = 1;
-    if (typeof p.sf === 'string' && /^[0-5]{6}$/.test(p.sf)) q.sf = p.sf;
+    if (typeof p.sf === 'string' && /^[0-8]{6}$/.test(p.sf)) q.sf = p.sf;
     if (Number.isInteger(p.k) && p.k >= 0) q.k = p.k;
     parts.push(q);
   }
   const scripts = [];
-  if (!Array.isArray(d.scripts || []) || (d.scripts || []).length > 200) return 'A Nest can have up to 200 scripts';
+  if (!Array.isArray(d.scripts || []) || (d.scripts || []).length > 1000) return 'A Nest can have up to 1,000 scripts';
   let total = 0;
   for (const s of d.scripts || []) {
     const src = String(s && s.source || ''); total += src.length;
-    if (src.length > 60000 || total > 800000) return 'Scripts are too long (60,000 characters each, 800,000 total)';
+    if (src.length > 200000 || total > 4000000) return 'Scripts are too long (200,000 characters each, 4 million total)';
     const strs = src.match(LUA_STR) || [];
     for (const lit of strs) { const body = lit.replace(/^\[=*\[|\]=*\]$|^["']|["']$/g, ''); if (CONTENT_ID.test(body)) continue; const r = F.check(body, { max: 2000 }); if (r.action === 'blocked') return 'A text in script "' + String(s.name || '').slice(0, 30) + '" breaks the Community Rules'; }
     const sc = { name: String(s.name || 'Script').slice(0, 40), source: src };
@@ -505,8 +505,8 @@ function validateNest(d) {
       if (F.check(nm).action === 'blocked') return 'An object name breaks the Community Rules: ' + nm;
       const q = { c: t.c, n: nm, p: t.p };
       if (Number.isInteger(t.k) && t.k >= 0) q.k = t.k;
-      if (Number.isInteger(t.s) && t.s >= 0 && t.s < 200) q.s = t.s;
-      if (t.g && typeof t.g === 'object') { const g = t.g; if (!n(g.x, 20000) || !n(g.y, 20000) || !n(g.z, 20000) || !n(g.w, 1024) || !n(g.h, 1024) || !n(g.d, 1024) || !HEX.test(g.c)) return 'An object has a bad size or color'; const gg = { x: g.x, y: g.y, z: g.z, w: g.w, h: g.h, d: g.d, c: g.c }; for (const k of ['invisible', 'noCollide', 'smooth', 'neon', 'climb', 'loose']) if (g[k]) gg[k] = 1; if (typeof g.sf === 'string' && /^[0-5]{6}$/.test(g.sf)) gg.sf = g.sf; if (['wedge', 'cwedge', 'ball', 'cyl'].includes(g.shape)) gg.shape = g.shape; if (g.shape === 'mesh' && MESH_KEY.test(g.mesh)) { gg.shape = 'mesh'; gg.mesh = g.mesh; } if (n(g.alpha, 1)) gg.alpha = g.alpha; if (Array.isArray(g.r) && g.r.length === 9 && g.r.every((v) => n(v, 1.001))) gg.r = g.r; if (Array.isArray(g.s) && g.s.length === 3 && g.s.every((v) => n(v, 2048))) gg.s = g.s; q.g = gg; }
+      if (Number.isInteger(t.s) && t.s >= 0 && t.s < 1000) q.s = t.s;
+      if (t.g && typeof t.g === 'object') { const g = t.g; if (!n(g.x, 20000) || !n(g.y, 20000) || !n(g.z, 20000) || !n(g.w, 4096) || !n(g.h, 4096) || !n(g.d, 4096) || !HEX.test(g.c)) return 'An object has a bad size or color'; const gg = { x: g.x, y: g.y, z: g.z, w: g.w, h: g.h, d: g.d, c: g.c }; for (const k of ['invisible', 'noCollide', 'smooth', 'neon', 'climb', 'loose']) if (g[k]) gg[k] = 1; if (typeof g.sf === 'string' && /^[0-8]{6}$/.test(g.sf)) gg.sf = g.sf; if (['wedge', 'cwedge', 'ball', 'cyl'].includes(g.shape)) gg.shape = g.shape; if (g.shape === 'mesh' && MESH_KEY.test(g.mesh)) { gg.shape = 'mesh'; gg.mesh = g.mesh; } if (n(g.alpha, 1)) gg.alpha = g.alpha; if (Array.isArray(g.r) && g.r.length === 9 && g.r.every((v) => n(v, 1.001))) gg.r = g.r; if (Array.isArray(g.s) && g.s.length === 3 && g.s.every((v) => n(v, 2048))) gg.s = g.s; q.g = gg; }
       if (t.a && typeof t.a === 'object') {
         const a = {}, src = t.a;
         if (typeof src.v === 'string') { const r = F.check(src.v.slice(0, 2000), { max: 2000 }); if (r.action === 'blocked') return 'A text value breaks the Community Rules'; a.v = src.v.slice(0, 2000); }
@@ -551,6 +551,9 @@ function validateNest(d) {
         if (Number.isInteger(src.face) && src.face >= 0 && src.face <= 5) a.face = src.face;
         if (n(src.al, 1)) a.al = src.al;
         if (typeof src.c === 'string' && HEX.test(src.c)) a.c = src.c;
+        if (typeof src.mt === 'string' && /^[A-Z][A-Za-z]{2,20}$/.test(src.mt)) a.mt = src.mt;
+        for (const k of ['of', 'ms']) if (Array.isArray(src[k]) && src[k].length === 3 && src[k].every((v) => n(v, 1e5))) a[k] = src[k];
+        if (typeof src.mk === 'string' && MESH_KEY.test(src.mk)) a.mk = src.mk;
         if (Array.isArray(src.sc) && src.sc.length === 3 && src.sc.every((v) => n(v, 1e4))) a.sc = src.sc;
         if (Array.isArray(src.tile) && src.tile.length === 4 && src.tile.every((v) => n(v, 1e4)) && src.tile[0] > 0 && src.tile[1] > 0) a.tile = src.tile;
         if (src.rc === 'server' || src.rc === 'client') a.rc = src.rc;
