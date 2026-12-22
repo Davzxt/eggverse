@@ -88,7 +88,7 @@
     <div class="wbody">
       <details class="rbx" id="rbxBox"><summary><b>Bring them from Roblox</b></summary>
         <p>Uses Roblox's own Asset Delivery with <b>your</b> API key. It only brings the assets this converted game uses, and they stay out of the Eggverse asset library. Roblox decides which assets your key can read: usually the ones you or your group own.</p>
-        <p>Make the key in the Roblox Creator Dashboard, under <b>Open Cloud → API Keys</b>, with permission to read assets through asset delivery. Never use your password or a login cookie.</p>
+        <p>Make the key in the Roblox Creator Dashboard, under <b>Open Cloud → API Keys</b>, as yourself (not a group), with the permission <b>legacy-asset:manage</b>. Never use your password or a login cookie.</p>
         <label class="ck"><input type="checkbox" id="adOk"> These assets are mine, or their creators allowed me to use them.</label>
         <label class="ck" id="adKeep" hidden><input type="checkbox" id="adSave"> Keep this key on my server (site owner only). The files then stay at Roblox, and the server keeps only a small cache.</label>
         <div class="row"><input id="adKey" type="password" autocomplete="off" spellcheck="false" placeholder="Roblox API key" aria-label="Roblox API key"><button class="btn green" id="adGo">Bring missing assets</button></div>

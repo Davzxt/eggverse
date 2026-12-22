@@ -1092,6 +1092,7 @@
     if (!CFG.server || !window.EggNet || /^local:/.test(nest.id)) return false;
     net = window.EggNet.connect(CFG.server, nest.id, profile, {
       room: function (m) {
+        if (m.t === 'slog') { output('[server] ' + m.text, m.err); if (m.err && !seenErr[m.text]) { seenErr[m.text] = 1; log('Script error', m.text.slice(0, 160) + ' (F9 for Output)', true); } return; }
         if (!nest.sync || !luaOn) return;
         if (m.t === 'host') { hostId = m.id; epoch = m.epoch; enter(); } else window.EggLua.room(m);
       },
@@ -1181,6 +1182,28 @@
   var effects = window.EggFx.create({ eng: eng, part: function (id) { return luaByPid[id]; }, actor: actorOf, url: function (r) { return assetUrl(r); } });
   var g3 = window.EggGui3.create({ eng: eng, root: $('gui3'), part: function (id) { return luaByPid[id]; }, actor: actorOf, url: function (r) { return CFG.server ? assetUrl(r) : ''; }, onEvent: function (m) { if (luaOn) window.EggLua.gui(m); },
     hidden: function (a, p, part) { var d = [p[0] - a[0], p[1] - a[1], p[2] - a[2]], l = Math.hypot(d[0], d[1], d[2]), h = SE.rayBoxes(a, [d[0] / l, d[1] / l, d[2] / l], near(Math.min(a[0], p[0]) - 1, Math.min(a[2], p[2]) - 1, Math.max(a[0], p[0]) + 1, Math.max(a[2], p[2]) + 1, nearC).filter(function (b) { return b !== part && !b.invis && !(b.alpha < .9); }), l - .3); return !!h; } });
+  var rigs = window.EggRigs.create({ eng: eng, tags: $('tags'), part: function (id) { return luaByPid[id]; }, url: function (r) { return CFG.server ? assetUrl(r) : null; }, pose: function (r) { return animPose(r); }, start: function (r, n, s, l, x) { startAnim(r, n, s, l, x); },
+    clean: function (t) { var F = window.EggFilter; if (!F || !t) return t; var r = F.check(t, { max: 60 }); return r.action === 'blocked' ? '' : r.text; }, alone: function (b) { if (!b.dynamic) { b.dynamic = 1; b.hidden = 1; dynParts.push(b); staticDirty = true; gridDirty = true; } } });
+  var filters = {};
+  function effect(o) { // everything the game shows besides parts and GUIs
+    if (o.c === 'Humanoid' || (!o.c && rigKeys[o.key])) { rigKeys[o.key] = o.c ? 1 : 0; rigs.set(o); return; } if (o.c === 'Wear') { rigs.dress(o); return; }
+    if (o.c === 'Sky' || (!o.c && skyKey === o.key)) { skyKey = o.c ? o.key : null; var l = o.c && Array.isArray(o.sky) ? o.sky.map(assetUrl) : null; eng.skybox = l && l.every(Boolean) ? l : null; return; }
+    if (/Effect$/.test(o.c || '') || filters[o.key]) { if (o.c && o.on) filters[o.key] = o; else delete filters[o.key]; look(); return; } effects.set(o);
+  }
+  // a ViewportFrame: the parts inside it, painted on a canvas of its own when something in it changes
+  function drawViewport(el, n, o) {
+    var v = n.v, key = JSON.stringify([v.items, v.eye, v.at, v.fov, o.w | 0, o.h | 0]); if (el._vp === key) return; el._vp = key;
+    if (!el._cv) { el._cv = document.createElement('canvas'); el._cv.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none'; el.insertBefore(el._cv, el.firstChild); el._eng = SE.create(el._cv, { forceCanvas: true }); el._eng.clear = true; el._eng.setSky({ fogNear: 5000, fogFar: 9000, ambient: .62, sun: M.norm([-.4, .8, .5]) }); }
+    var R = Math.min(2, window.devicePixelRatio || 1); el._cv.width = Math.max(1, Math.min(800, o.w * R)); el._cv.height = Math.max(1, Math.min(800, o.h * R)); if (!v.eye || !Array.isArray(v.items)) { el._cv.getContext('2d').clearRect(0, 0, 800, 800); return; }
+    var l = v.items.map(function (p) { var s = p.s, w = p.m, b = { x: w[0] - s[0] / 2, y: w[1] - s[1] / 2, z: w[2] - s[2] / 2, w: s[0], h: s[1], d: s[2], s: s, r: w.slice(3), shape: p.shape || 'block', mesh: p.mesh }, pm = SE.partMatrix(b); return { mesh: pm.mesh, m: pm.m, c: hex(p.c), full: 1 }; });
+    el._eng.render({ eye: v.eye, target: v.at, fov: (v.fov || 70) * Math.PI / 180, far: 5000 }, l, 0);
+  }
+  var rigKeys = {}, skyKey = null;
+  function look() { // ColorCorrection and Blur, over the 3D picture only
+    var b = 1, k = 1, s = 1, blur = 0, tint = null; Object.keys(filters).forEach(function (i) { var f = filters[i]; if (f.c === 'BlurEffect') blur = Math.max(blur, Math.min(56, f.size) / 5); else if (f.c === 'ColorCorrectionEffect') { b *= 1 + f.b; k *= 1 + f.k; s *= 1 + f.s; if (f.tint !== '#ffffff') tint = f.tint; } });
+    cv.style.filter = [b !== 1 && 'brightness(' + Math.max(0, b).toFixed(3) + ')', k !== 1 && 'contrast(' + Math.max(0, k).toFixed(3) + ')', s !== 1 && 'saturate(' + Math.max(0, s).toFixed(3) + ')', blur && 'blur(' + blur.toFixed(1) + 'px)'].filter(Boolean).join(' ');
+    var t = $('tint'); if (!t) { t = document.createElement('div'); t.id = 'tint'; t.style.cssText = 'position:fixed;inset:0;pointer-events:none;mix-blend-mode:multiply;z-index:1'; cv.parentNode.insertBefore(t, cv.nextSibling); } t.style.background = tint || 'transparent'; t.hidden = !tint;
+  }
   function actorOf(id) { if (id === 'me') return me; for (var i = 0; i < actors.length; i++) if (String(actors[i].id) === String(id)) return actors[i]; return null; }
   // a hidden page still takes part in a shared game (the host's page above all): the worker keeps the time
   document.addEventListener('visibilitychange', function () { if (nest.sync && luaOn && started) { window.EggLua.beat(document.hidden); last = performance.now(); } });
@@ -1337,18 +1360,21 @@
     // draw list
     var list = [];
     if (town) town.draw(list, Date.now() / 1000 % 600, catalog);
+    var dressed = [];
     actors.forEach(function (a) {
       if (a.dead && a.pieces) { list.push.apply(list, Eggo.piecesDraw(a.pieces)); return; }
       if (!catalog) return;
       var ast = actorState(a, now);
       var body = Eggo.build(a.avatar, catalog, ast);
+      if (nest.sync && (!a.isMe || dist > 1.5)) dressed.push({ id: a.isMe ? 'me' : a.id, box: { x: a.p[0] - 2, y: a.p[1], z: a.p[2] - 2, w: 4, h: 6, d: 4 }, body: body.slice(0, 5).map(function (i) { return i.m; }) });
       if (!a.isMe || dist > 1.5) list.push.apply(list, body); // not drawn from inside
       var held = a.isMe ? heldGear : (a.eq != null ? gearModels[a.eq] : null);
       if (held && held.model && held.model.length && ast.handM) { var H = heldDraw(ast.handM, held, list); if (a.isMe) handleAt = [H[12], H[13], H[14]]; }
       var sh = shadowItem(a); if (sh) list.push(sh);
     });
     glassy.forEach(function (b) { if (b.dynamic || b.invis || b.gone) return; var pm = SE.partMatrix(b); list.push({ mesh: pm.mesh, m: pm.m, c: b.c, alpha: b.alpha }); });
-    dynParts.forEach(function (b) { if (b.invis) return; var it; if (SE.shaped(b)) { var pm = SE.partMatrix(b); it = { mesh: pm.mesh, m: pm.m, c: b.c }; } else it = { mesh: 'cube', m: M.chain(M.T(b.x + b.w / 2, b.y + b.h / 2, b.z + b.d / 2), M.S(b.w, b.h, b.d)), c: b.c, stud: !b.smooth }; if (b.mt) it.mt = b.mt; if (b.alpha != null && b.alpha < .97) it.alpha = Math.max(.08, b.alpha); list.push(it); });
+    rigs.frame(dt, now); settle(); var VP0 = eng.getVP(), far = 1300;
+    dynParts.forEach(function (b) { if (b.invis) return; if (Math.abs(b.x - cam.eye[0]) > far + b.w || Math.abs(b.z - cam.eye[2]) > far + b.d || !SE.boxVisible(VP0, [b.x - 6, b.y - 6, b.z - 6], [b.x + b.w + 6, b.y + b.h + 6, b.z + b.d + 6])) return; var it; if (SE.shaped(b)) { var pm = SE.partMatrix(b); it = { mesh: pm.mesh, m: b.pose ? M.mul(b.pose, pm.m) : pm.m, c: b.c }; } else it = { mesh: 'cube', m: M.chain(M.T(b.x + b.w / 2, b.y + b.h / 2, b.z + b.d / 2), M.S(b.w, b.h, b.d)), c: b.c, stud: !b.smooth }; if (b.rigged) { it.stud = false; if (it.mesh === 'cube') it.mesh = 'body'; if (b.pose && !SE.shaped(b)) it.m = M.mul(b.pose, it.m); } if (b.mt) it.mt = b.mt; if (b.alpha != null && b.alpha < .97) it.alpha = Math.max(.08, b.alpha); list.push(it); });
     movers.forEach(function (b) { list.push({ mesh: 'cube', m: M.chain(M.T(b.x + b.w / 2, b.y + b.h / 2, b.z + b.d / 2), M.S(b.w, b.h, b.d)), c: b.c, stud: true }); });
     if (mode.eggs) mode.eggs.forEach(function (e) { if (e.got) return; var bob = Math.sin(now * 2 + e.p[0]) * .25; list.push({ mesh: 'egg', egg: true, face: -1, pat: e.pat, patC: e.patC, m: M.chain(M.T(e.p[0], e.p[1] + bob, e.p[2]), M.RY(now * 1.5 + e.p[2]), M.S(1.2, 1.4, 1.2)), c: e.c, glow: .15 + .1 * Math.sin(now * 4) }); });
     mode.hazards.forEach(function (h) { list.push(h.k === 'egg' ? { mesh: 'egg', egg: true, face: 4, m: M.chain(M.T(h.p[0], h.p[1], h.p[2]), M.RX(now * 3), M.S(h.s[0], h.s[1] * 1.2, h.s[2])), c: h.c, glow: .2 } : { mesh: 'cube', stud: true, m: M.chain(M.T(h.p[0], h.p[1], h.p[2]), M.S(h.s[0], h.s[1], h.s[2])), c: h.c }); });
@@ -1357,11 +1383,18 @@
     if (hover && started && toolName() !== 'walk') list.push({ mesh: 'cube', m: M.chain(M.T(hover.box.x + hover.box.w / 2, hover.box.y + hover.box.h / 2, hover.box.z + hover.box.d / 2), M.S(hover.box.w + .12, hover.box.h + .12, hover.box.d + .12)), c: toolName() === 'delete' ? [1, .2, .2] : [1, 1, .4], alpha: .35 });
     if (world.signs) world.signs.forEach(function (s) { /* drawn as DOM tag */ });
 
-    if (nest.sync) effects.frame(dt, cam);
-    eng.render(cam, list, now);
+    var keepPics = eng.pictures; if (nest.sync) { effects.frame(dt, cam); var worn = rigs.pictures(dressed); if (worn.length) eng.pictures = keepPics.concat(worn); }
+    eng.render(cam, list, now); eng.pictures = keepPics;
     if (wantShot) { wantShot = false; try { var link = document.createElement('a'); link.download = 'eggverse-' + Date.now() + '.png'; link.href = cv.toDataURL('image/png'); link.click(); toast('Screenshot saved', ''); } catch (er) { toast('Screenshot failed', ''); } }
     placeTags();
     requestAnimationFrame(frame);
+  }
+  // a part that scripts changed is drawn by itself; when it has been still for a while it goes back to the big batches
+  var settleAt = 0;
+  function settle() {
+    var t = performance.now(); if (t < settleAt || dynParts.length < 30) return; settleAt = t + 2000; var some = false;
+    dynParts = dynParts.filter(function (b) { if (b._to || b.invis || (b.alpha != null && b.alpha < .97) || t - (b._ch || 0) < 4000 || b.loose || b.rigged || (me && me.seat === b)) return true; b.dynamic = 0; b.hidden = 0; some = true; return false; });
+    if (some) { staticDirty = true; gridDirty = true; }
   }
   function stepActorDead(a, dt) { a.dead -= dt; if (a.pieces) a.pieces.forEach(function (q) { q.v[1] -= 110 * dt; for (var i = 0; i < 3; i++) { q.p[i] += q.v[i] * dt; q.r[i] += q.w[i] * dt; } var gy = groundBelow(q.p[0], q.p[1] + 1, q.p[2]); if (q.p[1] < gy + .4) { q.p[1] = gy + .4; if (q.v[1] < 0) q.v[1] *= -.3; q.v[0] *= .8; q.v[2] *= .8; } }); if (a.dead <= 0) { a.dead = 0; a.pieces = null; a.hp = 100; } }
 
@@ -1383,7 +1416,7 @@
       a.hpEl.hidden = a.hp >= 100 || a.remote; if (!a.hpEl.hidden) a.hpEl.firstChild.style.width = a.hp + '%';
       if (a.bubT > 0) { a.bubT -= 1 / 60; if (a.bubT <= 0) a.bub.hidden = true; }
     });
-    if (nest.sync) g3.place(VP, cam, W, H);
+    if (nest.sync) { g3.place(VP, cam, W, H); rigs.tags(put); }
     signEls.forEach(function (o) { o.el.style.left = '0'; o.el.style.top = '0'; put(o.el, o.s.p, 300); });
     if (promptNear) { var pb = promptNear.box || luaBox(promptNear.pid), pe = $('prompt'); if (pb) { pe.style.left = '0'; pe.style.top = '0'; put(pe, [pb.x + pb.w / 2, pb.y + pb.h + 1, pb.z + pb.d / 2], 200); } }
   }
@@ -1473,10 +1506,11 @@
   var loopSounds = {};
   // pictures on parts: the ones in the file, then what scripts add or change
   eng.pictures = window.EggAssets.pictures({ tree: nest.tree, assets: nest.assets }, boxes);
+  var picAt = {}; eng.pictures.forEach(function (q) { picAt[q.key] = q; });
   function setDecal(o) {
-    eng.pictures = eng.pictures.filter(function (q) { return q.key !== o.key; });
+    var was = picAt[o.key]; if (was) { eng.pictures.splice(eng.pictures.indexOf(was), 1); delete picAt[o.key]; }
     var q = o.pid && window.EggAssets.picture(luaByPid[o.pid], { pic: o.a, face: o.face, c: o.c, al: o.al, tile: o.tile && [].concat(Array.isArray(o.tile) ? o.tile : Object.values(o.tile)) }, nest.assets);
-    if (q) { q.key = o.key; eng.pictures.push(q); }
+    if (q) { q.key = o.key; picAt[o.key] = q; eng.pictures.push(q); q.b.pics = 1; }
   }
   function shapeUp(b) { if (SE.shaped(b)) { b.obb = 1; if (obbs.indexOf(b) < 0 && !b.ghost && !b.kill) obbs.push(b); } else { b.obb = 0; var i = obbs.indexOf(b); if (i >= 0) obbs.splice(i, 1); } }
   function needsLua() {
@@ -1499,7 +1533,7 @@
       gravity: function (g) { if (Number.isFinite(g)) gravity = Math.min(1000,Math.max(0,g)); },
       saved: saved,
       sync: nest.sync, wait: nest.sync && !!CFG.server && !!window.EggNet && !dev, shop: nest.shop, tdata: tdata,
-      netSend: function (m) { if (net) net.send(m); }, beat: beat, glide: glide, fx: effects.set, gui3: g3.set, buy: buyItem, go: goPlace,
+      netSend: function (m) { if (net) net.send(m); }, beat: beat, glide: glide, fx: effect, rigAnim: rigs.anim, gui3: g3.set, buy: buyItem, go: goPlace,
       ds: function (o) { if (net) net.send({ t: 'ds', rid: o.rid, q: o.k }); },
       begun: function (role, again) { if (again) log('Eggverse', 'The player who ran this game left. It starts again from here, on your device.', true); },
       kicked: function (t) { kickedMsg = t; if (net) net.close(); showKicked(t); }, respawn: function (a) { if (!a.dead) respawnActor(a); },
@@ -1508,12 +1542,12 @@
       guiFocus: function (o) {
         requestAnimationFrame(function () { if (guiR) guiR.focus(o.id, o.active, o.enter); });
       },
-      gui: function (nodes) { if (!guiR) guiR = window.EggGui.create($('gui'), { assetUrl: function (id) { return CFG.server ? assetUrl(id) : ''; }, onEvent: function (m) { if (luaOn) window.EggLua.gui(m); } }); guiR.update(nodes); },
+      gui: function (nodes) { if (!guiR) guiR = window.EggGui.create($('gui'), { assetUrl: function (id) { return CFG.server ? assetUrl(id) : ''; }, viewport: drawViewport, onEvent: function (m) { if (luaOn) window.EggLua.gui(m); } }); guiR.update(nodes); },
       partById: function (id) { return byPid[id] || null; },
-      addPart: function (d) { var b = { dynamic: 1, x: d.x, y: d.y, z: d.z, w: d.w, h: d.h, d: d.d, c: hex(d.c), hexc: d.c, pid: d.id, name: d.name }; if (d.kill) b.kill = 1; if (d.noCollide) b.ghost = 1; b.hidden = 1; if (d.invisible) b.invis = 1; ['shape', 'mesh', 'r', 's', 'alpha', 'climb', 'smooth'].forEach(function (k) { if (d[k] != null) b[k] = d[k]; }); shapeUp(b); if (b.climb) climbs.push(b); byPid[d.id] = b; boxes.push(b); dynParts.push(b); },
+      addPart: function (d) { var b = { dynamic: 1, _ch: performance.now(), pics: 0, x: d.x, y: d.y, z: d.z, w: d.w, h: d.h, d: d.d, c: hex(d.c), hexc: d.c, pid: d.id, name: d.name }; if (d.kill) b.kill = 1; if (d.noCollide) b.ghost = 1; b.hidden = 1; if (d.invisible) b.invis = 1; ['shape', 'mesh', 'r', 's', 'alpha', 'climb', 'smooth'].forEach(function (k) { if (d[k] != null) b[k] = d[k]; }); shapeUp(b); if (b.climb) climbs.push(b); byPid[d.id] = b; boxes.push(b); dynParts.push(b); },
       reshape: shapeUp,
       solidChanged: function (b) { if (b.obb) shapeUp(b); var i = obbs.indexOf(b); if (b.ghost && i >= 0) obbs.splice(i, 1); if (b.climb && climbs.indexOf(b) < 0) climbs.push(b); if (!b.climb) { var j = climbs.indexOf(b); if (j >= 0) climbs.splice(j, 1); } },
-      removePart: function (b) { b.gone = 1; eng.pictures = eng.pictures.filter(function (q) { return q.b !== b; }); [boxes, dynParts, obbs, climbs].forEach(function (L) { var i = L.indexOf(b); if (i >= 0) L.splice(i, 1); }); delete byPid[b.pid]; if (me && me.seat === b) leaveSeat(me, false); },
+      removePart: function (b) { b.gone = 1; if (b.pics !== 0) eng.pictures = eng.pictures.filter(function (q) { if (q.b === b) delete picAt[q.key]; return q.b !== b; }); [boxes, dynParts, obbs, climbs].forEach(function (L) { var i = L.indexOf(b); if (i >= 0) L.splice(i, 1); }); delete byPid[b.pid]; if (me && me.seat === b) leaveSeat(me, false); },
       dirty: function () { staticDirty = true; },
       addDynamic: function (b) { dynParts.push(b); gridDirty = true; },
       toast: function (t, sub) { if (t) toast(t, sub); },
@@ -1558,11 +1592,11 @@
       setSky: function (k) { var S = window.EggNests.SKIES; if (S[k]) eng.setSky(S[k]); },
       save: function (k, v) { if (v === null || v === undefined) delete saved[k]; else saved[k] = v; try { localStorage.setItem(saveKey, JSON.stringify(saved)); } catch (e) {} },
       stats: function (id, st) { if (nest.sync && id !== 'me') { var ra = actorOf(id); if (ra) { ra.stats = st; renderPlayers(); } return; } if (id === 'me') { renderPlayers(); if (net) net.send({ t: 'ls', stats: st }); } },
-      log: function (text, err) {
+      log: function (text, err, warn) {
         if (execOn && !$('exec').hidden) execOut(text, err);
         output(text, err);
         // the chat only tells the game's maker and the staff, once per error; everything is in Menu > Output (F9)
-        if (err && (dev || me.role === 'owner' || me.role === 'admin') && !seenErr[text]) { seenErr[text] = 1; log('Script error', text.slice(0, 160) + ' (F9 for Output)', true); }
+        if (err && !warn && (dev || me.role === 'owner' || me.role === 'admin') && !seenErr[text]) { seenErr[text] = 1; log('Script error', text.slice(0, 160) + ' (F9 for Output)', true); }
         if (window.console) console[err ? 'warn' : 'log']('[Lua] ' + text);
       }
     });

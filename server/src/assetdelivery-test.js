@@ -8,8 +8,10 @@ process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'eggad-'));
 const http = require('http');
 const rbx = http.createServer((req, res) => {
   const id = req.url.split('/').pop();
+  if (req.url.startsWith('/hop/')) { res.writeHead(302, { location: '../file/' + id }); return res.end(); }
   if (req.url.startsWith('/file/')) { if (req.headers['x-api-key']) { res.writeHead(500); return res.end(); } return res.end(FILES[id]); }
   if (req.headers['x-api-key'] !== 'goodkey') { res.writeHead(401); return res.end(); }
+  if (id === '901') return res.end(JSON.stringify({ locations: [{ location: 'http://127.0.0.1:18099/hop/501' }] }));
   if (id === '900') return res.end(JSON.stringify({ location: 'http://example.com/evil' }));
   if (!FILES[id]) { res.writeHead(404); return res.end(); }
   res.end(JSON.stringify({ location: 'http://127.0.0.1:18099/file/' + id }));
@@ -88,6 +90,7 @@ server.on('listening', async () => {
   const dec = r.body.asset.id; r = await rb(502, 'image', a, 'goodkey'); ok(r.body.asset.id === dec, 'the same asset is not downloaded twice');
   r = await rb(503, 'mesh', a, 'goodkey'); ok(r.status === 200, 'mesh file'); f = await (await fetch(base + '/asset/?id=' + r.body.asset.id)).text(); ok(f.includes('v 0 4 0') && f.includes('vt 0.25 0.25') && f.includes('f 1/1 2/2 3/3'), 'mesh becomes .obj');
   r = await rb(504, 'animation', a, 'goodkey'); ok(r.body.file && !r.body.asset, 'animations go to the converter');
+  r = await rb(901, 'image', a, 'goodkey'); ok(r.status === 200, 'redirects of the file are followed'); const extra = r.body.asset.id; await post('/ad/delete', { id: extra }, a);
   r = await rb(900, 'image', a, 'goodkey'); ok(r.status === 400 && /unknown address/.test(r.body.error), 'only Roblox addresses are followed');
   if (owner) { r = await rb(501, 'image', owner); ok(r.status === 200, 'the owner can use the server key'); }
   if (owner) { // remote assets: the server keeps a note and a small cache, and asks Roblox again when the file is gone
@@ -106,5 +109,6 @@ server.on('listening', async () => {
   const mk = (x) => ({ parts: [{ name: 'P', x: 0, y: 0, z: 0, w: 4, h: 4, d: 4, c: '#ffffff', k: 1, mt: 6 }], scripts: [], settings: {}, tree: [{ c: 'Workspace', n: 'Workspace', p: -1 }, { c: 'Part', n: 'P', p: 0, k: 1 }, { c: 'Decal', n: 'D', p: 1, a: { pic: 'rbxassetid://502', face: 5, al: 0.5 } }], assets: x });
   r = await post('/nests/publish', { title: 'Sign Wall', desc: 'signs', tag: 'Build', data: mk({ 'rbxassetid://502': dec, 'http://bad': 1 }) }, a); ok(r.status === 200, 'publish with assets');
   r = await get('/nest?id=' + r.body.nest.id, b); const nd = r.body.nest.data; ok(nd.assets['rbxassetid://502'] === dec && !nd.assets['http://bad'] && nd.tree[2].a.pic === 'rbxassetid://502' && nd.tree[2].a.al === 0.5 && nd.parts[0].mt === 6, 'links, decals and materials are kept');
+  const un = mk({}); un.parts[0].shape = 'mesh'; un.parts[0].mesh = 'mesh_u12abcdefg'; un.meshes = { mesh_u12abcdefg: { p: [0, 0, 0, .5, 0, 0, 0, .5, 0], i: [0, 1, 2] } }; r = await post('/nests/publish', { title: 'Union Hall', desc: 'x', tag: 'Build', data: un }, a); ok(r.status === 200, 'a game with unions can be published');
   console.log('assetdelivery: all ok'); process.exit(0);
 });

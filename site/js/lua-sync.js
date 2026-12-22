@@ -1,10 +1,10 @@
 /*
  * One shared game for everyone in a room, like a Roblox server (part of js/lua-roblox.js, which includes this text).
  *
- * One player's browser is the room's host: it runs the server Scripts and the physics. The other players run only their
- * LocalScripts and receive what the host's Scripts change. The Eggverse server passes the messages on and keeps the
- * saved data; it never runs a game's code. When the host leaves, another player becomes the host and the game's server
- * side starts again.
+ * The room's host runs the server Scripts and the physics: a locked-down process of the Eggverse server
+ * (server/src/roomhost.js), or a player's browser when the server has no room for one more. The players run only their
+ * LocalScripts and receive what the host's Scripts change. If a player was the host and leaves, another one becomes the
+ * host and the game's server side starts again.
  *
  *   X.role   "solo" (alone, or not online), "wait" (not connected yet), "host", "client"
  *   side     "s" code of a Script, "c" code of a LocalScript, nil the engine. What a LocalScript changes stays local.
@@ -149,7 +149,11 @@ X.flush = function(now)
   for _, t in ipairs(L) do local ks = P[t] if ks and ks.Parent then ops[#ops + 1] = { o = "p", i = D(t).nid, p = nid(D(t).parent) } end end
   if #gone > 0 then for i = 1, #gone, 200 do ops[#ops + 1] = { o = "x", l = { unpack(gone, i, math.min(#gone, i + 199)) } } end end
   for _, l in ipairs(late) do l.v = enc(l.v) ops[#ops + 1] = l end
-  for _, t in ipairs(L) do if P[t] then propOps(t, P[t], ops) end end
+  -- when thousands of parts move at once, each message carries a share of them and the rest goes in the next ones
+  local moving = 0
+  for _, t in ipairs(L) do local ks = P[t] if ks then
+    if ks["%g"] then moving = moving + 1 if moving > 450 then ks["%g"] = nil pend[t] = { ["%g"] = true } pendL[#pendL + 1] = t end end
+    propOps(t, ks, ops) end end
   if #ops > 0 then send(ops) end
   local i = 1
   while i <= #E do local to, l = E[i].to, {} while i <= #E and E[i].to == to do l[#l + 1] = E[i].o i = i + 1 end send(l, to) end
@@ -211,6 +215,8 @@ IN.e = function(o) local t = find(o.i) if t then fire(t, "OnClientEvent", unargs
 IN.q = function(o) local t = find(o.i) answer(o, t and D(t).props.OnClientInvoke, X.toHost, unargs(o.a)) end
 IN.r = function(o) local s = calls[o.q] if s then calls[o.q] = nil s:fire(o.ok, unargs(o.a)) end end
 IN.snd = function(o) local t = find(o.i) if t then if o.k == "Play" then t:Play() else t:Stop() end end end
+IN.ranim = function(o) out({ op = "ranim", key = find(o.i) and D(find(o.i)).uid, name = o.a, speed = o.speed, loop = o.loop, stop = o.stop }) end
+X.rigAnim = function(h, a, o) o = o or {} out({ op = "ranim", key = D(h).uid, name = a, speed = o.speed, loop = o.loop, stop = o.stop }) if X.side() ~= "c" then toAll({ o = "ranim", i = D(h).nid, a = a, speed = o.speed, loop = o.loop, stop = o.stop }) end end
 IN.cmd = function(o) -- what a server Script does to my Eggo
   if not me then return end local h = M.FindFirstChild(charOf(me), "Humanoid") local hd = h and D(h) or {}
   if o.c == "team" then pcall(function() teams.set(me, o.a) end) return elseif o.c == "buy" then X.buy(o.a, o.b) return elseif o.c == "go" then X.go(o.a, o.b) return
@@ -342,7 +348,7 @@ X.go = function(place, data) out({ op = "go", place = tostring(place), data = da
 end
 ------------------------------------------------ effects, joints and physics
 do
-local FX = { PointLight = 1, SpotLight = 1, SurfaceLight = 1, ParticleEmitter = 1, Fire = 1, Smoke = 1, Sparkles = 1, Beam = 1, Trail = 1 }
+local FX = { Humanoid = 1, Shirt = 1, Pants = 1, ShirtGraphic = 1, BodyColors = 1, Sky = 1, ColorCorrectionEffect = 1, BlurEffect = 1, PointLight = 1, SpotLight = 1, SurfaceLight = 1, ParticleEmitter = 1, Fire = 1, Smoke = 1, Sparkles = 1, Beam = 1, Trail = 1 }
 local RIGID = { Weld = 1, ManualWeld = 1, Snap = 1, Glue = 1, Motor6D = 1, Motor = 1, WeldConstraint = 1, RigidConstraint = 1 }
 local JOINT = { Rotate = 1, RotateP = 1, RotateV = 1, HingeConstraint = 1, BallSocketConstraint = 1, RodConstraint = 1, RopeConstraint = 1, SpringConstraint = 1, PrismaticConstraint = 1, CylindricalConstraint = 1 }
 local MOVER = { BodyVelocity = 1, BodyPosition = 1, BodyGyro = 1, BodyForce = 1, BodyThrust = 1, BodyAngularVelocity = 1, VectorForce = 1, LinearVelocity = 1, AngularVelocity = 1, AlignPosition = 1, AlignOrientation = 1 }
@@ -366,8 +372,23 @@ local function seq(v, color) -- a sequence as {t, value, t, value...}
   return o
 end
 local function range(v, a) if type(v) == "table" and v.Min then return { v.Min, v.Max } end v = tonumber(v) or a return { v, v } end
+local JOINTS = { torso = { "Torso", "UpperTorso", "LowerTorso" }, head = { "Head" }, larm = { "Left Arm", "LeftUpperArm", "LeftLowerArm", "LeftHand" }, rarm = { "Right Arm", "RightUpperArm", "RightLowerArm", "RightHand" }, lleg = { "Left Leg", "LeftUpperLeg", "LeftLowerLeg", "LeftFoot" }, rleg = { "Right Leg", "RightUpperLeg", "RightLowerLeg", "RightFoot" } }
+local BODY = { Head = "HeadColor3", Torso = "TorsoColor3", UpperTorso = "TorsoColor3", LowerTorso = "TorsoColor3", ["Left Arm"] = "LeftArmColor3", LeftUpperArm = "LeftArmColor3", LeftLowerArm = "LeftArmColor3", LeftHand = "LeftArmColor3", ["Right Arm"] = "RightArmColor3", RightUpperArm = "RightArmColor3", RightLowerArm = "RightArmColor3", RightHand = "RightArmColor3",
+  ["Left Leg"] = "LeftLegColor3", LeftUpperLeg = "LeftLegColor3", LeftLowerLeg = "LeftLegColor3", LeftFoot = "LeftLegColor3", ["Right Leg"] = "RightLegColor3", RightUpperLeg = "RightLegColor3", RightLowerLeg = "RightLegColor3", RightFoot = "RightLegColor3" }
+local function clothes(m) local function of(cls, k) local x = M.FindFirstChildOfClass(m, cls) return x and X.assetRef(D(x).props[k]) or nil end return of("Shirt", "ShirtTemplate"), of("Pants", "PantsTemplate"), of("ShirtGraphic", "Graphic") end
+-- a character that is not a player: its parts by joint, so that the page can move the arms and legs, dress it and write its name
+local function rigOf(t, d)
+  local m, p = d.parent, d.props if not isInst(m) then return nil end
+  local o = { rig = true, parts = {}, name = tostring(p.DisplayName and p.DisplayName ~= "" and p.DisplayName or D(m).name):sub(1, 40), hp = t.Health, max = t.MaxHealth, hide = tostring(p.DisplayDistanceType or ""):match("None$") ~= nil or p.NameDisplayDistance == 0, far = tonumber(p.NameDisplayDistance) or 100, moving = d.goal ~= nil }
+  local any = false
+  for j, names in pairs(JOINTS) do local l = {} for _, n in ipairs(names) do local x = M.FindFirstChild(m, n) if x and D(x).part then l[#l + 1] = D(x).part.id any = true end end o.parts[j] = l end
+  if not any then return nil end o.shirt, o.pants, o.tee = clothes(m) return o
+end
 local function fxOf(t, d)
   local p, c = d.props, d.cls local on = p.Enabled ~= false
+  if c == "Humanoid" then if d.pl then return nil end return rigOf(t, d) end
+  if c == "Sky" then local l = {} for i, k in ipairs({ "SkyboxFt", "SkyboxRt", "SkyboxUp", "SkyboxBk", "SkyboxLf", "SkyboxDn" }) do l[i] = X.assetRef(p[k]) if not l[i] then return nil end end return { sky = l } end
+  if c == "ColorCorrectionEffect" then return { on = on, b = tonumber(p.Brightness) or 0, k = tonumber(p.Contrast) or 0, s = tonumber(p.Saturation) or 0, tint = cHex(p.TintColor or C(1, 1, 1)) } elseif c == "BlurEffect" then return { on = on, size = tonumber(p.Size) or 24 } end
   if c == "Beam" or c == "Trail" then
     local a, b = hostOf(p.Attachment0), hostOf(p.Attachment1) if not a or not b then return nil end
     return { a = a, b = b, on = on, col = seq(p.Color or C(1, 1, 1), true), al = seq(p.Transparency or (c == "Beam" and 0.5 or 0)), w0 = tonumber(p.Width0) or 1, w1 = tonumber(p.Width1) or 1, c0 = tonumber(p.CurveSize0) or 0, c1 = tonumber(p.CurveSize1) or 0, seg = tonumber(p.Segments) or 10,
@@ -408,7 +429,7 @@ local function physOf(t, d)
     phys({ k = "move", id = d.uid, c = c, a = a.pid, v = v and v3(v) or { 0, c == "BodyVelocity" and 2 or 0, 0 }, g = isCF(g) and m12(g) or nil, max = mx, P = tonumber(p.P or p.Responsiveness) or 0 })
   elseif c == "Humanoid" and not d.pl then
     local m = d.parent local r = live(t) and isInst(m) and (M.FindFirstChild(m, "HumanoidRootPart") or M.FindFirstChild(m, "Torso") or modelPrimary(m, D(m)))
-    if r and D(r).part and t.Health > 0 then npcs[d.uid] = t phys({ k = "npc", id = d.uid, a = D(r).part.id }) elseif npcs[d.uid] then npcs[d.uid] = nil phys({ k = "unnpc", id = d.uid }) end
+    if r and D(r).part and t.Health > 0 then npcs[d.uid] = t local rs = D(r).geo.s phys({ k = "npc", id = d.uid, a = D(r).part.id, hip = (tonumber(p.HipHeight) or 0) > 0 and p.HipHeight + rs.Y / 2 or 3 }) elseif npcs[d.uid] then npcs[d.uid] = nil phys({ k = "unnpc", id = d.uid }) end
   end
 end
 X.propHook = function(t, d, k)
@@ -420,8 +441,15 @@ X.syncAll = function() -- once per message, after the scripts ran
   if #list == 0 then return end local l = list list, dirty = {}, {}
   for _, t in ipairs(l) do local d = D(t)
     for _, k in ipairs({ "Part0", "Part1", "Attachment0", "Attachment1" }) do local x = d.props[k] if isInst(x) then local xd = D(x) xd.users = xd.users or {} xd.users[t] = true end end
-    if FX[d.cls] then local o = live(t) and fxOf(t, d) or nil if o then o.op, o.key, o.c = "fx", d.uid, d.cls d.fx = true out(o) elseif d.fx then d.fx = nil out({ op = "fx", key = d.uid }) end
-    elseif X.phOn then physOf(t, d) end end
+    if d.cls == "Shirt" or d.cls == "Pants" or d.cls == "ShirtGraphic" or d.cls == "BodyColors" then
+      local m = d.parent if not isInst(m) then m = d.worn end d.worn = m
+      if isInst(m) and D(m).pl then local a, b, c = clothes(m) out({ op = "fx", key = "wear" .. D(m).uid, c = "Wear", pl = D(m).pl.id, shirt = a, pants = b, tee = c })
+      elseif isInst(m) then
+        if d.cls == "BodyColors" then for _, x in ipairs(D(m).kids) do local col = BODY[D(x).name] and d.props[BODY[D(x).name]] if col and D(x).geo then D(x).geo.c = cHex(col) pushGeo(x, "c") end end end
+        local h = M.FindFirstChildOfClass(m, "Humanoid") if h then queue(h) end end
+    elseif FX[d.cls] then local o = (live(t) or ((d.cls == "Sky" or d.cls:find("Effect$")) and isInst(d.parent) and (d.parent == svc.Lighting or D(d.parent).cls == "Camera"))) and fxOf(t, d) or nil if o then o.op, o.key, o.c = "fx", d.uid, d.cls d.fx = true out(o) elseif d.fx then d.fx = nil out({ op = "fx", key = d.uid }) end
+    end
+    if X.phOn and (JOINT[d.cls] or MOVER[d.cls] or d.cls == "Humanoid") then physOf(t, d) end end
 end
 X.placed = function(t) local d = D(t) if X.phOn and d.part and not d.geo.anchored then phys({ k = "loose", id = d.part.id, on = true }) end end
 hooks.reparent[#hooks.reparent + 1] = function(t, old, new)

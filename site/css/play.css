@@ -258,3 +258,17 @@ body.touch #hotbar{max-width:calc(100vw - 330px)}
 #ask{position:fixed;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.45)}#ask[hidden]{display:none}
 #ask>div{width:min(360px,92vw);background:#f2f2f2;color:#222;border-radius:4px;padding:18px;box-shadow:0 8px 40px rgba(0,0,0,.5);font:400 16px/1.35 var(--f)}#ask h2{margin:0 0 6px;font-size:20px}#ask p{margin:0 0 14px}
 #ask .r{display:flex;gap:8px}#ask button{flex:1;height:40px;border:0;border-radius:3px;font:600 16px var(--f);cursor:pointer;background:#02b757;color:#fff}#ask button+button{background:#d0d0d0;color:#222}#ask button:disabled{opacity:.5}
+/* fonts for the GUIs of imported games: each file loads only when a game uses it */
+@font-face{font-family:"Montserrat";font-weight:500;font-display:swap;src:url(/fonts/montserrat-500.woff2) format("woff2")}
+@font-face{font-family:"Montserrat";font-weight:700;font-display:swap;src:url(/fonts/montserrat-700.woff2) format("woff2")}
+@font-face{font-family:"Montserrat";font-weight:900;font-display:swap;src:url(/fonts/montserrat-900.woff2) format("woff2")}
+@font-face{font-family:"Roboto";font-weight:400;font-display:swap;src:url(/fonts/roboto-400.woff2) format("woff2")}
+@font-face{font-family:"Roboto";font-weight:700;font-display:swap;src:url(/fonts/roboto-700.woff2) format("woff2")}
+@font-face{font-family:"Press Start 2P";font-weight:400;font-display:swap;src:url(/fonts/press-start-2p-400.woff2) format("woff2")}
+@font-face{font-family:"Comic Neue";font-weight:700;font-display:swap;src:url(/fonts/comic-neue-700.woff2) format("woff2")}
+@font-face{font-family:"Luckiest Guy";font-weight:400;font-display:swap;src:url(/fonts/luckiest-guy-400.woff2) format("woff2")}
+@font-face{font-family:"Bangers";font-weight:400;font-display:swap;src:url(/fonts/bangers-400.woff2) format("woff2")}
+@font-face{font-family:"Fredoka One";font-weight:400;font-display:swap;src:url(/fonts/fredoka-one-400.woff2) format("woff2")}
+@font-face{font-family:"Oswald";font-weight:500;font-display:swap;src:url(/fonts/oswald-500.woff2) format("woff2")}
+@font-face{font-family:"Titillium Web";font-weight:600;font-display:swap;src:url(/fonts/titillium-web-600.woff2) format("woff2")}
+@font-face{font-family:"Roboto Mono";font-weight:500;font-display:swap;src:url(/fonts/roboto-mono-500.woff2) format("woff2")}

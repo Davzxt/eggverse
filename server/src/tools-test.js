@@ -83,7 +83,7 @@ for(const phase of ['begin','cancel','begin','held','release']) step({t:'prompt'
 assert.equal(events.filter(o=>o.text==='ring').length,1);
 assert.equal(events.filter(o=>o.text==='released').length,2);
 const button = events.filter(o=>o.op==='gui').at(-1).nodes.find(n=>n.c==='TextButton');
-assert.equal(button.order,4);
+assert.equal(button.v.LayoutOrder,4);
 step({t:'gui',id:button.id,ev:'click'});
 assert(events.some(o=>o.cmd==='moveTo' && o.x===6 && o.z===8));
 tester.health=75;
