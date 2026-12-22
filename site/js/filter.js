@@ -103,7 +103,8 @@
     var digits = raw.replace(/[^0-9]/g, '');
     if (/\d[\d\s().-]{6,}\d/.test(raw) && digits.length >= 7) return block(res, 'number');
     if (CONTACT.test(spaced) && /\b(add|me add|my|meu|minha|mi|chama|call|text|hit me|dm|pm|chat|fala|vem|passa|pass|give|da|dá|tem|have|got|join|entra)\b/i.test(spaced)) return block(res, 'contact');
-    for (var s = 0; s < severeSquashed.length; s++) if (severeSquashed[s].length >= 4 && squ.indexOf(severeSquashed[s]) >= 0) return block(res, 'severe');
+    if (/bo{2,}b(s|\b)/.test(folded.replace(/[^a-z\s]/g, ''))) return block(res, 'severe'); // not "Bob's"
+    for (var s = 0; s < severeSquashed.length; s++) if (severeSquashed[s] !== 'bobs' && severeSquashed[s].length >= 4 && squ.indexOf(severeSquashed[s]) >= 0) return block(res, 'severe');
     var words = spaced.split(' ');
     for (var w = 0; w < words.length; w++) { var wf = words[w].replace(/[^a-z]/g, ''); if (wf && (SEVERE_WORDS.indexOf(wf) >= 0 || SEVERE_WORDS.indexOf(wf.replace(/(.)\1+/g, '$1')) >= 0)) return block(res, 'severe'); }
 
@@ -134,6 +135,9 @@
     if (res.text.length > 12 && res.text === res.text.toUpperCase() && /[A-Z]{8,}/.test(res.text)) res.text = res.text.toLowerCase();
     return res;
   }
+  // strings inside the scripts of a game that nobody reads: content ids, and ids or numbers alone (the same number without
+  // quotes was always fine). Everything else goes through check: links, mail and keys never pass
+  function codeText(t) { return /^\s*(?:-?\d{1,20}|rbxassetid:\/\/\d+|rbxasset:\/\/[\w./-]+|https?:\/\/(?:www\.)?roblox\.com\/(?:asset\/?\?id=\d*|(?:Thumbs|Game\/Tools)\/\w+\.ashx(?:\?[\w=&%.-]*)?))\s*$/i.test(t); }
   function block(res, reason, flag) { res.action = 'blocked'; res.reason = reason; res.flag = !!flag; res.text = ''; return res; }
   function mask(w) { return new Array(w.length + 1).join('#'); }
 
@@ -167,5 +171,5 @@
   var SAFE_ALL = [];
   Object.keys(SAFE).forEach(function (k) { SAFE_ALL = SAFE_ALL.concat(SAFE[k]); });
 
-  return { check: check, nameOk: nameOk, fold: fold, squash: squash, REASONS: REASONS, SAFE: SAFE, SAFE_ALL: SAFE_ALL };
+  return { codeText: codeText, check: check, nameOk: nameOk, fold: fold, squash: squash, REASONS: REASONS, SAFE: SAFE, SAFE_ALL: SAFE_ALL };
 });

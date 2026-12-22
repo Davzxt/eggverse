@@ -24,7 +24,7 @@ const zlib = require('zlib');
 const { WebSocketServer } = require('ws');
 const DB = require('./db');
 
-const VERSION = '0.12.3';
+const VERSION = '0.12.4';
 const PORT = +process.env.PORT || 8080;
 const HOST = process.env.HOST || '0.0.0.0';
 const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, '..', 'data'));
@@ -430,7 +430,6 @@ function listNests(q, viewer) {
 }
 // String literals in Lua source (to run them through the chat filter)
 // content ids in imported scripts (rbxassetid://123, roblox.com/asset/?id=123) are engine references, not links shown in chat
-const CONTENT_ID = /^\s*(?:rbxassetid:\/\/\d+|rbxasset:\/\/[\w./-]+|https?:\/\/(?:www\.)?roblox\.com\/(?:asset\/?\?id=\d+|Thumbs\/[\w.]+\.ashx\?[\w=&%.-]*))\s*$/i;
 const LUA_STR = /"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\[(=*)\[[\s\S]*?\]\1\]/g;
 const GAME_TOOLS = ['build', 'paint', 'delete', 'sword', 'blaster'], BUILD_TOOLS = ['build', 'paint', 'delete'], COMBAT_TOOLS = ['sword', 'blaster'];
 // meshes from the creator's own files (positions in a unit box, triangles as indexes)
@@ -488,7 +487,7 @@ function validateNest(d) {
     const src = String(s && s.source || ''); total += src.length;
     if (src.length > 200000 || total > 4000000) return 'Scripts are too long (200,000 characters each, 4 million total)';
     const strs = src.match(LUA_STR) || [];
-    for (const lit of strs) { const body = lit.replace(/^\[=*\[|\]=*\]$|^["']|["']$/g, ''); if (CONTENT_ID.test(body)) continue; const r = F.check(body, { max: 2000 }); if (r.action === 'blocked') return 'A text in script "' + String(s.name || '').slice(0, 30) + '" breaks the Community Rules'; }
+    for (const lit of strs) { const body = lit.replace(/^\[=*\[|\]=*\]$|^["']|["']$/g, ''); if (F.codeText(body)) continue; const r = F.check(body, { max: 2000 }); if (r.action === 'blocked') return 'A text in script "' + String(s.name || '').slice(0, 30) + '" breaks the Community Rules'; }
     const sc = { name: String(s.name || 'Script').slice(0, 40), source: src };
     if (['Script', 'LocalScript', 'ModuleScript'].includes(s.cls)) sc.cls = s.cls;
     if (Number.isInteger(s.node) && s.node >= 0 && s.node < 100000) sc.node = s.node;
