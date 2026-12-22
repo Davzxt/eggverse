@@ -1,8 +1,9 @@
 'use strict';
 /* Eggverse Asset Delivery.
  *
- * Every asset a game uses (images, meshes, sounds, animations) lives on this server. Creators upload them; nothing is
- * ever downloaded from another platform. Each asset has a numeric id and a list of versions. The bytes are stored once,
+ * Creators upload the images, meshes, sounds and animations their games use. The assets of a converted Roblox game can
+ * stay at Roblox: when the server has a Roblox API key, it keeps only a note of each one (the id and the file's hash)
+ * and a cache of fixed size (EGG_CACHE_MB, 200 by default). Each asset has a numeric id and a list of versions. The bytes are stored once,
  * by content hash, in DATA_DIR/cdn/<sha256>.<ext>.
  *
  *   GET  /asset/<id>.<ext>                 latest approved version
@@ -111,34 +112,70 @@ function create(d) {
     if (!r.ok) throw new Error('The file could not be downloaded (' + r.status + ')');
     return bytes(r, 12e6);
   }
+  /* the server's own key (the site owner's): from the environment, or saved by the owner in Studio */
+  const KEYFILE = path.join(DATA_DIR, 'roblox.key'), CACHE_MAX = (process.env.EGG_CACHE_MB === undefined ? 200 : Math.max(0, +process.env.EGG_CACHE_MB || 0)) * 1e6;
+  function serverKey() { if (process.env.EGG_ROBLOX_KEY) return process.env.EGG_ROBLOX_KEY; try { return fs.readFileSync(KEYFILE, 'utf8').trim(); } catch (e) { return ''; } }
+  const goodKey = (k) => !!k && k.length <= 4000 && !/[^\x21-\x7e]/.test(k) && !/ROBLOSECURITY|_\|WARNING/i.test(k);
+  // what Roblox gives for an id, as the file the game uses (a decal becomes its picture, a Roblox mesh an .obj)
+  async function material(id, kind, key) {
+    let b = await fromRoblox(id, key);
+    if (kind === 'image' && b.subarray(0, 7).toString('latin1') === '<roblox') {
+      const m = /(?:rbxassetid:\/\/|[?&]id=)(\d{1,20})/.exec(b.toString('latin1')); if (!m) throw new Error('This decal has no picture');
+      b = await fromRoblox(m[1], key);
+    }
+    return kind === 'mesh' ? rbxmesh.toObj(b) || b : b;
+  }
+  /* the cache: files of remote assets can go at any time, the oldest used first; uploaded files always stay */
+  function trim() {
+    const keep = new Set(), can = new Set();
+    for (const { val: a } of db.kvAll('ad')) for (const v of a.versions) (a.remote && !a.removed ? can : keep).add(v.hash + '.' + v.ext);
+    const l = [...can].filter((f) => !keep.has(f)).map((f) => { try { const st = fs.statSync(path.join(CDN, f)); return { f, size: st.size, at: st.mtimeMs }; } catch (e) { return null; } }).filter(Boolean).sort((a, b) => a.at - b.at);
+    let size = l.reduce((n, x) => n + x.size, 0);
+    for (const x of l) { if (size <= CACHE_MAX) break; try { fs.unlinkSync(path.join(CDN, x.f)); size -= x.size; } catch (e) { /* next time */ } }
+    return size;
+  }
+  let trimT = null; const trimSoon = () => { if (!trimT) { trimT = setTimeout(() => { trimT = null; trim(); }, 2000); trimT.unref(); } };
+  const coming = new Map(); let failed = new Map();
+  // the file of a version on this disk; a remote one that is not in the cache is asked from Roblox again.
+  // It must be the very same bytes that were reviewed (same hash), or it is not served.
+  function fetchFile(a, v) {
+    const file = path.join(CDN, v.hash + '.' + v.ext);
+    if (fs.existsSync(file)) { if (a.remote) fs.utimes(file, new Date(), new Date(), () => {}); return Promise.resolve(file); }
+    if (!a.remote) return Promise.reject(new Error('Missing'));
+    if (coming.has(v.hash)) return coming.get(v.hash);
+    if (failed.get(v.hash) > now() - 30e3) return Promise.reject(new Error('Roblox did not give this file'));
+    const key = serverKey(); if (!key) return Promise.reject(new Error('The server has no Roblox key'));
+    const p = material(a.rbx, a.kind, key).then((b) => {
+      if (crypto.createHash('sha256').update(b).digest('hex') !== v.hash) throw new Error('The file changed at Roblox. Bring it again in Studio');
+      fs.writeFileSync(file, b); trimSoon(); return file;
+    }).catch((e) => { failed.set(v.hash, now()); if (failed.size > 5000) failed = new Map(); log('remote asset', a.id, e.message); throw e; }).finally(() => coming.delete(v.hash));
+    coming.set(v.hash, p); return p;
+  }
   async function roblox(res, origin, u, body) {
     const id = String(body.id || ''), kind = String(body.kind || '');
-    const key = String(body.key || (d.isOwner(u) && process.env.EGG_ROBLOX_KEY) || ''); // the server's own key is for the site owner only
+const own = d.isOwner(u) ? serverKey() : '', key = String(body.key || own); // the server's own key is for the site owner only
     if (!/^\d{1,20}$/.test(id) || !KINDS[kind]) return send(res, 400, { error: 'Bad asset id' }, origin);
-    if (!key || key.length > 4000 || /[^\x21-\x7e]/.test(key)) return send(res, 400, { error: 'A Roblox API key is needed' }, origin);
+    if (!goodKey(key)) return send(res, 400, { error: 'A Roblox API key is needed' }, origin);
     if (body.mine !== true) return send(res, 400, { error: 'Only bring assets you made or may use' }, origin);
     const have = db.kvAll('ad').map((r) => r.val).find((a) => a.owner === u.id && a.rbx === id && a.kind === kind && !a.removed);
-    if (have) return send(res, 200, { asset: card(have, u) }, origin);
+    if (have) { // brought before there was a key on the server: from now on it can stay at Roblox too
+      if (own && own === key && !have.remote) { have.remote = true; have.bytes = 0; put(have); trimSoon(); }
+      return send(res, 200, { asset: card(have, u) }, origin);
+    }
     if (limited('rbx:' + u.id, 1500, 3600e3)) return send(res, 429, { error: 'That is a lot of assets. Try again in an hour.' }, origin);
     try {
-      let b = await fromRoblox(id, key);
-      // a Decal is a small model file that names the picture: get the picture
-      if (kind === 'image' && b.subarray(0, 7).toString('latin1') === '<roblox') {
-        const m = /(?:rbxassetid:\/\/|[?&]id=)(\d{1,20})/.exec(b.toString('latin1')); if (!m) throw new Error('This decal has no picture');
-        b = await fromRoblox(m[1], key);
-      }
+      const b = await material(id, kind, key);
       if (kind === 'animation') { // turned into Eggo moves by the converter, on the creator's device
         if (b.subarray(0, 7).toString('latin1') !== '<roblox' || b.length > 4e6) throw new Error('That is not an animation');
         return send(res, 200, { file: b.toString('base64') }, origin);
       }
-      if (kind === 'mesh') b = rbxmesh.toObj(b) || b;
-      return upload(res, origin, u, { kind, name: 'Game asset ' + id, data: b.toString('base64') }, id);
+      return upload(res, origin, u, { kind, name: 'Game asset ' + id, data: b.toString('base64') }, id, own && own === key);
     } catch (e) {
       return send(res, e.slow ? 429 : 400, { error: e.name === 'TimeoutError' || e.message === 'fetch failed' ? 'Roblox did not answer. Try again.' : e.message }, origin);
     }
   }
 
-  function upload(res, origin, u, body, rbx) {
+  function upload(res, origin, u, body, rbx, remote) {
     const kind = String(body.kind || ''), K = KINDS[kind];
     if (!K) return send(res, 400, { error: 'Kind must be image, sound, mesh or animation' }, origin);
     if (!rbx && limited('ad:' + u.id, 300, 3600e3)) return send(res, 429, { error: 'Too many uploads. Try again in a while.' }, origin);
@@ -158,15 +195,15 @@ function create(d) {
     if (body.id && (!a || a.owner !== u.id || a.removed)) return send(res, 404, { error: 'That asset is not yours' }, origin);
     if (a && a.kind !== kind) return send(res, 400, { error: 'A new version must be the same kind (' + a.kind + ')' }, origin);
     const used = db.kvAll('ad').reduce((s, r) => s + (r.val.owner === u.id ? r.val.bytes || 0 : 0), 0);
-    if (used + buf.length > (isStaff(u) ? 2e9 : 300e6)) return send(res, 400, { error: 'You used all your space (300 MB). Delete or replace some assets first.' }, origin);
+    if (!remote && used + buf.length > (isStaff(u) ? 2e9 : 300e6)) return send(res, 400, { error: 'You used all your space (300 MB). Delete or replace some assets first.' }, origin);
     const hash = crypto.createHash('sha256').update(buf).digest('hex'), file = path.join(CDN, hash + '.' + ext);
     if (!fs.existsSync(file)) fs.writeFileSync(file, buf);
     if (!a) {
       a = { id: nextId('ad'), kind, owner: u.id, ownerName: u.name, created: now(), key: crypto.randomBytes(12).toString('hex'), versions: [], bytes: 0 };
     }
-    a.name = name; if (rbx) { a.rbx = rbx; a.game = true; }
+    a.name = name; if (rbx) { a.rbx = rbx; a.game = true; if (remote) a.remote = true; }
     a.versions.push({ v: a.versions.length + 1, hash, ext, size: buf.length, at: now() });
-    a.bytes = (a.bytes || 0) + buf.length;
+    if (!a.remote) a.bytes = (a.bytes || 0) + buf.length; else trimSoon();
     // staff-made assets and data-only kinds are live at once; images and sounds wait for a reviewer
     a.status = !K.review || isStaff(u) ? 'approved' : 'pending'; delete a.reason;
     put(a);
@@ -244,6 +281,10 @@ function create(d) {
       const l = db.kvAll('ad').map((r) => r.val).filter((a) => a.owner === u.id && !a.removed && (!a.game || q.get('all'))).sort((a, b) => latest(b).at - latest(a).at);
       return send(res, 200, { assets: l.slice(0, q.get('all') ? 5000 : 500).map((a) => card(a, u)), used: l.reduce((s, a) => s + (a.bytes || 0), 0), quota: isStaff(u) ? 2e9 : 300e6 }, origin);
     }
+    if (route === '/ad/rbxkey') {
+      if (!u || !d.isOwner(u)) return send(res, 200, { owner: false }, origin);
+      return send(res, 200, { owner: true, saved: !!serverKey(), env: !!process.env.EGG_ROBLOX_KEY, cache: trim(), max: CACHE_MAX }, origin);
+    }
     if (route === '/ad/queue') {
       if (!u || !isStaff(u)) return send(res, 403, { error: 'Staff only' }, origin);
       const l = db.kvAll('ad').map((r) => r.val).filter((a) => a.status === 'pending' && !a.removed).sort((a, b) => latest(a).at - latest(b).at);
@@ -260,9 +301,16 @@ function create(d) {
     return false;
   }
   function apiPost(req, res, route, origin, q, u, body) {
-    if (!['/ad/upload', '/ad/roblox', '/ad/review', '/ad/delete', '/nests/publish-bundle', '/nests/assetmap'].includes(route)) return false;
+    if (!['/ad/upload', '/ad/roblox', '/ad/rbxkey', '/ad/review', '/ad/delete', '/nests/publish-bundle', '/nests/assetmap'].includes(route)) return false;
     if (!u) return send(res, 401, { error: 'Log in first' }, origin);
     if (route === '/ad/upload') return upload(res, origin, u, body);
+    if (route === '/ad/rbxkey') { // the site owner keeps a key on this server, so their game's files can stay at Roblox
+      if (!d.isOwner(u)) return send(res, 403, { error: 'Only the site owner can keep a key on the server' }, origin);
+      if (!body.key) { try { fs.unlinkSync(KEYFILE); } catch (e) { /* none */ } return send(res, 200, { saved: !!serverKey() }, origin); }
+      if (!goodKey(String(body.key))) return send(res, 400, { error: 'That is not a Roblox API key' }, origin);
+      fs.writeFileSync(KEYFILE, String(body.key), { mode: 0o600 }); fs.chmodSync(KEYFILE, 0o600); modlog(u, 'roblox key saved', { name: u.name }, '');
+      return send(res, 200, { saved: true }, origin);
+    }
     if (route === '/ad/roblox') return roblox(res, origin, u, body);
     if (route === '/nests/publish-bundle') return publishBundle(res, origin, u, body);
     if (route === '/ad/delete') {
@@ -306,15 +354,16 @@ function create(d) {
     else if (p === '/asset/' || p === '/asset') { a = get(url.searchParams.get('id')); const n = +url.searchParams.get('version'); v = a && (n ? a.versions[n - 1] : latest(a)); }
     else return false;
     if (!a || !v || (!preview && !live(a))) { res.writeHead(404, { 'Content-Type': 'text/plain', 'Access-Control-Allow-Origin': '*' }); res.end('No such asset'); return true; }
-    const file = path.join(CDN, v.hash + '.' + v.ext);
-    fs.stat(file, (err, st) => {
-      if (err) { res.writeHead(404, { 'Content-Type': 'text/plain' }); return res.end('Missing'); }
+    fetchFile(a, v).then((file) => {
+      const st = fs.statSync(file), fd = fs.openSync(file, 'r'); // open now: the cache may drop the file while it is being sent
       const fixed = /\/v\d+\.\w+$/.test(p) && !preview;
-      res.writeHead(200, { 'Content-Type': MIME[v.ext] || 'application/octet-stream', 'Content-Length': st.size, 'Cache-Control': fixed ? 'public, max-age=31536000, immutable' : preview ? 'private, no-store' : 'public, max-age=300',
-        ETag: '"' + v.hash.slice(0, 32) + '"', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox", 'Cross-Origin-Resource-Policy': 'cross-origin', 'Access-Control-Allow-Origin': '*' });
-      if (req.method === 'HEAD') return res.end();
-      fs.createReadStream(file).pipe(res);
-    });
+      const h = { 'Content-Type': MIME[v.ext] || 'application/octet-stream', 'Content-Length': st.size, 'Cache-Control': fixed ? 'public, max-age=31536000, immutable' : preview ? 'private, no-store' : 'public, max-age=300',
+        ETag: '"' + v.hash.slice(0, 32) + '"', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox", 'Cross-Origin-Resource-Policy': 'cross-origin', 'Access-Control-Allow-Origin': '*' };
+      if (fixed) h['CDN-Cache-Control'] = 'max-age=86400'; // the site's CDN answers most players, so this server sends each file about once a day
+      res.writeHead(200, h);
+      if (req.method === 'HEAD') { fs.closeSync(fd); return res.end(); }
+      fs.createReadStream(null, { fd }).on('error', () => res.destroy()).pipe(res);
+    }).catch((e) => { if (res.headersSent) return res.destroy(); res.writeHead(a.remote ? 502 : 404, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' }); res.end(a.remote ? 'Not available right now' : 'Missing'); });
     return true;
   }
 

@@ -24,7 +24,7 @@ const zlib = require('zlib');
 const { WebSocketServer } = require('ws');
 const DB = require('./db');
 
-const VERSION = '0.11.0';
+const VERSION = '0.12.0';
 const PORT = +process.env.PORT || 8080;
 const HOST = process.env.HOST || '0.0.0.0';
 const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, '..', 'data'));
@@ -305,6 +305,7 @@ async function api(req, res, route, origin, query) {
   if (route === '/settings') { if (typeof body.safeChat === 'boolean') e.safeChat = body.safeChat; db.saveUser(u); return send(res, 200, { profile: publicProfile(u) }, origin); }
   if (route === '/notices/seen') { e.notices.forEach((n) => { n.seen = true; }); db.saveUser(u); return send(res, 200, { profile: publicProfile(u) }, origin); }
   if (route === '/avatar') { u.avatar = cleanAvatar(body.avatar, u.owned); db.saveUser(u); broadcastAvatar(u); return send(res, 200, { profile: publicProfile(u) }, origin); }
+  if (route === '/nests/buy') return ROOMS.buy(res, origin, u, body, send, C.ledger);
   if (route === '/buy') {
     const it = items.get(String(body.item || ''));
     if (!it) return send(res, 404, { error: 'No such item' }, origin);
@@ -461,7 +462,7 @@ function validateNest(d) {
     const name = String(p.name || 'Part').slice(0, 40);
     if (F.check(name).action === 'blocked') return 'A part name breaks the Community Rules: ' + name;
     const q = { name, x: p.x, y: p.y, z: p.z, w: p.w, h: p.h, d: p.d, c: p.c };
-    for (const k of ['spawn', 'kill', 'win', 'noCollide', 'invisible', 'smooth', 'lava', 'water']) if (p[k]) q[k] = 1;
+    for (const k of ['spawn', 'kill', 'win', 'noCollide', 'invisible', 'smooth', 'lava', 'water', 'loose']) if (p[k]) q[k] = 1;
     if (n(p.checkpoint, 1000) && p.checkpoint > 0) q.checkpoint = Math.floor(p.checkpoint);
     if (['block', 'wedge', 'cwedge', 'ball', 'cyl'].includes(p.shape)) q.shape = p.shape;
     if (p.shape === 'mesh' && MESH_KEY.test(p.mesh)) { q.shape = 'mesh'; q.mesh = p.mesh; }
@@ -565,6 +566,17 @@ function validateNest(d) {
           }
           if (Object.keys(g).length) a.gui = g;
         }
+        if (src.px && typeof src.px === 'object') { // other Roblox properties, as {name: value}: see X.px in site/js/lua-roblox.js
+          const px = {};
+          for (const [k, v] of Object.entries(src.px).slice(0, 40)) {
+            if (!/^[A-Za-z][A-Za-z0-9]{0,39}$/.test(k)) continue;
+            if (typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v))) px[k] = v;
+            else if (typeof v === 'string' && v.length <= 256 && F.check(v).action !== 'blocked') px[k] = v;
+            else if (Array.isArray(v) && v.length <= 90 && ['cf', 'v', 'v2', 'u', 'nr', 'ns', 'cs'].includes(v[0]) && v.slice(1).every(Number.isFinite)) px[k] = v;
+            else if (Array.isArray(v) && v.length === 2 && v[0] === 'c' && HEX.test(v[1])) px[k] = v;
+          }
+          if (Object.keys(px).length) a.px = px;
+        }
         if (Object.keys(a).length) q.a = a;
       }
       tree.push(q);
@@ -603,6 +615,16 @@ function validateNest(d) {
     }
   }
   if (Number.isInteger(set.gear) && set.gear > 0) settings.gear = Math.min(set.gear, 200);
+  if (set.sync === false) settings.sync = false;
+  if (Array.isArray(set.shop)) { // passes and products the game's scripts sell, by the id they had in Roblox
+    settings.shop = [];
+    for (const it of set.shop.slice(0, 100)) {
+      if (!it || !['pass', 'product'].includes(it.kind) || !/^\d{1,20}$/.test(it.id) || !Number.isInteger(it.price) || it.price < 0 || it.price > 100000) return 'A shop item needs an id and a price from 0 to 100,000 Crumbs';
+      const nm = F.check(String(it.name || 'Item').slice(0, 40)); if (nm.action !== 'ok') return 'A shop item name breaks the Community Rules';
+      settings.shop.push({ kind: it.kind, id: String(it.id), name: nm.text, price: it.price });
+    }
+  }
+  if (set.places && typeof set.places === 'object') { settings.places = {}; for (const [k, v] of Object.entries(set.places).slice(0, 50)) if (/^\d{1,20}$/.test(k) && /^[a-f0-9]{10}$/.test(v)) settings.places[k] = v; }
   if (set.terrain !== undefined && set.terrain !== null) { const t = TERRAIN.validate(set.terrain); if (typeof t === 'string') return t; settings.terrain = t; }
   const meshes = validateMeshes(d.meshes); if (typeof meshes === 'string') return meshes;
   const out = { parts, scripts, settings };
@@ -947,7 +969,7 @@ server.on('upgrade', (req, socket, head) => {
 const EventEmitter = require('events');
 class PollSocket extends EventEmitter {
   constructor(ip) { super(); this.id = crypto.randomBytes(16).toString('hex'); this.ip = ip; this.readyState = 1; this.q = []; this.waiter = null; this.seen = Date.now(); this.alive = true; }
-  send(str) { if (this.readyState !== 1) return; this.q.push(String(str)); if (this.q.length > 400) this.q.splice(0, this.q.length - 400); this.flush(); }
+  send(str) { if (this.readyState !== 1) return; this.q.push(String(str)); if (this.q.length > 2000) this.q.splice(0, this.q.length - 2000); this.flush(); }
   flush() { if (this.waiter && (this.q.length || this.readyState !== 1)) { const w = this.waiter; this.waiter = null; w(); } }
   close() { if (this.readyState !== 1) return; this.readyState = 3; this.flush(); setTimeout(() => rtSockets.delete(this.id), 60e3).unref(); this.emit('close'); }
   terminate() { this.close(); }
@@ -1034,8 +1056,11 @@ function nestAllowed(nest) {
   const n = db.kvGet('nests', m[1]); if (!n || n.hidden) return null;
   n.plays = (n.plays || 0) + 1; db.kvSet('nests', n.id, n);
   const st = n.data && n.data.settings ? n.data.settings : {};
-  return { max: st.maxPlayers || 12, user: true, tools: st.tools || [], gear: st.gear || 0 };
+  return { max: st.maxPlayers || 12, user: true, tools: st.tools || [], gear: st.gear || 0, sync: !!(n.data && n.data.tree && n.data.tree.length) && st.sync !== false };
 }
+
+const ROOMS = require('./rooms').create({ db, sendTo, broadcast, limited, now, log, eachPlayer });
+setInterval(() => ROOMS.watch(clutches), 3000).unref();
 
 function onConnect(ws, nest, ip) {
   const allow = nestAllowed(nest);
@@ -1044,7 +1069,7 @@ function onConnect(ws, nest, ip) {
   ws.on('pong', () => { ws.alive = true; });
   const hello = setTimeout(() => { if (!p) ws.close(1008, 'no hello'); }, 10e3);
   ws.on('message', (raw) => {
-    if (limited('msg:' + (p ? p.id : ip), 60, 1000)) return; // drop floods
+    if (p && allow.sync && raw.length < 34000) { p.seen = now(); if (limited('sync:' + p.id, p.id === p.c.host ? 240 : 90, 1000)) return; } else if (limited('msg:' + (p ? p.id : ip), 60, 1000)) return; // drop floods
     let m; try { m = JSON.parse(raw); } catch (e) { return; }
     if (!m || typeof m.t !== 'string') return;
     if (!p) {
@@ -1070,9 +1095,10 @@ function onConnect(ws, nest, ip) {
       }
       const clock = nest === 'sky-storm' || nest === 'egg-hunt'
         ? { elapsed: now() - c.startedAt, seed: c.roundSeed } : undefined;
-      c.players.set(id, p);
-      ws.send(JSON.stringify({ t: 'welcome', clock, you: { id, name, safeOnly: p.safeOnly, role: p.role, exec: p.exec }, clutch: c.idx, players: [...c.players.values()].filter((q) => q !== p && !blocked(p, q)).map(info), edits: c.edits, mutedUntil: e && e.mutedUntil > now() ? e.mutedUntil : 0 }));
+      c.players.set(id, p); if (allow.sync) c.sync = true;
+      ws.send(JSON.stringify({ t: 'welcome', ...(allow.sync ? ROOMS.hello(c, p) : {}), clock, you: { id, name, safeOnly: p.safeOnly, role: p.role, exec: p.exec }, clutch: c.idx, players: [...c.players.values()].filter((q) => q !== p && !blocked(p, q)).map(info), edits: c.edits, mutedUntil: e && e.mutedUntil > now() ? e.mutedUntil : 0 }));
       broadcast(c, { t: 'join', p: info(p) }, p, p);
+      if (allow.sync) ROOMS.joined(c, p);
       log('join', nest, c.idx, name, u ? '' : '(guest)');
       return;
     }
@@ -1085,8 +1111,12 @@ function onConnect(ws, nest, ip) {
         p.s.emote = ['wave', 'dance', 'cheer'].includes(m.emote) ? m.emote : null;
         p.s.tm = Number.isInteger(m.tm) && m.tm >= 0 && m.tm < 8 ? m.tm : null;
         p.s.eq = allow.gear && Number.isInteger(m.eq) && m.eq >= 0 && m.eq < 100000 ? m.eq : null; // the tool in the hand (its place in the Nest's object tree)
+        p.s.hp = allow.sync ? Math.max(0, Math.min(1000, num(m.hp, 1000))) : undefined;
         p.s.cl = !!m.cl; p.s.si = !!m.si; p.dirty = true; break;
       }
+      case 'rp': if (allow.sync) ROOMS.relay(c, p, m); return;
+      case 'ds': if (allow.sync) ROOMS.data(c, p, m); return;
+      case 'granted': if (allow.sync) ROOMS.granted(c, p, m); return;
       case 'chat': return onChat(p, c, m);
       case 'report': {
         if (limited('wsreport:' + (p.userId || p.ip), 10, 3600e3)) return sendTo(p, { t: 'sys', text: 'You sent a lot of reports. Thank you! Try again later.' });
@@ -1150,7 +1180,7 @@ function onConnect(ws, nest, ip) {
   ws.on('close', () => {
     clearTimeout(hello);
     if (!p) return;
-    const c = p.c; c.players.delete(p.id); broadcast(c, { t: 'leave', id: p.id });
+    const c = p.c; c.players.delete(p.id); broadcast(c, { t: 'leave', id: p.id }); if (c.sync) ROOMS.left(c, p);
     if (!c.players.size && c.idx > 0) clutches.delete(c.key);
     if (!c.players.size && c.idx === 0) { c.edits = []; c.chat = []; } // empty rooms reset, like classic servers
   });
@@ -1178,7 +1208,7 @@ function onChat(p, c, m) {
 // 10 Hz state broadcast per clutch
 setInterval(() => {
   for (const c of clutches.values()) {
-    const l = []; for (const p of c.players.values()) if (p.dirty) { p.dirty = false; l.push({ id: p.id, p: p.s.p, yaw: p.s.yaw, walk: p.s.walk, air: p.s.air, emote: p.s.emote, tm: p.s.tm, eq: p.s.eq, cl: p.s.cl || undefined, si: p.s.si || undefined }); }
+    const l = []; for (const p of c.players.values()) if (p.dirty) { p.dirty = false; l.push({ id: p.id, p: p.s.p, yaw: p.s.yaw, walk: p.s.walk, air: p.s.air, emote: p.s.emote, tm: p.s.tm, eq: p.s.eq, hp: p.s.hp, cl: p.s.cl || undefined, si: p.s.si || undefined }); }
     if (l.length) broadcast(c, { t: 'S', l });
   }
 }, 100).unref();

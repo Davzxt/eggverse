@@ -90,8 +90,9 @@
         <p>Uses Roblox's own Asset Delivery with <b>your</b> API key. It only brings the assets this converted game uses, and they stay out of the Eggverse asset library. Roblox decides which assets your key can read: usually the ones you or your group own.</p>
         <p>Make the key in the Roblox Creator Dashboard, under <b>Open Cloud → API Keys</b>, with permission to read assets through asset delivery. Never use your password or a login cookie.</p>
         <label class="ck"><input type="checkbox" id="adOk"> These assets are mine, or their creators allowed me to use them.</label>
+        <label class="ck" id="adKeep" hidden><input type="checkbox" id="adSave"> Keep this key on my server (site owner only). The files then stay at Roblox, and the server keeps only a small cache.</label>
         <div class="row"><input id="adKey" type="password" autocomplete="off" spellcheck="false" placeholder="Roblox API key" aria-label="Roblox API key"><button class="btn green" id="adGo">Bring missing assets</button></div>
-        <p class="note">The key goes to the Eggverse server only to ask Roblox for each file. It is not saved, and it is erased from this page when you close Studio.</p>
+        <p class="note">The key goes to the Eggverse server only to ask Roblox for each file. It is not saved unless you tick the box above, and it is erased from this page when you close Studio. <span id="adState"></span></p>
         <p id="adMsg" role="status"></p>
       </details>
       <div id="adList"></div>
@@ -110,6 +111,11 @@
       <label>Sky <select name="sky"><option value="day">Sunny day</option><option value="warm">Warm afternoon</option><option value="storm">Storm</option><option value="lava">Volcano</option><option value="night">Night</option></select></label>
       <label>Max players per server <input name="maxPlayers" type="number" min="1" max="24"></label>
       <fieldset><legend>Player tools</legend><label class="ck"><input type="checkbox" name="t_build"> Build</label><label class="ck"><input type="checkbox" name="t_paint"> Paint</label><label class="ck"><input type="checkbox" name="t_delete"> Delete</label><label class="ck"><input type="checkbox" name="t_sword"> Sword</label><label class="ck"><input type="checkbox" name="t_blaster"> Blaster</label></fieldset>
+      <fieldset id="roomSet"><legend>Game from Roblox</legend>
+        <label class="ck"><input type="checkbox" name="sync"> One shared game per server: server scripts run once and everyone sees the same world</label>
+        <label>Shop: one item per line, with <code>pass</code> or <code>product</code>, its Roblox id, the price in Crumbs and a name <textarea name="shop" rows="3" spellcheck="false" placeholder="pass 1234567 50 VIP&#10;product 7654321 10 100 Coins"></textarea></label>
+        <label>Teleports: one per line, with the Roblox place id and the Nest it leads to <textarea name="places" rows="2" spellcheck="false" placeholder="1818 /play.html?nest=u-0123456789"></textarea></label>
+      </fieldset>
       <div class="row"><button class="btn green" type="submit">Save Settings</button></div>
     </form>
   </div>
@@ -126,6 +132,7 @@
 <script src="/js/usernest.js"></script>
 <script src="/js/studio-templates.js"></script>
 <script src="/vendor/fzstd.js"></script>
+<script src="/js/csg.js"></script>
 <script src="/js/rbx-import.js"></script>
 <script src="/js/studio.js"></script>
 </body>

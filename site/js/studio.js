@@ -5,7 +5,7 @@ window.EggUserNests.ready().then(function () {
   var SE = window.ShellEngine, M = SE.M, hex = SE.hex, Store = window.EggStore, UN = window.EggUserNests, F = window.EggFilter, CFG = window.EGG_CONFIG || {}, AS = window.EggAssets;
   var esc = function (s) { return String(s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); };
   var PALETTE = ['#f2f0e6', '#a3a2a5', '#5f6064', '#2b2b2e', '#c4281c', '#e84a5f', '#ff7fb0', '#f06414', '#f5a623', '#f5cd30', '#fff6b0', '#e8b923', '#a0703c', '#5e3d22', '#e4cf8f', '#4b974b', '#3f8f3a', '#4bd18a', '#1fa39a', '#3b8fd6', '#0d69ac', '#2c3e74', '#8b6fc9', '#ff4a1c'];
-  var FLAGS = [['spawn', 'Spawn point'], ['win', 'Finish (win)'], ['kill', 'Deadly'], ['lava', 'Lava look + deadly'], ['water', 'Water look'], ['noCollide', 'Walk through'], ['invisible', 'Invisible'], ['smooth', 'Smooth (no studs)']];
+  var FLAGS = [['spawn', 'Spawn point'], ['win', 'Finish (win)'], ['kill', 'Deadly'], ['lava', 'Lava look + deadly'], ['water', 'Water look'], ['noCollide', 'Walk through'], ['invisible', 'Invisible'], ['smooth', 'Smooth (no studs)'], ['loose', 'Can fall and be pushed (games from Roblox)']];
 
   /* ---------------- icons and ribbon ---------------- */
   var ICON = {
@@ -489,11 +489,15 @@ window.EggUserNests.ready().then(function () {
     if (!proj) return; var f = $('setForm'), s = proj.data.settings || (proj.data.settings = {});
     f.title.value = proj.title || ''; f.desc.value = proj.desc || ''; f.tag.value = proj.tag || 'Other'; f.color.value = proj.color || '#1fa39a'; f.sky.value = s.sky || 'day'; f.maxPlayers.value = s.maxPlayers || 12;
     ['build', 'paint', 'delete', 'sword', 'blaster'].forEach(function (t) { f['t_' + t].checked = (s.tools || []).indexOf(t) >= 0; });
+    $('roomSet').hidden = !(proj.data.tree || []).length; f.sync.checked = s.sync !== false; f.shop.value = (s.shop || []).map(function (x) { return x.kind + ' ' + x.id + ' ' + x.price + ' ' + x.name; }).join('\n');
+    f.places.value = Object.keys(s.places || {}).map(function (k) { return k + ' /play.html?nest=u-' + s.places[k]; }).join('\n');
     $('settings').hidden = false;
   };
   /* ---------------- game assets: the files behind the content ids (see js/assets.js) ---------------- */
   var KIND = { image: 'Decals, textures and pictures', sound: 'Sounds', mesh: 'Meshes', animation: 'Animations' }, busy = false, stopAd = false, mineBy = {};
-  function openAssets() { if (!proj) return; $('assets').hidden = false; $('adMsg').textContent = ''; drawAssets(); AS.loadMine(true).then(function (l) { mineBy = {}; l.forEach(function (a) { mineBy[a.id] = a; }); drawAssets(); }).catch(function () {}); }
+  function keyState() { if (!CFG.server || !Store.loggedIn()) return; Store.api('/ad/rbxkey').then(function (j) { if (!j.owner) return; $('adKeep').hidden = !!j.env; $('adSave').checked = j.saved; $('adKey').placeholder = j.saved ? 'Using the key kept on the server' : 'Roblox API key'; $('adState').textContent = j.saved ? 'Your files stay at Roblox. Cache on the server: ' + (j.cache / 1e6).toFixed(1) + ' of ' + Math.round(j.max / 1e6) + ' MB.' : ''; }).catch(function () {}); }
+  $('adSave').onchange = function () { if (!this.checked) Store.api('/ad/rbxkey', { key: '' }).then(function () { toast('The key was removed from the server'); keyState(); }, function (e) { toast(e.message); }); };
+  function openAssets() { if (!proj) return; keyState(); $('assets').hidden = false; $('adMsg').textContent = ''; drawAssets(); AS.loadMine(true).then(function (l) { mineBy = {}; l.forEach(function (a) { mineBy[a.id] = a; }); drawAssets(); }).catch(function () {}); }
   $('bAssets').onclick = openAssets;
   function drawAssets() {
     var l = AS.needs(proj.data), d = proj.data, by = {}; l.forEach(function (e, i) { e.i = i; (by[e.kind] = by[e.kind] || []).push(e); });
@@ -531,6 +535,7 @@ window.EggUserNests.ready().then(function () {
     if (!key && Store.get().role !== 'owner') { msg.textContent = 'Paste your Roblox API key first.'; return; }
     if (/_\|WARNING|ROBLOSECURITY/i.test(key)) { $('adKey').value = ''; msg.textContent = 'That is a login cookie, not an API key. Never share it with anyone.'; return; }
     if (!CFG.server || !Store.loggedIn()) { msg.textContent = 'Log in on the Eggverse home page first.'; return; }
+    if (key && $('adSave').checked && !$('adKeep').hidden) { try { await Store.api('/ad/rbxkey', { key: key }); $('adKey').value = ''; key = ''; keyState(); } catch (x) { msg.textContent = x.message; return; } }
     var todo = AS.needs(p.data).filter(function (e) { return !AS.linked(p.data, e); }), done = 0, bad = [], slow = 0; busy = true; stopAd = false; $('adGo').textContent = 'Stop';
     for (var i = 0; i < todo.length && !stopAd; i++) {
       var e = todo[i]; msg.textContent = 'Bringing ' + (i + 1) + ' of ' + todo.length + '…';
@@ -553,8 +558,15 @@ window.EggUserNests.ready().then(function () {
     e.preventDefault(); var f = this, s = proj.data.settings;
     if (F.check(f.title.value).action !== 'ok') { toast('That title is not allowed'); return; }
     if (F.check(f.desc.value, { max: 300 }).action === 'blocked') { toast('The description breaks the Community Rules'); return; }
+    var rx = (proj.data.tree || []).length ? { shop: [], places: {} } : null, wrong = '';
+    if (rx) {
+      f.shop.value.split('\n').forEach(function (l) { if (!l.trim()) return; var m = /^\s*(pass|product)\s+(\d{1,20})\s+(\d{1,6})\s+(.{1,40})$/i.exec(l.trim()); if (m && +m[3] <= 100000) rx.shop.push({ kind: m[1].toLowerCase(), id: m[2], price: +m[3], name: m[4].trim() }); else wrong = l; });
+      f.places.value.split('\n').forEach(function (l) { if (!l.trim()) return; var m = /^\s*(\d{1,20})\s+.*?([a-f0-9]{10})\s*$/.exec(l); if (m) rx.places[m[1]] = m[2]; else wrong = l; });
+      if (wrong) { toast('This line is not right', wrong.slice(0, 60)); return; }
+    }
     proj.title = f.title.value.trim().slice(0, 40); proj.desc = f.desc.value.trim().slice(0, 300); proj.tag = f.tag.value; proj.color = f.color.value;
     s.sky = f.sky.value; s.maxPlayers = Math.max(1, Math.min(24, +f.maxPlayers.value || 12)); s.tools = ['build', 'paint', 'delete', 'sword', 'blaster'].filter(function (t) { return f['t_' + t].checked; });
+    if (rx) { if (f.sync.checked) delete s.sync; else s.sync = false; s.shop = rx.shop; s.places = rx.places; }
     eng.setSky(window.EggNests.SKIES[s.sky]); $('settings').hidden = true; save(true); document.title = proj.title + ' · Eggverse Studio'; $('ptitle').textContent = proj.title;
   };
   document.addEventListener('click', function (e) { if (e.target.closest('[data-close]')) e.target.closest('.modal').hidden = true; });

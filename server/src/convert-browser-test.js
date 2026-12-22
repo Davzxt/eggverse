@@ -42,7 +42,7 @@ require('./server').on('listening', async () => {
     await page.check('#rbxOk');
     await page.setInputFiles('#rbxImp', { name: 'MyPlace.rbxlx', mimeType: 'text/xml', buffer: Buffer.from(place) });
     await page.waitForSelector('#convOut:visible'); await shot('2-report');
-    assert.match(await page.innerText('#convOut'), /2 pictures, 1 meshes, 1 sounds|pictures/); assert.match(await page.innerText('#convOut'), /1 lights: kept as objects/);
+    assert.match(await page.innerText('#convOut'), /2 pictures, 1 meshes, 1 sounds|pictures/); assert.match(await page.innerText('#convOut'), /Server scripts run once per room/);
     const [dl] = await Promise.all([page.waitForEvent('download'), page.click('[data-go=nest]')]);
     assert.equal(dl.suggestedFilename(), 'MyPlace.nest'); const nest = JSON.parse(fs.readFileSync(await dl.path(), 'utf8')); assert.equal(nest.format, 'eggverse-nest');
     await page.click('[data-go=assets]'); await page.waitForSelector('.arow'); assert.equal(await page.locator('.arow').count(), 4); await shot('3-assets');

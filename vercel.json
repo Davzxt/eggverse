@@ -63,6 +63,15 @@
           "value": "same-origin"
         }
       ]
+    },
+    {
+      "source": "/gs/asset/:path*",
+      "headers": [
+        {
+          "key": "x-vercel-enable-rewrite-caching",
+          "value": "1"
+        }
+      ]
     }
   ],
   "rewrites": [

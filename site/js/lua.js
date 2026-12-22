@@ -20,6 +20,7 @@
         var m = e.data;
         try {
           if (m.t === 'out') apply(m.ops);
+          if (m.t === 'beat' && A.beat) A.beat();
           if (m.t === 'progress' && A.progress) A.progress(m.message);
           if (m.t === 'initialized' && A.initialized) A.initialized(m.error);
         } catch (err) { fail(err); }
@@ -27,10 +28,10 @@
       worker.onerror = function (e) { fail(new Error('Script engine error: ' + (e.message || 'the script engine did not load') + (e.filename ? ' (' + String(e.filename).split('/').pop() + ':' + e.lineno + ')' : '') + '. Reload the page; if it stays, clear this site\'s data.')); };
       // Roblox-style code (Luau) becomes plain Lua here, on this device
       scripts = scripts.map(function (s) { var q = { name: s.name, source: luau(s.source) }; if (s.cls) q.cls = s.cls; if (s.node != null) q.node = s.node; return q; });
-      var init = { t: 'init', scripts: scripts, saved: A.saved || {}, players: actors.map(pinfo), teams: A.teams || [], tree: A.tree || null, anims: A.anims || [], sounds: A.sounds || {}, assets: A.assets || {},
+      var init = { t: 'init', scripts: scripts, saved: A.saved || {}, players: actors.map(pinfo), teams: A.teams || [], tree: A.tree || null, anims: A.anims || [], sounds: A.sounds || {}, assets: A.assets || {}, sync: !!A.sync, wait: !!A.wait, shop: A.shop || [], tdata: A.tdata || null,
         parts: parts.map(function (b) {
           var q = { id: b.pid, name: b.name || 'Part', x: b.x, y: b.y, z: b.z, w: b.w, h: b.h, d: b.d, c: b.hexc || '#a3a2a5', kill: !!b.kill, noCollide: !!b.ghost, invisible: !!b.invis };
-          if (b.k != null) q.k = b.k; if (b.r) q.r = b.r; if (b.s) q.s = b.s; if (b.shape) q.shape = b.shape; if (b.mesh) q.mesh = b.mesh; if (b.alpha != null) q.alpha = b.alpha; if (b.climb) q.climb = true;
+          if (b.k != null) q.k = b.k; if (b.r) q.r = b.r; if (b.s) q.s = b.s; if (b.shape) q.shape = b.shape; if (b.mesh) q.mesh = b.mesh; if (b.alpha != null) q.alpha = b.alpha; if (b.climb) q.climb = true; if (b.loose) q.loose = 1;
           return q;
         }) };
       modulesFor(scripts.map(function (s) { return s.source; }).join('\n')).then(function (mods) {
@@ -48,7 +49,7 @@
       // touches: local actors overlapping watched parts (sent once when the touch starts)
       var ids = Object.keys(watched);
       if (ids.length) actors.forEach(function (a) {
-        if (a.remote || a.dead) return;
+        if ((a.remote && !A.sync) || a.dead) return;
         ids.forEach(function (id) {
           var b = A.partById(+id), k = id + ':' + a.id; if (!b) return;
           var hit = a.p[0] + .9 > b.x && a.p[0] - .9 < b.x + b.w && a.p[1] + 5.6 > b.y && a.p[1] - .1 < b.y + b.h && a.p[2] + .9 > b.z && a.p[2] - .9 < b.z + b.d;
@@ -59,6 +60,9 @@
       if (tickT > 0) return; tickT = .05;
       post({ t: 'tick', dt: .05, time: time, players: actors.map(function (a) { return { id: lid(a), x: a.p[0], y: a.p[1], z: a.p[2], health: a.hp, direction: a.direction, airborne: !!a.air, climbing: !!a.climbing, vy: a.v[1], speed: Math.hypot(a.v[0], a.v[2]), dead: !!a.dead }; }) });
     },
+    // shared games: messages of the room ({ t: 'net' | 'rp' | 'ds' | 'receipt' | 'pass' })
+    room: function (m) { if (m.t === 'rp' && !m.from) m = { t: 'rp', d: tidy(m.d) }; post(m); },
+    beat: function (on) { post({ t: 'beat', on: on }); },
     playerAdded: function (a) { post({ t: 'padd', p: pinfo(a) }); },
     playerRemoved: function (a) { post({ t: 'prem', id: lid(a) }); },
     chat: function (a, text) { post({ t: 'chat', id: lid(a), text: String(text) }); },
@@ -190,6 +194,13 @@
   }
   Lua.luau = luau;
   var F = G.EggFilter;
+  // texts that come from another player's device go through the filter here, before anyone reads them
+  function tidy(d) {
+    if (!F || !/"(\w*Text)"/.test(d)) return d; var l; try { l = JSON.parse(d); } catch (e) { return '[]'; }
+    function say(k, v) { if (typeof v !== 'string' || !/Text$/.test(k) || !v) return v; var r = F.check(v, { max: 2000 }); return r.action === 'blocked' ? '' : r.text; }
+    l.forEach(function (o) { if (o.o === 's') o.v = say(o.k, o.v); else if (o.o === '+') o.l.forEach(function (e) { (e.k || []).forEach(function (k, i) { e.v[i] = say(k, e.v[i]); }); }); });
+    return JSON.stringify(l);
+  }
   function clean(t) { if (!F) return String(t); var r = F.check(String(t), { max: 160 }); return r.action === 'blocked' ? '' : r.text; }
   function apply(ops) {
     var dirty = false;
@@ -203,7 +214,7 @@
         case 'watch': watched[o.id] = 1; break;
         case 'set': { var b = A.partById(o.id); if (!b) break; if (o.k === 'c') { b.hexc = o.v; b.c = G.ShellEngine.hex(o.v); dyn(b); } else if (o.k === 'noCollide') { b.ghost = !!o.v; if (A.solidChanged) A.solidChanged(b); } else if (o.k === 'invisible') { b.invis = !!o.v; b.hidden = b.invis || !!b.dynamic; if (!b.dynamic) dirty = true; } else if (o.k === 'kill') b.kill = !!o.v; else if (o.k === 'name') b.name = o.v; else if (o.k === 'alpha') { b.alpha = o.v; dyn(b); } else if (o.k === 'climb') b.climb = !!o.v; break; }
         case 'move': case 'resize': { var m = A.partById(o.id); if (!m) break; m.x = o.x; m.y = o.y; m.z = o.z; if (o.op === 'resize') { m.w = o.w; m.h = o.h; m.d = o.d; } delete m._o; dyn(m); break; }
-        case 'place': { var pl = A.partById(o.id); if (!pl) break; pl.x = o.x; pl.y = o.y; pl.z = o.z; pl.w = o.w; pl.h = o.h; pl.d = o.d; if (o.r) pl.r = o.r; else delete pl.r; pl.s = o.s; delete pl._o; if (A.reshape) A.reshape(pl); dyn(pl); break; }
+        case 'place': { var pl = A.partById(o.id); if (!pl) break; if (o.i && A.glide) { pl.s = o.s; A.glide(pl, o); dyn(pl); break; } delete pl._to; pl.x = o.x; pl.y = o.y; pl.z = o.z; pl.w = o.w; pl.h = o.h; pl.d = o.d; if (o.r) pl.r = o.r; else delete pl.r; pl.s = o.s; delete pl._o; if (A.reshape) A.reshape(pl); dyn(pl); break; }
         case 'sit': if (A.sit) A.sit(o.pid || 0); break;
         case 'gear': if (A.gear) A.gear(Array.isArray(o.tools) ? o.tools : (o.tools ? Object.values(o.tools) : [])); break;
         case 'guiFocus': if (A.guiFocus) A.guiFocus(o); break;
@@ -214,6 +225,15 @@
         case 'prompt': if (A.promptAdd) A.promptAdd(o); break;
         case 'promptdel': if (A.promptDel) A.promptDel(o.id); break;
         case 'decal': if (A.decal) A.decal(o); break;
+        case 'fx': if (A.fx) A.fx(o); break;
+        case 'gui3': if (A.gui3) A.gui3(o); break;
+        case 'net': if (A.netSend) A.netSend({ t: 'rp', to: o.to, d: o.d }); break;
+        case 'ds': if (A.ds) A.ds(o); break;
+        case 'begun': if (A.begun) A.begun(o.role, o.again); break;
+        case 'buy': if (A.buy) A.buy(o.kind, o.id); break;
+        case 'granted': if (A.netSend) A.netSend({ t: 'granted', rid: o.rid }); break;
+        case 'go': if (A.go) A.go(o.place, o.data); break;
+        case 'kick': if (A.kicked) A.kicked(clean(o.text)); break;
         case 'boom': if (A.boom) A.boom(o); break;
         case 'soundstop': if (A.stopSound) A.stopSound(o.key); break;
         case 'new': A.addPart(o.part); dirty = true; break;
@@ -239,6 +259,7 @@
           else if (o.cmd === 'heal') { a.hp = Math.min(100, a.hp + (o.a || 100)); }
           else if (o.cmd === 'kill') A.kill(a);
           else if (o.cmd === 'speed') a.speed = o.a;
+          else if (o.cmd === 'respawn') { if (A.respawn) A.respawn(a); }
           else if (o.cmd === 'jumpNow') a.luaJump = true;
           else if (o.cmd === 'jump') a.jumpPower = o.a;
           else if (o.cmd === 'toast' && a.isMe) A.toast(clean(o.a), o.b ? clean(o.b) : '');

@@ -65,6 +65,32 @@
     BorderSizePixel: 1, BorderColor3: 1, Rotation: 1, Image: 1, ImageTransparency: 1, ClipsDescendants: 1, PlaceholderText: 1, ClearTextOnFocus: 1, TextXAlignment: 1, TextYAlignment: 1,
     TextureId: 1, MeshId: 1, MeshContent: 1, MeshType: 1, Scale: 1,
     DisplayOrder: 1, ResetOnSpawn: 1, CornerRadius: 1, Padding: 1, FillDirection: 1, Thickness: 1, PaddingLeft: 1, PaddingRight: 1, PaddingTop: 1, PaddingBottom: 1, AutoButtonColor: 1 };
+  // properties kept as they are, for js/lua-sync.js: joints, forces, effects and GUIs in the world
+  var J2 = ['Part0', 'Part1', 'Attachment0', 'Attachment1', 'Enabled'], FORCE = ['Velocity', 'Position', 'Force', 'AngularVelocity', 'VectorVelocity', 'CFrame', 'MaxForce', 'MaxTorque', 'P', 'D', 'Responsiveness', 'Enabled'], LIGHT = ['Color', 'Brightness', 'Range', 'Angle', 'Face', 'Enabled'];
+  var ACT = ['ActuatorType', 'AngularVelocity', 'Velocity', 'MotorMaxTorque', 'MotorMaxForce', 'ServoMaxTorque', 'ServoMaxForce', 'TargetAngle', 'TargetPosition', 'AngularSpeed', 'Speed', 'LimitsEnabled', 'LowerAngle', 'UpperAngle', 'LowerLimit', 'UpperLimit', 'Enabled'];
+  var WORLDGUI = ['Enabled', 'AlwaysOnTop', 'Size', 'StudsOffset', 'StudsOffsetWorldSpace', 'MaxDistance', 'Face', 'CanvasSize', 'PixelsPerStud', 'SizingMode'];
+  var PX = { Attachment: ['CFrame'], Weld: ['C0', 'C1', 'Enabled'], RigidConstraint: ['Enabled'], WeldConstraint: ['Enabled'], RotateV: ['C0', 'C1'], RotateP: ['C0', 'C1'], Rotate: ['C0', 'C1'], HingeConstraint: ACT, PrismaticConstraint: ACT, CylindricalConstraint: ACT, BallSocketConstraint: ['Enabled'],
+    RodConstraint: ['Length', 'Enabled'], RopeConstraint: ['Length', 'Enabled'], SpringConstraint: ['FreeLength', 'Stiffness', 'Damping', 'Enabled'], PointLight: LIGHT, SpotLight: LIGHT, SurfaceLight: LIGHT,
+    ParticleEmitter: ['Color', 'Transparency', 'Size', 'Rate', 'Lifetime', 'Speed', 'Rotation', 'RotSpeed', 'SpreadAngle', 'Acceleration', 'Drag', 'EmissionDirection', 'Texture', 'LightEmission', 'LockedToPart', 'Enabled'],
+    Beam: ['Color', 'Transparency', 'Width0', 'Width1', 'CurveSize0', 'CurveSize1', 'Segments', 'Texture', 'LightEmission', 'Enabled'], Trail: ['Color', 'Transparency', 'Lifetime', 'Texture', 'LightEmission', 'Enabled'],
+    Fire: ['Color', 'SecondaryColor', 'size_xml', 'heat_xml', 'Size', 'Heat', 'Enabled'], Smoke: ['Color', 'size_xml', 'opacity_xml', 'riseVelocity_xml', 'Size', 'Opacity', 'RiseVelocity', 'Enabled'], Sparkles: ['SparkleColor', 'Color', 'Enabled'], BillboardGui: WORLDGUI, SurfaceGui: WORLDGUI };
+  ['ManualWeld', 'Snap', 'Glue', 'Motor6D', 'Motor'].forEach(function (c) { PX[c] = PX.Weld; });
+  ['BodyVelocity', 'BodyPosition', 'BodyGyro', 'BodyForce', 'BodyThrust', 'BodyAngularVelocity', 'VectorForce', 'LinearVelocity', 'AngularVelocity', 'AlignPosition', 'AlignOrientation'].forEach(function (c) { PX[c] = FORCE; });
+  var FACES6 = ['Right', 'Top', 'Back', 'Left', 'Bottom', 'Front'], NAMES = { ActuatorType: ['None', 'Motor', 'Servo'], Face: FACES6, EmissionDirection: FACES6, SizingMode: ['FixedSize', 'PixelsPerStud'] }, XMLNAME = { size_xml: 'Size', heat_xml: 'Heat', opacity_xml: 'Opacity', riseVelocity_xml: 'RiseVelocity' };
+  Object.keys(PX).forEach(function (c) { PX[c].forEach(function (k) { WANT[k] = 1; }); }); ['ChildData', 'ChildData2', 'InitialSize', 'UsePartColor'].concat(J2).forEach(function (k) { WANT[k] = 1; });
+  var RAW = { AttributesSerialize: 1, ChildData: 1, ChildData2: 1 };
+  function n4(v) { return Math.round(v * 1e4) / 1e4; }
+  function pxOf(cls, pr) {
+    var o = {}, any = false;
+    (PX[cls] || []).forEach(function (k) {
+      var v = pr[k]; if (v === undefined || v === null) return; var to = XMLNAME[k] || k;
+      if (NAMES[k]) v = NAMES[k][v]; else if (typeof v === 'number') { if (!isFinite(v)) v = v > 0 ? 1e9 : v < 0 ? -1e9 : undefined; else v = n4(v); } else if (typeof v === 'string') v = v.trim().slice(0, 256) || undefined;
+      else if (v.p && v.r) v = ['cf'].concat(v.p.map(n4), v.r.map(n4)); else if (v.seq) v = [v.seq].concat(v.k.map(n4)); else if (v.r !== undefined) v = ['c', '#' + h2(v.r * 255) + h2(v.g * 255) + h2(v.b * 255)]; else if (v.r8 !== undefined) v = ['c', '#' + h2(v.r8) + h2(v.g8) + h2(v.b8)];
+      else if (Array.isArray(v)) v = [v.length === 2 ? 'v2' : v.length === 3 ? 'v' : 'u'].concat(v.map(function (x) { return isFinite(x) ? n4(x) : x > 0 ? 1e9 : -1e9; })); else if (typeof v !== 'boolean') return;
+      if (v === undefined || (v === true && k === 'Enabled')) return; o[to] = v; any = true;
+    });
+    return any ? o : null;
+  }
   // screen GUI properties kept for the game (see js/gui.js); enums as their names
   var GUIP = { CellSize:'u2', CellPadding:'u2', FillDirectionMaxCells:'n', Scale:'n', GroupTransparency:'n',
     AspectRatio:'n', DominantAxis:['Width','Height'], LayoutOrder: 'n', Size: 'u2', Position: 'u2', AnchorPoint: 'v2', BackgroundColor3: 'c', BackgroundTransparency: 'n', Visible: 'b', ZIndex: 'n', TextColor3: 'c', TextSize: 'n', TextScaled: 'b',
@@ -126,9 +152,9 @@
         if (type === 0x1c) {
           vals = Array.from(inter(c, cnt), function (idx) {
             var bytes = shared[idx];
-            return bytes && (pname === 'AttributesSerialize' ? bytes : utf8(bytes));
+            return bytes && (RAW[pname] ? bytes : utf8(bytes));
           });
-        } else if (pname === 'AttributesSerialize' && type === 1) {
+        } else if (RAW[pname] && type === 1) {
           vals = pc.ids.map(function () { return c.bytes(c.u32()); });
         } else vals = readValues(c, type, cnt);
         if (!vals) inst._unknown.add(pc.name + '.' + pname);
@@ -167,6 +193,9 @@
         for (i = 0; i < n; i++) out[i] = { p: [PX[i], PY[i], PZ[i]], r: rots[i] };
         return out;
       }
+      case 0x15: for (i = 0; i < n; i++) { var nk = c.u32(), ns = []; for (var a1 = 0; a1 < nk; a1++) { ns.push(c.f32(), c.f32()); c.f32(); } out[i] = { seq: 'ns', k: ns }; } return out;
+      case 0x16: for (i = 0; i < n; i++) { var ck = c.u32(), cs = []; for (var a2 = 0; a2 < ck; a2++) { cs.push(c.f32(), c.f32(), c.f32(), c.f32()); c.f32(); } out[i] = { seq: 'cs', k: cs }; } return out;
+      case 0x17: for (i = 0; i < n; i++) out[i] = { seq: 'nr', k: [c.f32(), c.f32()] }; return out;
       case 0x05: { var dv = new DataView(c.b.buffer, c.b.byteOffset + c.o, n * 8); for (i = 0; i < n; i++) out[i] = dv.getFloat64(i * 8, true); c.o += n * 8; return out; }
       case 0x13: return refs(c, n);
       case 0x06: { var us = floats(c, n), uo = inter(c, n); for (i = 0; i < n; i++) out[i] = [us[i], zz(uo[i])]; return out; }
@@ -179,11 +208,12 @@
   }
 
   /* ---------- XML format ---------- */
+  var sharedXml = {};
   function parseXml(text) {
     if (typeof DOMParser === 'undefined') throw new Error('XML files need a browser');
     var doc = new DOMParser().parseFromString(text, 'application/xml');
     if (doc.getElementsByTagName('parsererror').length) throw new Error('the XML in this file is broken');
-    var inst = {}, items = doc.getElementsByTagName('Item'), auto = 1e9;
+    var inst = {}, items = doc.getElementsByTagName('Item'), auto = 1e9; sharedXml = {}; var ss = doc.getElementsByTagName('SharedString'); for (var q = 0; q < ss.length; q++) if (ss[q].getAttribute('md5')) sharedXml[ss[q].getAttribute('md5')] = ss[q].textContent.replace(/\s/g, '');
     for (var i = 0; i < items.length; i++) items[i]._id = items[i].getAttribute('referent') || ('auto' + (auto++));
     for (i = 0; i < items.length; i++) {
       var it = items[i], par = it.parentNode, o = { cls: it.getAttribute('class'), props: {}, parent: par && par.nodeName === 'Item' ? par._id : -1 };
@@ -202,8 +232,10 @@
     var t = e.nodeName;
     if (t === 'BinaryString') {
       var bytes = Uint8Array.from(atob(e.textContent.replace(/\s/g, '')), function (ch) { return ch.charCodeAt(0); });
-      return e.getAttribute('name') === 'AttributesSerialize' ? bytes : utf8(bytes);
+      return RAW[e.getAttribute('name')] ? bytes : utf8(bytes);
     }
+    if (t === 'SharedString') { var sv = sharedXml[e.textContent.trim()]; return sv && Uint8Array.from(atob(sv), function (ch) { return ch.charCodeAt(0); }); }
+    if (/^(Number|Color)Sequence$|^NumberRange$/.test(t)) { var ks = e.textContent.trim().split(/\s+/).map(Number), w = t === 'NumberSequence' ? 3 : 5; return t === 'NumberRange' ? { seq: 'nr', k: ks.slice(0, 2) } : { seq: w === 3 ? 'ns' : 'cs', k: ks.filter(function (_, i) { return i % w !== w - 1; }) }; }
     if (t === 'string' || t === 'ProtectedString') return e.textContent;
     if (t === 'bool') return e.textContent.trim() === 'true';
     if (t === 'float' || t === 'double' || t === 'int' || t === 'int64' || t === 'token') return parseFloat(e.textContent);
@@ -235,13 +267,12 @@
   }
   var ASSETS = { Sound: 'sounds', Decal: 'decals', Texture: 'textures', SurfaceAppearance: 'surface looks', ParticleEmitter: 'particle effects', Animation: 'animations', Sky: 'skies', SpecialMesh: 'special meshes' };
   // kept as objects (scripts still find them), but the engine has nothing to show or do for them
-  var NODRAW = { ParticleEmitter: 'particle effects', Fire: 'fires', Smoke: 'smoke', Sparkles: 'sparkles', Trail: 'trails', Beam: 'beams', PointLight: 'lights', SpotLight: 'lights', SurfaceLight: 'lights', SurfaceGui: 'screens on parts (SurfaceGui)', BillboardGui: 'floating labels (BillboardGui)', ViewportFrame: '3D frames (ViewportFrame)', VideoFrame: 'videos', Sky: 'custom skies', Shirt: 'shirts', Pants: 'pants',
-    BloomEffect: 'light effects', BlurEffect: 'light effects', ColorCorrectionEffect: 'light effects', SunRaysEffect: 'light effects', HingeConstraint: 'physics joints', SpringConstraint: 'physics joints', RopeConstraint: 'physics joints', RodConstraint: 'physics joints', PrismaticConstraint: 'physics joints', CylindricalConstraint: 'physics joints', AlignPosition: 'physics joints', AlignOrientation: 'physics joints' };
+var NODRAW = { ViewportFrame: '3D frames (ViewportFrame)', VideoFrame: 'videos', Sky: 'custom skies', Shirt: 'shirts', Pants: 'pants', ShirtGraphic: 'T-shirts', Atmosphere: 'light effects', BloomEffect: 'light effects', BlurEffect: 'light effects', ColorCorrectionEffect: 'light effects', SunRaysEffect: 'light effects', DepthOfFieldEffect: 'light effects', UniversalConstraint: 'joints of other kinds (UniversalConstraint, PlaneConstraint...)', PlaneConstraint: 'joints of other kinds (UniversalConstraint, PlaneConstraint...)', LineForce: 'joints of other kinds (UniversalConstraint, PlaneConstraint...)', Torque: 'joints of other kinds (UniversalConstraint, PlaneConstraint...)' };
   // services that need Roblox itself, or a server of the game's own
-  var OFFLINE = { DataStoreService: 'saved data', HttpService: 'web requests', MarketplaceService: 'purchases and game passes', TeleportService: 'teleports to other places', MessagingService: 'messages between servers', BadgeService: 'Roblox badges', InsertService: 'loading models by id', PathfindingService: 'pathfinding' };
+  var OFFLINE = { HttpService: 'web requests', MessagingService: 'messages between servers', BadgeService: 'Roblox badges', InsertService: 'loading models by id', PathfindingService: 'finding a way around walls (it goes straight)' };
   var SCRIPTS = { Script: 1, LocalScript: 1, ModuleScript: 1 };
   var GUI = /^(ScreenGui|SurfaceGui|BillboardGui|Frame|ScrollingFrame|TextLabel|TextButton|TextBox|ImageLabel|ImageButton|ViewportFrame|CanvasGroup|VideoFrame|UI[A-Z]\w*)$/;
-  var DROP = { Camera: 1, Terrain: 1, Snap: 1, Glue: 1, TouchTransmitter: 1, NegateOperation: 1, Status: 1 };
+  var DROP = { Camera: 1, Terrain: 1, TouchTransmitter: 1, NegateOperation: 1, Status: 1 };
   var SERVICES = { Workspace: 1, ReplicatedStorage: 1, ReplicatedFirst: 1, ServerScriptService: 1, ServerStorage: 1, StarterPack: 1, StarterPlayer: 1, StarterGui: 1, Lighting: 1, SoundService: 1 };
   var VALUES = { IntValue: 1, NumberValue: 1, StringValue: 1, BoolValue: 1, ObjectValue: 1, Vector3Value: 1, Color3Value: 1, BrickColorValue: 1, CFrameValue: 1 };
   function isPart(o) { var pr = o.props; return !!(pr.CFrame && (pr.size || pr.Size) && Array.isArray(pr.size || pr.Size)) && !DROP[o.cls]; }
@@ -345,6 +376,26 @@
     stats.kept += result.length;
     return result;
   }
+  /* ---------- unions: made again from the parts inside the file ---------- */
+  var KINDOF = function (o) { var pr = o.props, sh = pr.shape !== undefined ? pr.shape : pr.Shape; if (o.cls === 'WedgePart') return 'wedge'; if (o.cls === 'CornerWedgePart') return 'cwedge'; return sh === 0 ? 'ball' : sh === 2 ? 'cyl' : 'block'; };
+  function solid(o, m, depth) { // the polygons of a part or union, through m
+    var pr = o.props, sz = pr.size || pr.Size, data = pr.ChildData && pr.ChildData.length ? pr.ChildData : pr.ChildData2, C = G.EggCsg;
+    if (!data || !data.length || depth > 6) return /Operation$/.test(o.cls) && o.cls !== 'NegateOperation' ? null : C.shape(KINDOF(o), sz.map(Math.abs), m);
+    var file = unshift(data); if (!file) return null; var inst = parseBinary(file), k = pr.InitialSize ? pr.InitialSize.map(function (v, i) { return v ? Math.abs(sz[i] / v) : 1; }) : [1, 1, 1], plus = [], minus = [], bad = false, big = [0, null];
+    Object.keys(inst).forEach(function (id) {
+      var c = inst[id]; if (c.parent !== -1 || !c.props.CFrame) return; var cf = c.props.CFrame, R = cf.r, P = cf.p;
+      var l = solid(c, function (v) { return m([(R[0] * v[0] + R[1] * v[1] + R[2] * v[2] + P[0]) * k[0], (R[3] * v[0] + R[4] * v[1] + R[5] * v[2] + P[1]) * k[1], (R[6] * v[0] + R[7] * v[1] + R[8] * v[2] + P[2]) * k[2]]); }, depth + 1);
+      if (!l) { bad = true; return; } if (c.cls === 'NegateOperation') minus.push(l); else { plus.push(l); var s = c.props.size || c.props.Size, vol = s[0] * s[1] * s[2]; if (vol > big[0]) big = [vol, l.color || colorOf(c.props)]; }
+    });
+    if (bad || !plus.length) return null; var out = [], left = 60000;
+    plus.forEach(function (a) { minus.forEach(function (b) { if (a.length && a.length < 6000 && C.meets(a, b)) a = C.subtract(a, b); }); left -= a.length; if (left > 0) Array.prototype.push.apply(out, a); });
+    out.color = big[1]; return out.length ? out : null;
+  }
+  function union(o) {
+    if (!G.EggCsg) return null; var l; try { l = solid(o, function (v) { return v; }, 0); } catch (e) { return null; } if (!l) return null;
+    var sz = (o.props.size || o.props.Size).map(function (v) { return Math.max(.05, Math.abs(v)); }), m = G.EggCsg.mesh(l, sz); if (m.p.length / 3 > MESH_V || m.i.length / 3 > MESH_F) return null;
+    return { mesh: m, size: sz.map(r3), color: l.color };
+  }
   function convert(buf, fileName) {
     var inst = parseAny(buf);
     var ids = Object.keys(inst), children = {};
@@ -402,6 +453,7 @@
       var key = 'mesh_' + hashStr(String(idv.props.Value) + ':' + mm.p.length);
       meshes[key] = { p: mm.p, i: mm.i }; meshByAsset[assetNum(idv.props.Value)] = { key: key, size: mm.size };
     });
+    var unions = {}, unionN = 0;
     function meshFor(o, id) { // the exported mesh of a MeshPart, or of a part's SpecialMesh
       var pr = o.props, src = null, special = null;
       if (o.cls === 'MeshPart') src = pr.MeshId || pr.MeshContent;
@@ -420,8 +472,10 @@
     function addNode(id, parentIdx, inWorld) {
       var o = inst[id]; if (!o || id === terrainFolder || id === meshFolder) return;
       if (DROP[o.cls] || o.cls === 'Team' || o.cls === 'Teams') return;
-      if (GUI.test(o.cls) && !GUIKEEP.test(o.cls)) { counts.guiOther++; }
+      if (GUI.test(o.cls) && !GUIKEEP.test(o.cls) && !PX[o.cls]) { counts.guiOther++; }
       if (tree.length >= MAX_NODES) { counts.nodesCut++; return; }
+      // the old surface joints (Snap, Glue) only matter when one of their parts can move
+      if (o.cls === 'Snap' || o.cls === 'Glue') { var gp0 = ['Part0', 'Part1'].map(function (k) { var x = o.props[k]; return inst[x && x.ref !== undefined ? x.ref : x]; }); if (!gp0[0] || !gp0[1] || (gp0[0].props.Anchored !== false && gp0[1].props.Anchored !== false)) return; }
       if (o.cls === 'KeyframeSequence') { if (anims.length < MAX_ANIMS) { var an = animOf(inst, children, id); if (an) { anims.push(an); counts.anims++; } } return; }
       var pr = o.props, node = { c: o.cls, n: String(pr.Name || o.cls).slice(0, 60), p: parentIdx }, idx = tree.length;
       tree.push(node); nodeOf[id] = idx;
@@ -453,6 +507,10 @@
           var mf = (o.cls === 'MeshPart' || o.cls === 'Part') ? meshFor(o, id) : null;
           if (mf && mf.shape) { q.shape = mf.shape; if (mf.mesh) { q.mesh = mf.mesh; counts.meshed++; if (inWorld && o.cls === 'MeshPart') counts.approx--; } if (!q.s) q.s = [q.w, q.h, q.d]; if (mf.s) q.s = mf.s; }
           else if (mf && mf.missing) counts.meshMissing++;
+          if (o.cls === 'UnionOperation' || o.cls === 'IntersectOperation') {
+            var cd = pr.ChildData && pr.ChildData.length ? pr.ChildData : pr.ChildData2, uk = cd && cd.length ? cd.length + ':' + hashBytes(cd) + ':' + (pr.size || pr.Size).map(r3).join('x') : '', un = o.cls === 'UnionOperation' && uk ? (unions[uk] !== undefined ? unions[uk] : (unions[uk] = union(o))) : null;
+            if (un) { if (!un.key) { un.key = 'mesh_u' + (unionN++) + hashStr(uk); meshes[un.key] = un.mesh; } q.shape = 'mesh'; q.mesh = un.key; q.s = un.size; if (pr.UsePartColor === false && un.color) q.c = un.color; counts.unions = (counts.unions || 0) + 1; if (inWorld) counts.approx--; }
+          }
           if ((o.cls === 'Seat' || o.cls === 'VehicleSeat') && pr.Disabled !== true) { q.seat = o.cls === 'VehicleSeat' ? 2 : 1; var SR = pr.CFrame.r; q.yaw = r3(Math.atan2(-SR[2], -SR[8])); counts.seats++; }
           if (inWorld) { q.k = idx; if (o.cls === 'SpawnLocation' && pr.Enabled !== false) { q.spawn = 1; if (pr.Neutral === false && pr.TeamColor !== undefined) q.team = brickHex(pr.TeamColor); var R = pr.CFrame.r, lx = -R[2], lz = -R[8]; if (Math.hypot(lx, lz) > .1) q.yaw = r3(Math.atan2(lx, lz)); } parts.push(q); node.k = idx; }
           else { node.g = q; counts.store++; }
@@ -502,6 +560,7 @@
         if (pr.WalkSpeed != null) a.ws = pr.WalkSpeed;
         if (pr.JumpPower != null) a.jump = pr.JumpPower;
       }
+      var px = pxOf(o.cls, pr); if (px) a.px = px;
       if (Object.keys(a).length) node.a = a;
       metadata(node, o);
       (children[String(id)] || []).forEach(function (c) { addNode(c, idx, inWorld && o.cls !== 'Tool' && o.cls !== 'HopperBin'); });
@@ -554,9 +613,10 @@
     if (counts.tilted) report.push(counts.tilted + ' parts kept their rotation.');
     if (counts.seats) report.push(counts.seats + ' seats: touch one to sit, jump to get up.');
     if (counts.meshed) report.push(counts.meshed + ' parts show the meshes saved by the mesh exporter.');
+    if (counts.unions) report.push(counts.unions + ' unions were made again from the parts inside them.');
     if (counts.meshMissing) report.push(counts.meshMissing + ' meshes are boxes: their shape is not inside the file. Bring them in Assets, or save them inside the place with the Eggverse mesh exporter (Docs → Meshes).');
     if (counts.meshBad) report.push(counts.meshBad + ' exported meshes could not be read. Export them again.');
-    if (counts.approx > 0) report.push(counts.approx + ' unions or meshes became boxes of the same size.');
+    if (counts.approx > 0) report.push(counts.approx + ' meshes or unions became boxes of the same size.');
     var spN = parts.filter(function (p) { return p.spawn; }).length; if (spN) report.push(spN + ' spawn point' + (spN > 1 ? 's' : '') + ' kept, facing the same way.');
     if (teams.length) report.push(teams.length + ' teams: ' + teams.map(function (t) { return t.name; }).join(', ') + '.');
     if (counts.tools) report.push(counts.tools + ' tools (' + toolNames.join(', ') + ')' + (gear ? ': ' + gear + ' in the StarterPack, players hold them and click to use them.' : '.'));
@@ -570,17 +630,17 @@
     else if (counts.terrainBad) report.push('The exported terrain could not be read (' + counts.terrainBad + '). Export it again.');
     else if (counts.terrain) report.push('Terrain is inside the file in a format only Roblox can read. To bring it: open this place in Roblox Studio, run the Eggverse terrain exporter (Docs → Terrain), save, and import again. Or make terrain here with the Terrain tool.');
     if (counts.gui) report.push(counts.gui + ' GUI objects kept (ScreenGui, frames, text, buttons, text boxes, images): they show on the player\'s screen and their scripts run.');
-    if (counts.guiOther) report.push(counts.guiOther + ' GUI objects of other kinds (SurfaceGui, BillboardGui, ViewportFrame...) were left out.');
+    if (counts.guiOther) report.push(counts.guiOther + ' GUI objects of other kinds (ViewportFrame, VideoFrame...) were left out.');
     if (emptyScripts) report.push(emptyScripts + ' scripts contain only an export notice. Their server code is missing from the file.');
     if (bytecodeComments) report.push('Removed ' + bytecodeComments + ' redundant bytecode comments to make room for Lua source.');
     if (counts.scriptsSkipped) report.push(counts.scriptsSkipped + ' scripts did not fit (200 scripts, 60,000 characters each, 800,000 in all).');
     if (counts.nodesCut) report.push(counts.nodesCut + ' objects did not fit (100,000 max).');
     var pics = (assets.decals || 0) + (assets.textures || 0); if (pics) report.push(pics + ' decals and textures kept on their faces. Link your own pictures to them in Assets.');
     var issues = Object.keys(noDraw).map(function (k) { return noDraw[k] + ' ' + k + ': kept as objects, not shown.'; });
-    if (counts.approx > 0) issues.push(counts.approx + ' unions or meshes: boxes of the same size until you add their mesh.');
+    if (counts.approx > 0) issues.push(counts.approx + ' meshes or unions whose shape is not in the file: boxes of the same size until you add their mesh.');
     var svcUse = {}; scripts.forEach(function (s) { Object.keys(OFFLINE).forEach(function (k) { if (s.source.indexOf(k) >= 0) (svcUse[k] = svcUse[k] || []).push(s.name); }); });
     Object.keys(svcUse).forEach(function (k) { issues.push(k + ' (' + OFFLINE[k] + ') works in a limited way or not at all. Used by: ' + svcUse[k].slice(0, 4).join(', ') + (svcUse[k].length > 4 ? '…' : '') + '.'); });
-    if (scripts.some(function (s) { return s.cls === 'Script'; })) issues.push('Server scripts run on each player\'s device: what one player\'s game changes is not copied to the others.');
+    if (scripts.some(function (s) { return s.cls === 'Script'; })) issues.push('Server scripts run once per room, on the device of one player. When that player leaves, another one takes over and the round starts again (saved data stays).');
     if (issues.length) report.push('Not the same as in Roblox: ' + issues.length + ' things. See the list in the converter.');
     var st = { sky: 'day', maxPlayers: 12, tools: [] }; if (teams.length) st.teams = teams; if (gear) st.gear = gear; if (terrain) st.terrain = terrain;
     if (hour != null) st.sky = hour < 6 || hour > 18.5 ? 'night' : hour < 8 || hour > 17 ? 'warm' : 'day';
@@ -590,6 +650,7 @@
     if (Object.keys(usedM).length) { data.meshes = {}; Object.keys(usedM).forEach(function (k) { if (meshes[k]) data.meshes[k] = meshes[k]; }); }
     return { data: data, report: report, issues: issues, stats: { parts: parts.length, scripts: scripts.length, objects: tree.length, gui: counts.gui, sounds: counts.sounds, pictures: pics, anims: counts.anims, tools: counts.tools } };
   }
+  function hashBytes(b) { var h = 2166136261; for (var i = 0; i < b.length; i++) { h ^= b[i]; h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
   function hashStr(s) { var h = 2166136261; for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
   function assetNum(v) { var m = /(\d{3,})/.exec(String(v || '')); return m ? m[1] : String(v || ''); }
   // "EGM1;nv;nf;x,y,z,...;a,b,c,..." -> positions in a unit box around the middle, its size, triangles
@@ -605,6 +666,17 @@
     var out = P.map(function (v, j) { var k = j % 3; return Math.round(((v - lo[k]) / size[k] - .5) * 1e4) / 1e4; });
     return { p: out, i: I, size: size };
   }
+  // the parts a union was made from: a small model file that starts in the middle of a byte (0 to 7 bits in)
+  function unshift(b) {
+    var want = [0x3c, 0x72, 0x6f, 0x62, 0x6c, 0x6f, 0x78, 0x21];
+    for (var sh = 0; sh < 8; sh++) for (var at = 0; at < 40 && at + 9 < b.length; at++) {
+      for (var k = 0; k < 8; k++) if ((((b[at + k] << 8 | b[at + k + 1]) >> (8 - sh)) & 255) !== want[k]) break;
+      if (k < 8) continue;
+      var out = new Uint8Array(b.length - at); for (k = 0; k < out.length; k++) out[k] = ((b[at + k] << 8 | (b[at + k + 1] || 0)) >> (8 - sh)) & 255;
+      return out;
+    }
+    return null;
+  }
   function parseAny(buf) {
     var u8 = new Uint8Array(buf), head = utf8(u8.subarray(0, 8));
     if (head === '<roblox!') return parseBinary(u8);
@@ -618,6 +690,6 @@
       return { name: String(inst[id].props.Name || inst[id].cls).replace(/[^\w .-]/g, '').slice(0, 40) || 'Script', cls: inst[id].cls, source: String(inst[id].props.Source).slice(0, 60000) };
     });
   }
-  G.EggRbx = { convert: convert, extractScripts: extractScripts, _lz4: lz4 };
+  G.EggRbx = { _parse: parseAny, _unshift: unshift, convert: convert, extractScripts: extractScripts, _lz4: lz4 };
   if (typeof module === 'object' && module.exports) module.exports = G.EggRbx;
 })(typeof window !== 'undefined' ? window : this);

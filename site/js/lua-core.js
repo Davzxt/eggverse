@@ -9,8 +9,8 @@
   'use strict';
 
   var PRELUDE = [
-    'local out, reset, compile, stage = __out, __reset, __compile, __stage',
-    '__out, __reset, __compile, __stage = nil, nil, nil, nil',
+    'local out, reset, compile, stage, jsonOut, jsonIn = __out, __reset, __compile, __stage, __enc, __dec',
+    '__out, __reset, __compile, __stage, __enc, __dec = nil, nil, nil, nil, nil, nil',
     'local unpack, pack, insert, remove = table.unpack, table.pack, table.insert, table.remove',
     'local co_create, co_resume, co_status, co_running, co_yield = coroutine.create, coroutine.resume, coroutine.status, coroutine.running, coroutine.yield',
     'local clock = 0',
@@ -37,7 +37,7 @@
     // ---- scheduler
     'local tasks = {}',
     'local current = nil',
-    'local function spawnTask(fn, ...) insert(tasks, { co = co_create(fn), at = 0, args = pack(...) }) end',
+    'local function spawnTask(fn, ...) insert(tasks, { co = co_create(fn), at = 0, args = pack(...), side = current and current.side }) end',
     'local function runReady()',
     '  local ready = {}',
     '  for k = #tasks, 1, -1 do local t = tasks[k] if t.at <= clock then remove(tasks, k) insert(ready, 1, t) end end',
@@ -51,11 +51,11 @@
     'G.wait = function(s)',
     '  s = tonumber(s) or 0 if s < 0.03 then s = 0.03 end',
     '  local co, main = co_running() if main then error("wait() can only be used inside a script", 2) end',
-    '  insert(tasks, { co = co, at = clock + s, args = pack(s) })',
+    '  insert(tasks, { co = co, at = clock + s, args = pack(s), side = current and current.side, script = current and current.script })',
     '  return co_yield()',
     'end',
     'G.spawn = function(fn, ...) if type(fn) ~= "function" then error("spawn needs a function", 2) end spawnTask(fn, ...) end',
-    'G.delay = function(s, fn, ...) if type(fn) ~= "function" then error("delay needs a function", 2) end local a = pack(...) insert(tasks, { co = co_create(function() fn(unpack(a, 1, a.n)) end), at = clock + (tonumber(s) or 0), args = pack() }) end',
+    'G.delay = function(s, fn, ...) if type(fn) ~= "function" then error("delay needs a function", 2) end local a = pack(...) insert(tasks, { co = co_create(function() fn(unpack(a, 1, a.n)) end), at = clock + (tonumber(s) or 0), args = pack(), side = current and current.side }) end',
     'G.every = function(s, fn) s = math.max(0.05, tonumber(s) or 1) spawnTask(function() while true do wait(s) fn() end end) end',
     'G.time = function() return clock end',
     'G.random = function(a, b) if a == nil then return math.random() end if b == nil then return math.random(a) end return math.random(a, b) end',
@@ -68,13 +68,13 @@
     'function Signal:connect(fn)',
     '  if type(fn) ~= "function" then error("connect needs a function", 2) end',
     '  if self.onFirst then self.onFirst() self.onFirst = nil end',
-    '  local c = { fn = fn, on = true } insert(self.fns, c)',
+    '  local c = { fn = fn, on = true, side = current and current.side } insert(self.fns, c)',
     '  return { disconnect = function() c.on = false end }',
     'end',
-    'function Signal:fire(...) for _, c in ipairs(self.fns) do if c.on then spawnTask(c.fn, ...) end end end',
+    'function Signal:fire(...) local off = 0 for _, c in ipairs(self.fns) do if c.on then spawnTask(c.fn, ...) tasks[#tasks].side = c.side else off = off + 1 end end if off > 20 then local l = {} for _, c in ipairs(self.fns) do if c.on then l[#l + 1] = c end end self.fns = l end end',
     'function Signal:wait()',
-    '  local co = co_running() local got local c',
-    '  c = self:connect(function(...) if not got then got = pack(...) c.disconnect() insert(tasks, { co = co, at = 0, args = got }) end end)',
+    '  local co = co_running() local got local c local me = current',
+    '  c = self:connect(function(...) if not got then got = pack(...) c.disconnect() insert(tasks, { co = co, at = 0, args = got, side = me and me.side, script = me and me.script }) end end)',
     '  return co_yield()',
     'end',
     // ---- parts
@@ -96,7 +96,7 @@
     '  if not ident then w = math.abs(r[1]) * sx + math.abs(r[2]) * sy + math.abs(r[3]) * sz h = math.abs(r[4]) * sx + math.abs(r[5]) * sy + math.abs(r[6]) * sz dd = math.abs(r[7]) * sx + math.abs(r[8]) * sy + math.abs(r[9]) * sz end',
     '  d.w, d.h, d.d = w, h, dd d.x, d.y, d.z = cx - w / 2, cy - h / 2, cz - dd / 2',
     '  d.r = (not ident) and { r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9] } or nil d.s = { sx, sy, sz }',
-    '  out({ op = "place", id = d.id, x = d.x, y = d.y, z = d.z, w = w, h = h, d = dd, r = d.r, s = d.s })',
+    '  out({ op = "place", id = d.id, x = d.x, y = d.y, z = d.z, w = w, h = h, d = dd, r = d.r, s = d.s, i = rbxHooks.smooth })',
     'end',
     'Part.__index = function(p, k)',
     '  if methods[k] then return methods[k] end',
@@ -127,7 +127,7 @@
     '  findAll = function(name) local r = {} for _, d in pairs(parts) do if d.name == name then insert(r, proxy(d)) end end return r end,',
     '  parts = function() local r = {} for _, d in pairs(parts) do insert(r, proxy(d)) end return r end,',
     '  create = function(o)',
-    '    o = o or {} created = created + 1 if created > 3000 then error("too many parts created by scripts (3000 max)", 2) end',
+    '    o = o or {} created = created + 1 if created > (rbxHooks.maxParts or 3000) then error("too many parts created by scripts", 2) end',
     '    local s = isvec(o.size) and o.size or vec(4, 1, 2) local c = isvec(o.position) and o.position or vec(0, 10, 0)',
     '    local d = { id = 100000 + created, name = tostring(o.name or "Part"):sub(1, 40), w = s.x, h = s.y, d = s.z, x = c.x - s.x / 2, y = c.y - s.y / 2, z = c.z - s.z / 2,',
     '      c = (type(o.color) == "string" and o.color:match("^#%x%x%x%x%x%x$")) and o.color or "#a3a2a5", noCollide = o.collide == false, invisible = o.visible == false, kill = o.deadly and true or false }',
@@ -145,7 +145,7 @@
     'local Player = {}',
     'local function pp(d) local p = pproxies[d.id] if not p then p = setmetatable({ __id = d.id }, Player) pproxies[d.id] = p end return p end',
     'local function pd(p) local d = players[rawget(p, "__id")] if not d then error("that player left", 3) end return d end',
-    'local function cmd(d, c, a, b) out({ op = "player", id = d.id, cmd = c, a = a, b = b }) end',
+    'local function cmd(d, c, a, b) if rbxHooks.cmd and rbxHooks.cmd(d, c, a, b) then return end out({ op = "player", id = d.id, cmd = c, a = a, b = b }) end',
     'local pm = {}',
     'function pm.teleport(p, v) local d = pd(p) if not isvec(v) then error("teleport needs a vec", 2) end cmd(d, "teleport", { x = v.x, y = v.y, z = v.z }) end',
     'function pm.damage(p, n) cmd(pd(p), "damage", tonumber(n) or 10) end',
@@ -208,7 +208,7 @@
     'local teamList = {}',
     'G.teams = { list = function() local r = {} for i, t in ipairs(teamList) do r[i] = { name = t.name, color = t.color } end return r end,',
     '  of = function(p) local d = pd(p) return d.team and { name = d.team.name, color = d.team.color } or nil end,',
-    '  set = function(p, name) local d = pd(p) for _, t in ipairs(teamList) do if t.name == name then out({ op = "team", id = d.id, name = t.name }) return true end end error("no team named " .. tostring(name), 2) end }',
+    '  set = function(p, name) local d = pd(p) for _, t in ipairs(teamList) do if t.name == name then if rbxHooks.cmd and rbxHooks.cmd(d, "team", name) then return true end out({ op = "team", id = d.id, name = t.name }) return true end end error("no team named " .. tostring(name), 2) end }',
     'G.sky = function(name) out({ op = "sky", sky = tostring(name) }) end',
     'local heartbeat = newSignal()',
     'G.game = { heartbeat = heartbeat, time = G.time }',
@@ -259,10 +259,13 @@
     '  elseif t == "team" then local d = players[m.id] if d then d.team = m.team end',
     '  elseif rbxHooks.event then rbxHooks.event(m)',
     '  end',
+    '  if rbxHooks.sync then rbxHooks.sync() end',
     '  runReady()',
+    '  if rbxHooks.after then rbxHooks.after() end',
     'end'
   ].join('\n');
 
+  if (!root.EggLuaSync && typeof require === 'function') { try { root.EggLuaSync = require('./lua-sync.js'); } catch (e) { /* the browser loads it by itself */ } }
   function create(fengari, onOut, opts) {
     opts = opts || {};
     var lua = fengari.lua, lauxlib = fengari.lauxlib, lualib = fengari.lualib, S = fengari.to_luastring;
@@ -312,6 +315,24 @@
     lua.lua_setglobal(L, S('__reset'));
     lua.lua_pushjsfunction(L, function (L2) { if (opts.progress) opts.progress(lua.lua_tojsstring(L2, 1)); return 0; });
     lua.lua_setglobal(L, S('__stage'));
+    // JSON for the messages between players
+    function deep(v, d) {
+      if (v === null || v === undefined || d > 60) lua.lua_pushnil(L); else if (typeof v !== 'object') push(v);
+      else if (Array.isArray(v)) { lua.lua_createtable(L, v.length, 0); for (var i = 0; i < v.length; i++) { deep(v[i], d + 1); lua.lua_rawseti(L, -2, i + 1); } }
+      else { lua.lua_newtable(L); for (var k in v) if (Object.prototype.hasOwnProperty.call(v, k)) { deep(v[k], d + 1); lua.lua_setfield(L, -2, KEY[k] || (KEY[k] = S(k))); } }
+    }
+    function flat(L2, idx, d) {
+      idx = lua.lua_absindex(L2, idx); var t = lua.lua_type(L2, idx);
+      if (t !== lua.LUA_TTABLE) return t === lua.LUA_TBOOLEAN ? lua.lua_toboolean(L2, idx) : t === lua.LUA_TNUMBER ? lua.lua_tonumber(L2, idx) : t === lua.LUA_TSTRING ? lua.lua_tojsstring(L2, idx) : null;
+      if (d > 60) return null;
+      var n = lua.lua_rawlen(L2, idx), o, c = 0;
+      if (n) { o = []; for (var i = 1; i <= n; i++) { lua.lua_rawgeti(L2, idx, i); o.push(flat(L2, -1, d + 1)); lua.lua_pop(L2, 1); } return o; }
+      o = {}; lua.lua_pushnil(L2);
+      while (lua.lua_next(L2, idx) !== 0) { if (lua.lua_type(L2, -2) === lua.LUA_TSTRING) { o[lua.lua_tojsstring(L2, -2)] = flat(L2, -1, d + 1); c++; } lua.lua_pop(L2, 1); }
+      return o;
+    }
+    lua.lua_pushjsfunction(L, function (L2) { lua.lua_pushstring(L2, S(JSON.stringify(flat(L2, 1, 0)))); return 1; }); lua.lua_setglobal(L, S('__enc'));
+    lua.lua_pushjsfunction(L, function (L2) { var v = null; try { v = JSON.parse(lua.lua_tojsstring(L2, 1)); } catch (e) { /* nil */ } var keep = L; L = L2; try { deep(v, 0); } finally { L = keep; } return 1; }); lua.lua_setglobal(L, S('__dec'));
     // compile(source, chunkname, env): text only, never bytecode
     lua.lua_pushjsfunction(L, function (L2) {
       var src = lauxlib.luaL_checklstring(L2, 1), name = lauxlib.luaL_checklstring(L2, 2);
@@ -325,7 +346,7 @@
     lua.lua_setglobal(L, S('__compile'));
     // instruction budget: hooks are inherited by coroutines created later
     lua.lua_sethook(L, function (L2) { used += 1000; if (used > (inUser ? LIMIT : SAFE)) { used = 0; lauxlib.luaL_error(L2, S(inUser ? 'script ran too long without wait() (endless loop?)' : 'the game is too big for scripts to start')); } }, lua.LUA_MASKCOUNT, 1000);
-    var full = PRELUDE.replace(/\nfunction __dispatch/, function () { return '\n' + (root.EggLuaRoblox || '') + '\nfunction __dispatch'; });
+    var full = PRELUDE.replace(/\nfunction __dispatch/, function () { return '\n' + (root.EggLuaRoblox || '').replace('--@SYNC', function () { return root.EggLuaSync || ''; }) + '\nfunction __dispatch'; });
     if (lauxlib.luaL_dostring(L, S(full)) !== lua.LUA_OK) throw new Error('Lua prelude failed: ' + lua.lua_tojsstring(L, -1));
 
     function dispatch(msg) {

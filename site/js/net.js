@@ -21,6 +21,7 @@
         case 'ls': h.ls && h.ls(m); break;
         case 'exec': h.exec && h.exec(m); break;
         case 'announce': h.announce && h.announce(m); break;
+        case 'host': case 'rp': case 'ds': case 'receipt': case 'pass': h.room && h.room(m); break;
         case 'execaccess': h.execaccess && h.execaccess(m); break;
       }
   }
@@ -64,7 +65,7 @@
         }, function () { if (root.indexOf('/gs/') !== 0) { root = '/gs/api/rt'; open(); } else finish(); }); // last try: through the site's relay
       }
       open();
-      impl = { send: function (s) { out.push(s); if (out.length > 120) out.splice(1, out.length - 120); if (sid) { clearTimeout(impl.t); impl.t = setTimeout(pump, 40); } }, close: function () { if (sid) post('/close?sid=' + sid).catch(function () {}); } };
+      impl = { send: function (s) { out.push(s); if (out.length > 600) out.splice(1, out.length - 600); if (sid) { clearTimeout(impl.t); impl.t = setTimeout(pump, 40); } }, close: function () { if (sid) post('/close?sid=' + sid).catch(function () {}); } };
     }
     var preferPoll = viaRelay; try { preferPoll = preferPoll || sessionStorage.getItem('egg_poll') === '1'; } catch (e) {}
     if (preferPoll || typeof WebSocket === 'undefined') usePoll(); else useWs();
