@@ -31,7 +31,7 @@
   function A(v) { return [v.x, v.y, v.z]; }
 
   function create(engine) {
-    var R = engine || null, parts = new Map(), joints = new Map(), movers = new Map(), npcs = new Map(), bodies = new Set(), owner = new Map(), posts = new Map(), cons = [];
+    var R = engine || null, parts = new Map(), joints = new Map(), movers = new Map(), npcs = new Map(), bodies = new Set(), owner = new Map(), posts = new Map(), cons = [], glued = new Map(), fresh = new Set();
     var world = null, events = null, on = null, dirty = false, moves = new Map(), hits = [], hitAt = {}, reached = [], clock = 0, acc = 0, people = {}, gravity = 196.2, slow = 0;
     function begin() {
       if (world || !R || on === null) return;
@@ -43,7 +43,7 @@
       p.p = [o.x + o.w / 2, o.y + o.h / 2, o.z + o.d / 2]; p.q = o.r ? qOf(o.r) : [0, 0, 0, 1];
       var s = o.s || [o.w, o.h, o.d]; s = [s[0], s[1], s[2]]; var same = p.s && Math.abs(p.s[0] - s[0]) + Math.abs(p.s[1] - s[1]) + Math.abs(p.s[2] - s[2]) < 1e-4; p.s = s; return same;
     }
-    function add(o) { var p = { id: o.id, shape: o.shape, ghost: !!o.noCollide, loose: !!o.loose }; set(p, o); parts.set(o.id, p); if (o.loose) dirty = true; else if (world) still(p); }
+    function add(o) { var p = { id: o.id, shape: o.shape, ghost: !!o.noCollide, loose: !!o.loose, sf: o.sf || null }; set(p, o); parts.set(o.id, p); fresh.add(o.id); if (o.loose) dirty = true; else if (world) still(p); }
     function descOf(p) {
       var s = p.s, d, C = R.ColliderDesc;
       if (p.shape === 'ball') d = C.ball(Math.min(s[0], s[1], s[2]) / 2);
@@ -60,9 +60,33 @@
     function off(p) { if (p.c) { owner.delete(p.c.handle); world.removeCollider(p.c, true); p.c = null; } }
     function still(p) { if (!world || p.c) return; put(p, p.p, p.q, null); }
     function follow(p) { if (!p.c || p.body) return; var post = posts.get(p.id); if (!post) { p.c.setTranslation(V(p.p)); p.c.setRotation(Qn(p.lie ? mulQ(p.q, p.lie) : p.q)); } else { post.setTranslation(V(p.p), true); post.setRotation(Qn(mulQ(p.q, conj(p.postQ))), true); } }
+    /* ---- surfaces: parts put against each other stick by glue, welds, or studs in inlets, as in classic Roblox ---- */
+    var AXIS = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [-1, 0, 0], [0, -1, 0], [0, 0, -1]];
+    function sticks(a, b) { if (a === 1 || a === 2 || b === 1 || b === 2) return true; return (a === 3 && b === 4) || (a === 4 && b === 3) || (a === 5 && b >= 3) || (b === 5 && a >= 3); }
+    function reach(p, t) { var e = 0; for (var i = 0; i < 3; i++) e += Math.abs(dot(turn(p.q, AXIS[i]), t)) * p.s[i] / 2; return e; }
+    function glue() {
+      var list = []; fresh.forEach(function (id) { var p = parts.get(id); if (p && p.shape !== 'ball') list.push(p); }); fresh.clear(); if (!list.some(function (p) { return p.sf; })) return;
+      var cells = new Map(), C = 12, big = [], turnN = new Map(list.map(function (p, i) { return [p, i]; }));
+      function box(p) { var e = AXIS.slice(0, 3).map(function (t) { return reach(p, t) + .1; }); return [p.p[0] - e[0], p.p[1] - e[1], p.p[2] - e[2], p.p[0] + e[0], p.p[1] + e[1], p.p[2] + e[2]]; }
+      function over(b, f) { for (var x = Math.floor(b[0] / C); x <= Math.floor(b[3] / C); x++) for (var y = Math.floor(b[1] / C); y <= Math.floor(b[4] / C); y++) for (var z = Math.floor(b[2] / C); z <= Math.floor(b[5] / C); z++) f(x + ',' + y + ',' + z); }
+      parts.forEach(function (p) { if (p.shape === 'ball' || p.shape === 'mesh') return; p.bb = box(p); if ((p.bb[3] - p.bb[0]) * (p.bb[4] - p.bb[1]) * (p.bb[5] - p.bb[2]) > 4e5) { big.push(p); return; } over(p.bb, function (k) { var l = cells.get(k); if (!l) cells.set(k, l = []); l.push(p); }); });
+      list.forEach(function (p) {
+        if (p.shape === 'mesh') return; var seen = new Set([p]), near = big.slice(); if (big.indexOf(p) >= 0) return; over(p.bb, function (k) { (cells.get(k) || []).forEach(function (q) { if (!seen.has(q)) { seen.add(q); near.push(q); } }); });
+        near.forEach(function (q) {
+          if ((!p.loose && !q.loose) || (!p.sf && !q.sf) || (turnN.has(q) && turnN.get(q) < turnN.get(p)) || p.bb[0] > q.bb[3] || p.bb[3] < q.bb[0] || p.bb[1] > q.bb[4] || p.bb[4] < q.bb[1] || p.bb[2] > q.bb[5] || p.bb[5] < q.bb[2]) return;
+          for (var f = 0; f < 6; f++) {
+            var a = p.sf ? +p.sf[f] : 0, n = turn(p.q, AXIS[f]), m = turn(conj(q.q), [-n[0], -n[1], -n[2]]), g = -1; for (var i = 0; i < 6; i++) if (dot(m, AXIS[i]) > .999) g = i; if (g < 0) continue; var b = q.sf ? +q.sf[g] : 0; if (!sticks(a, b)) continue;
+            var d = sub3(q.p, p.p); if (Math.abs(dot(d, n) - p.s[f % 3] / 2 - q.s[g % 3] / 2) > .06) continue;
+            var t1 = turn(p.q, AXIS[(f + 1) % 3]), t2 = turn(p.q, AXIS[(f + 2) % 3]); if (Math.abs(dot(d, t1)) > p.s[(f + 1) % 3] / 2 + reach(q, t1) - .05 || Math.abs(dot(d, t2)) > p.s[(f + 2) % 3] / 2 + reach(q, t2) - .05) continue;
+            glued.set(p.id < q.id ? p.id + ':' + q.id : q.id + ':' + p.id, { a: p.id, b: q.id, rel: mul(inv(p), q) }); break;
+          }
+        });
+      });
+    }
+    function unglue(set) { var some = false; glued.forEach(function (j, k) { if (set.has(j.a) || set.has(j.b)) { glued.delete(k); some = true; } }); if (some) dirty = true; }
     /* ---- which parts move together ---- */
     function rebuild() {
-      dirty = false; var up = new Map(), links = new Map();
+      dirty = false; glue(); var up = new Map(), links = new Map();
       function top(x) { while (up.get(x) !== x) { up.set(x, up.get(up.get(x))); x = up.get(x); } return x; }
       function link(a, b, rel) { if (!links.has(a)) links.set(a, []); links.get(a).push([b, rel]); }
       joints.forEach(function (j) {
@@ -70,6 +94,7 @@
         [j.a, j.b].forEach(function (x) { if (!up.has(x)) up.set(x, x); }); up.set(top(j.a), top(j.b));
         var rel = mul(F(j.f0), inv(F(j.f1))); link(j.a, j.b, rel); link(j.b, j.a, inv(rel));
       });
+      glued.forEach(function (j, k) { var a = parts.get(j.a), b = parts.get(j.b); if (!a || !b) { glued.delete(k); return; } if (!a.loose && !b.loose) return; [j.a, j.b].forEach(function (x) { if (!up.has(x)) up.set(x, x); }); up.set(top(j.a), top(j.b)); link(j.a, j.b, j.rel); link(j.b, j.a, inv(j.rel)); });
       parts.forEach(function (p) { p.anchor = null; p.tied = null; if (p.loose && !up.has(p.id)) up.set(p.id, p.id); });
       var groups = new Map(); up.forEach(function (_, id) { var r = top(id); if (!groups.has(r)) groups.set(r, []); groups.get(r).push(id); });
       var keep = new Set();
@@ -166,14 +191,17 @@
       var h = p.s, r = Math.hypot(h[0], h[1], h[2]) / 2 + more; world.collidersWithAabbIntersectingAabb(V(p.p), { x: r, y: r, z: r }, function (c) { var b = c.parent(); if (b && b.isDynamic()) b.wakeUp(); return true; });
     }
     var PH = {
-      start: function (o) { on = o.g == null ? 196.2 : o.g; begin(); }, loose: function (o) { var p = parts.get(o.id); if (p && p.loose !== !!o.on) { p.loose = !!o.on; dirty = true; } },
+      start: function (o) { on = o.g == null ? 196.2 : o.g; begin(); }, loose: function (o) { var p = parts.get(o.id); if (p && p.loose !== !!o.on) { p.loose = !!o.on; if (o.on) fresh.add(o.id); dirty = true; } },
+      auto: function (o) { o.ids.forEach(function (id) { if (parts.has(id)) fresh.add(id); }); dirty = true; }, unauto: function (o) { var s = new Set(o.ids); o.ids.forEach(function (id) { fresh.delete(id); }); unglue(s); },
+      surf: function (o) { var p = parts.get(o.id); if (p) p.sf = o.sf; },
       joint: function (o) { joints.set(o.id, o); dirty = true; }, unjoint: function (o) { if (joints.delete(o.id)) dirty = true; },
       move: function (o) { movers.set(o.id, o); }, unmove: function (o) { movers.delete(o.id); },
       npc: function (o) { npcs.set(o.id, o); dirty = true; }, unnpc: function (o) { var n = npcs.get(o.id); if (n) { npcs.delete(o.id); bodies.forEach(function (B) { if (B.npc === n) { B.npc = null; B.b.lockRotations(false, true); if (B.legs) { world.removeCollider(B.legs, true); B.legs = null; } B.key = ''; } }); dirty = true; } },
       walk: function (o) { var n = npcs.get(o.id); if (n) { n.go = [o.x, o.z]; n.s = Math.min(100, o.s || 16); n.left = 8; } },
       hop: function (o) { var n = npcs.get(o.id), p = n && parts.get(n.a); if (p && p.body) { var v = p.body.b.linvel(); if (Math.abs(v.y) < 2) p.body.b.setLinvel({ x: v.x, y: o.v, z: v.z }, true); } },
       vel: function (o) { var p = parts.get(o.id); if (!p) return; var b = p.body && p.body.b; if (!b) { if (o.w === 'v') p.v0 = o.v; else if (o.w === 'w') p.w0 = o.v; return; } if (o.w === 'v') b.setLinvel(V(o.v), true); else if (o.w === 'w') b.setAngvel(V(o.v), true); else if (o.w === 'j') b.applyImpulse(V(o.v), true); else b.applyTorqueImpulse(V(o.v), true); },
-      blast: function (o) { bodies.forEach(function (B) { if (B.npc) return; var d = sub3(A(B.b.translation()), o.v), l = Math.hypot(d[0], d[1], d[2]); if (l > o.r + 3) return; var k = Math.min(160, (o.p || 5e5) / 5000) * Math.max(.2, 1 - l / (o.r * 1.5)), v = B.b.linvel(); if (l < .1) { d = [0, 1, 0]; l = 1; } B.b.setLinvel({ x: v.x + d[0] / l * k, y: v.y + d[1] / l * k, z: v.z + d[2] / l * k }, true); B.b.setAngvel({ x: Math.random() * 8 - 4, y: Math.random() * 8 - 4, z: Math.random() * 8 - 4 }, true); }); }
+      blast: function (o) { var near = new Set(); parts.forEach(function (p) { if (Math.hypot(p.p[0] - o.v[0], p.p[1] - o.v[1], p.p[2] - o.v[2]) < o.r + Math.min(4, Math.hypot(p.s[0], p.s[1], p.s[2]) / 2)) near.add(p.id); }); unglue(near); if (dirty && world) rebuild();
+        bodies.forEach(function (B) { if (B.npc) return; var d = sub3(A(B.b.translation()), o.v), l = Math.hypot(d[0], d[1], d[2]); if (l > o.r + 3) return; var k = Math.min(160, (o.p || 5e5) / 5000) * Math.max(.2, 1 - l / (o.r * 1.5)), v = B.b.linvel(); if (l < .1) { d = [0, 1, 0]; l = 1; } B.b.setLinvel({ x: v.x + d[0] / l * k, y: v.y + d[1] / l * k, z: v.z + d[2] / l * k }, true); B.b.setAngvel({ x: Math.random() * 8 - 4, y: Math.random() * 8 - 4, z: Math.random() * 8 - 4 }, true); }); }
     };
     // what the scripts did, in order. The messages of the physics itself come back too (i = 1): they are skipped
     function ops(list) {
@@ -187,7 +215,7 @@
         else if ((o.op === 'place' || o.op === 'move' || o.op === 'resize') && !o.i) {
           p = parts.get(o.id); if (!p) return; var same = true;
           if (o.op === 'move') p.p = [o.x + (o.w || p.s[0]) / 2, o.y + (o.h || p.s[1]) / 2, o.z + (o.d || p.s[2]) / 2]; else same = set(p, o);
-          if (!same) { if (p.loose) { p.moved = !!p.body; dirty = true; } else if (world) { off(p); still(p); } }
+          if (!same) { if (glued.size) unglue(new Set([p.id])); fresh.add(p.id); if (p.loose) { p.moved = !!p.body; dirty = true; } else if (world) { off(p); still(p); } }
           moved(p);
         } else if (o.op === 'set' && o.k === 'noCollide') { p = parts.get(o.id); if (p) { p.ghost = !!o.v; if (p.c) p.c.setSensor(p.ghost); } }
       });

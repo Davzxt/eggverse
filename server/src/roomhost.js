@@ -44,7 +44,7 @@ function loop() { tick(); tell({ t: 'tock' }); timer = setTimeout(loop, Math.max
 async function start(m) {
   const wasm = await LuaWasm.initialize(VENDOR + 'wasmoon.wasm'); await RAPIER.init(); phys = Physics.create(RAPIER);
   vm = Core.createWasm(wasm, give, { memory: m.memory }); const d = m.data, S = d.settings || {};
-  const list = d.parts.map((p, i) => { const q = { id: i + 1, k: p.k, name: p.name || 'Part', x: p.x, y: p.y, z: p.z, w: p.w, h: p.h, d: p.d, c: p.c, kill: !!(p.kill || p.lava), noCollide: !!p.noCollide, invisible: !!p.invisible }; for (const k of ['r', 's', 'shape', 'mesh', 'alpha', 'loose']) if (p[k] != null) q[k] = p[k]; if (p.climb) q.climb = true; return q; });
+  const list = d.parts.map((p, i) => { const q = { id: i + 1, k: p.k, name: p.name || 'Part', x: p.x, y: p.y, z: p.z, w: p.w, h: p.h, d: p.d, c: p.c, kill: !!(p.kill || p.lava), noCollide: !!p.noCollide, invisible: !!p.invisible }; for (const k of ['r', 's', 'shape', 'mesh', 'alpha', 'loose', 'sf']) if (p[k] != null) q[k] = p[k]; if (p.climb) q.climb = true; return q; });
   list.forEach((p) => parts.set(p.id, Object.assign({}, p))); phys.init(list);
   const teams = (S.teams || []).map((t) => ({ name: t.name, color: t.color }));
   const err = vm.dispatch({ t: 'init', sync: true, wait: true, shop: S.shop || [], teams, players: m.players, parts: list, tree: d.tree, anims: d.anims || [], sounds: d.sounds || {}, assets: d.assets || {}, scripts: d.scripts.map((s) => ({ name: s.name, cls: s.cls, node: s.node, source: luau(s.source) })) });

@@ -29,15 +29,16 @@ local function plBy(id) if id == X.myId or id == "me" then return me end local p
 X.pidOf = pidOf
 local function nid(t)
   if not isInst(t) then return nil end local d = D(t)
-  if d.nid then return d.nid elseif d.plr then return "p:" .. pidOf(d.plr) elseif d.pl then return "c:" .. pidOf(d.pl) .. (d.cls == "Model" and "" or "/" .. d.name)
+  if d.nid then return d.nid elseif d.plr then return "p:" .. pidOf(d.plr) elseif d.pl and d.cls == "Motor6D" then return "j:" .. pidOf(d.pl) .. "/" .. d.name elseif d.pl then return "c:" .. pidOf(d.pl) .. (d.cls == "Model" and "" or "/" .. d.name)
   elseif d.eng and isInst(d.parent) and D(d.parent).plr then return "p:" .. pidOf(D(d.parent).plr) .. "/" .. d.name end
   return nil
 end
 local function find(n)
   if type(n) ~= "string" then return nil end
   local t = byNid[n] if t then return t end
-  local kind, id, rest = n:match("^([pc]):([^/]+)/?(.*)$") local pl = kind and plBy(id) if not pl then return nil end
+  local kind, id, rest = n:match("^([pcj]):([^/]+)/?(.*)$") local pl = kind and plBy(id) if not pl then return nil end
   t = kind == "p" and plrInst(pl) or charOf(pl)
+  if kind == "j" then for _, l in ipairs(D(t).kids) do for _, m in ipairs(D(l).kids) do if D(m).name == rest and D(m).pl then return m end end end return nil end
   if rest ~= "" then for _, k in ipairs(D(t).kids) do if D(k).name == rest and (D(k).eng or D(k).pl) then return k end end return nil end
   return t
 end
@@ -84,6 +85,7 @@ X.toHost = function(o) if X.role == "client" then send({ o }, "host") end end
 local function toPlayer(pl, o) if X.role == "host" and not pl.isLocal then events[#events + 1] = { to = pl.id, o = o } end end
 local function toAll(o) if X.role == "host" and X.net then events[#events + 1] = { o = o } end end
 ------------------------------------------------ what changed
+X.limbJoint = function(d) return d.pl and d.cls == "Motor6D" end
 local function tracked() if not X.sync or X.quiet or X.side() == "c" and not X.applying then return false end return X.role ~= "client" or X.applying end
 local function mark(t, k)
   local e = ever[t] if not e then e = {} ever[t] = e end e[k] = true
@@ -93,7 +95,8 @@ end
 X.pre = function(d, k) if d.n0 and not d.p0 and not GEOK[k] then local c = {} for a, b in pairs(d.props) do c[a] = b end d.p0 = c end end
 X.changed = function(t, k)
   if not X.sync then return end local d = D(t)
-  if d.nid and not d.pl and not d.plr and tracked() then if d.geo and GEOK[k] then return end mark(t, LOOK[k] and "%l" or k) end
+  if X.limbJoint(d) and not d.nid then d.nid = nid(t) byNid[d.nid] = t end
+  if d.nid and (not d.pl or X.limbJoint(d)) and not d.plr and tracked() then if d.geo and GEOK[k] then return end mark(t, LOOK[k] and "%l" or k) end
   if X.propHook then X.propHook(t, d, k) end
 end
 X.geoChanged = function(t, what) local d = D(t) if X.sync and d.nid and tracked() then mark(t, what == "place" and "%g" or "%l") end end
@@ -433,7 +436,7 @@ local function physOf(t, d)
   end
 end
 X.propHook = function(t, d, k)
-  if FX[d.cls] or (X.phOn and (JOINT[d.cls] or MOVER[d.cls])) then queue(t)
+  if FX[d.cls] or RIGID[d.cls] or (X.phOn and (JOINT[d.cls] or MOVER[d.cls])) then queue(t)
   elseif d.cls == "Attachment" and (k == "CFrame" or k == "Position") then for x in pairs(d.users or {}) do queue(x) end
   elseif d.geo and k == "Anchored" and d.part and X.phOn then phys({ k = "loose", id = d.part.id, on = not d.geo.anchored }) end
 end
@@ -449,13 +452,14 @@ X.syncAll = function() -- once per message, after the scripts ran
         local h = M.FindFirstChildOfClass(m, "Humanoid") if h then queue(h) end end
     elseif FX[d.cls] then local o = (live(t) or ((d.cls == "Sky" or d.cls:find("Effect$")) and isInst(d.parent) and (d.parent == svc.Lighting or D(d.parent).cls == "Camera"))) and fxOf(t, d) or nil if o then o.op, o.key, o.c = "fx", d.uid, d.cls d.fx = true out(o) elseif d.fx then d.fx = nil out({ op = "fx", key = d.uid }) end
     end
-    if X.phOn and (JOINT[d.cls] or MOVER[d.cls] or d.cls == "Humanoid") then physOf(t, d) end end
+    if RIGID[d.cls] then X.limbOf(t, d) end
+    if X.phOn and not d.pl and (JOINT[d.cls] or MOVER[d.cls] or d.cls == "Humanoid") then physOf(t, d) end end
 end
 X.placed = function(t) local d = D(t) if X.phOn and d.part and not d.geo.anchored then phys({ k = "loose", id = d.part.id, on = true }) end end
 hooks.reparent[#hooks.reparent + 1] = function(t, old, new)
   if not X.sync then return end
   for _, x in ipairs(descendants(t, { t })) do local c = D(x).cls
-    if FX[c] or (X.phOn and (JOINT[c] or MOVER[c] or (c == "Humanoid" and not D(x).pl))) then queue(x) end
+    if FX[c] or RIGID[c] or (X.phOn and (JOINT[c] or MOVER[c] or (c == "Humanoid" and not D(x).pl))) then queue(x) end
     if D(x).part and X.phOn then for k in pairs(D(x).users or {}) do queue(k) end end end
 end
 X.fxStart = function(l) for _, t in ipairs(l) do queue(t) end end
@@ -466,7 +470,23 @@ X.physStart = function()
 end
 X.vel = function(t, v, what) local d = D(t) if d.part and X.phOn then phys({ k = "vel", id = d.part.id, v = v3(v), w = what }) end end
 X.blast = function(pos, rad, pw) if X.phOn then phys({ k = "blast", v = v3(pos), r = rad, p = pw }) end end
-X.breakJoints = function(t) local set = {} for _, x in ipairs(descendants(t, { t })) do set[x] = true end
+-- parts that touch with studs, glue or weld surfaces stick together (js/physics.js finds them)
+X.pids = function(t) local l = {} for _, x in ipairs(descendants(t, { t })) do if D(x).part then l[#l + 1] = D(x).part.id end end return l end
+X.glue = function(k, t) if not X.phOn then return end local l = X.pids(t) for i = 1, #l, 3000 do phys({ k = k, ids = { unpack(l, i, math.min(#l, i + 2999)) } }) end end
+X.makeJoints = function(t) X.glue("auto", t) end
+X.surface = function(t, sf) if X.phOn then phys({ k = "surf", id = D(t).part.id, sf = sf }) end end
+-- a weld or motor between the body and an arm, leg or head of a player's Eggo turns that limb
+X.LIMB = { ["Left Arm"] = "larm", ["Right Arm"] = "rarm", ["Left Leg"] = "lleg", ["Right Leg"] = "rleg", Head = "head" }
+X.limbOf = function(t, d)
+  local p = d.props local a, b = p.Part0, p.Part1 local x, y = isInst(a) and D(a) or {}, isInst(b) and D(b) or {}
+  local j, c, flip if x.pl and x.pl == y.pl then if x.name == "Torso" then j = X.LIMB[y.name] elseif y.name == "Torso" then j, flip = X.LIMB[x.name], true end end
+  local on = j and not d.destroyed and isInst(d.parent) and p.Enabled ~= false
+  if d.limb and (not on or d.limb[1] ~= x.pl or d.limb[2] ~= j) then out({ op = "arm", pl = rawget(d.limb[1], "__id"), j = d.limb[2], key = d.uid }) d.limb = nil end
+  if not on then return end
+  c = (isCF(p.C0) and p.C0 or CFr(V(0, 0, 0))) * (isCF(p.C1) and p.C1 or CFr(V(0, 0, 0))):Inverse() if flip then c = c:Inverse() end
+  local qx, qy, qz, qw = rToQuat(c.r) d.limb = { x.pl, j } out({ op = "arm", pl = rawget(x.pl, "__id"), j = j, key = d.uid, q = { qx, qy, qz, qw }, motor = d.pl ~= nil })
+end
+X.breakJoints = function(t) X.glue("unauto", t) local set = {} for _, x in ipairs(descendants(t, { t })) do set[x] = true end
   for j in pairs(joints) do local p = D(j).props if set[p.Part0] or set[p.Part1] or set[j] then M.Destroy(j) end end end
 -- humanoids that are not players
 X.walk = function(t, pos) local d = D(t) d.goal = toV(pos) phys({ k = "walk", id = d.uid, x = d.goal.X, z = d.goal.Z, s = t.WalkSpeed }) end

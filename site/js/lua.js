@@ -32,7 +32,7 @@
       var init = { t: 'init', scripts: scripts, saved: A.saved || {}, players: actors.map(pinfo), teams: A.teams || [], tree: A.tree || null, anims: A.anims || [], sounds: A.sounds || {}, assets: A.assets || {}, sync: !!A.sync, wait: !!A.wait, shop: A.shop || [], tdata: A.tdata || null,
         parts: parts.map(function (b) {
           var q = { id: b.pid, name: b.name || 'Part', x: b.x, y: b.y, z: b.z, w: b.w, h: b.h, d: b.d, c: b.hexc || '#a3a2a5', kill: !!b.kill, noCollide: !!b.ghost, invisible: !!b.invis };
-          if (b.k != null) q.k = b.k; if (b.r) q.r = b.r; if (b.s) q.s = b.s; if (b.shape) q.shape = b.shape; if (b.mesh) q.mesh = b.mesh; if (b.alpha != null) q.alpha = b.alpha; if (b.climb) q.climb = true; if (b.loose) q.loose = 1;
+          if (b.k != null) q.k = b.k; if (b.r) q.r = b.r; if (b.s) q.s = b.s; if (b.shape) q.shape = b.shape; if (b.mesh) q.mesh = b.mesh; if (b.alpha != null) q.alpha = b.alpha; if (b.climb) q.climb = true; if (b.loose) q.loose = 1; if (b.sf) q.sf = b.sf;
           return q;
         }) };
       modulesFor(scripts.map(function (s) { return s.source; }).join('\n')).then(function (mods) {
@@ -229,6 +229,7 @@
         case 'promptdel': if (A.promptDel) A.promptDel(o.id); break;
         case 'decal': if (A.decal) A.decal(o); break;
         case 'fx': if (A.fx) A.fx(o); break;
+        case 'arm': if (A.arm) A.arm(o); break;
         case 'ranim': if (A.rigAnim) A.rigAnim(o); break;
         case 'gui3': if (A.gui3) A.gui3(o); break;
         case 'net': if (A.netSend) A.netSend({ t: 'rp', to: o.to, d: o.d }); break;

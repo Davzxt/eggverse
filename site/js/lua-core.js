@@ -135,7 +135,7 @@
     '      c = (type(o.color) == "string" and o.color:match("^#%x%x%x%x%x%x$")) and o.color or "#a3a2a5", noCollide = o.collide == false, invisible = o.visible == false, kill = o.deadly and true or false }',
     '    if o.shape == "wedge" or o.shape == "cwedge" or o.shape == "ball" or o.shape == "cyl" then d.shape = o.shape end',
     '    if o.shape == "mesh" and type(o.mesh) == "string" and o.mesh:match("^mesh_%w+$") then d.shape, d.mesh = "mesh", o.mesh end',
-    '    if o.alpha then d.alpha = math.max(0, math.min(1, tonumber(o.alpha) or 1)) end if o.climb then d.climb = true end if o.smooth then d.smooth = true end',
+    '    if o.alpha then d.alpha = math.max(0, math.min(1, tonumber(o.alpha) or 1)) end if o.climb then d.climb = true end d.sf = o.sf if o.smooth then d.smooth = true end',
     '    parts[d.id] = d',
     '    if type(o.rot) == "table" or d.shape then local p = proxy(d) local rs = isvec(o.realSize) and o.realSize or s methods.place(p, c.x, c.y, c.z, o.rot, rs.x, rs.y, rs.z) end',
     '    out({ op = "new", part = d }) return proxy(d)',

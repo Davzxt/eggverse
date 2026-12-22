@@ -69,7 +69,7 @@
       if (G.ShellEngine.shaped(b)) b.obb = 1; // collides with its real shape, not the box around it
       if (p.alpha != null && p.alpha < .97 && !p.invisible) { b.alpha = Math.max(.12, p.alpha); b.glassy = 1; }
       if (p.yaw != null) b.yaw = p.yaw;
-      if (p.loose) b.loose = 1;
+      if (p.loose) b.loose = 1; if (p.sf) b.sf = p.sf;
       if (p.team) b.team = p.team;
       if (p.climb) b.climb = 1;
       if (p.k != null) b.k = p.k;

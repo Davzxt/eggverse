@@ -370,6 +370,7 @@
     var st = { p: a.p, yaw: a.yaw, walk: a.walk, phase: a.phase, air: a.air && !a.dead && !a.climbing, emote: a.emote, t: t || now, climb: !!a.climbing && !a.ground, sit: !!(a.seat || a.sitting), hold: !!(held && held.model && held.model.length) };
     if (a.swingT != null) { st.swing = (now - a.swingT) / .35; st.hold = true; if (st.swing > 1) a.swingT = null; }
     if (a.anim) st.pose = animPose(a);
+    if (a.arms) { var P = {}, k; if (st.pose) for (k in st.pose) P[k] = st.pose[k]; for (k in a.arms) { var l = a.arms[k], q = l[l.length - 1]; if (!P[k] || !q.motor) P[k] = q.q; } st.pose = P; } // arms that a script welded in place
     return st;
   }
   /* animations saved in an imported game, played on the Eggo (joint turns between keyframes) */
@@ -1533,7 +1534,8 @@
       gravity: function (g) { if (Number.isFinite(g)) gravity = Math.min(1000,Math.max(0,g)); },
       saved: saved,
       sync: nest.sync, wait: nest.sync && !!CFG.server && !!window.EggNet && !dev, shop: nest.shop, tdata: tdata,
-      netSend: function (m) { if (net) net.send(m); }, beat: beat, glide: glide, fx: effect, rigAnim: rigs.anim, gui3: g3.set, buy: buyItem, go: goPlace,
+      netSend: function (m) { if (net) net.send(m); }, beat: beat, glide: glide, fx: effect, rigAnim: rigs.anim,
+      arm: function (o) { var a = actorOf(o.pl); if (!a) return; a.arms = a.arms || {}; var l = a.arms[o.j] = (a.arms[o.j] || []).filter(function (x) { return x.key !== o.key; }); if (o.q && (!o.motor || Math.abs(o.q[3]) < .9995)) l.push({ key: o.key, q: [-o.q[0], o.q[1], -o.q[2], o.q[3]], motor: o.motor }); if (!l.length) delete a.arms[o.j]; }, gui3: g3.set, buy: buyItem, go: goPlace,
       ds: function (o) { if (net) net.send({ t: 'ds', rid: o.rid, q: o.k }); },
       begun: function (role, again) { if (again) log('Eggverse', 'The player who ran this game left. It starts again from here, on your device.', true); },
       kicked: function (t) { kickedMsg = t; if (net) net.close(); showKicked(t); }, respawn: function (a) { if (!a.dead) respawnActor(a); },
