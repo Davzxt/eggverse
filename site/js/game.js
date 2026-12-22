@@ -365,12 +365,13 @@
     if (a.isMe) { sfx('crack'); updateHealth(); toast('Crack!', msg || 'Respawning…'); if (net) net.send({ t: 'crack' }); }
   }
   function damage(a, n, msg) { if (a.dead) return; a.hp = Math.max(0, a.hp - n); if (a.isMe) { sfx('hurt'); updateHealth(); } if (a.hp <= 0) crack(a, msg); }
+  function heldBy(a) { return a.isMe ? heldGear : a.eq == null ? null : a.gearNow && a.gearNow.node === a.eq ? a.gearNow : gearModels[a.eq]; }
   function actorState(a, t) {
-    var held = a.isMe ? heldGear : (a.eq != null ? gearModels[a.eq] : null);
+    var held = heldBy(a);
     var st = { p: a.p, yaw: a.yaw, walk: a.walk, phase: a.phase, air: a.air && !a.dead && !a.climbing, emote: a.emote, t: t || now, climb: !!a.climbing && !a.ground, sit: !!(a.seat || a.sitting), hold: !!(held && held.model && held.model.length) };
     if (a.swingT != null) { st.swing = (now - a.swingT) / .35; st.hold = true; if (st.swing > 1) a.swingT = null; }
     if (a.anim) st.pose = animPose(a);
-    if (a.arms) { var P = {}, k; if (st.pose) for (k in st.pose) P[k] = st.pose[k]; for (k in a.arms) { var l = a.arms[k], q = l[l.length - 1]; if (!P[k] || !q.motor) P[k] = q.q; } st.pose = P; } // arms that a script welded in place
+    if (a.arms) { var P = {}, k; if (st.pose) for (k in st.pose) P[k] = st.pose[k]; for (k in a.arms) { var l = a.arms[k], q = l[l.length - 1]; if (!P[k] || !q.motor) P[k] = q.p && !q.motor ? { q: q.q, p: q.p } : q.q; } st.pose = P; } // arms that a script welded in place
     return st;
   }
   /* animations saved in an imported game, played on the Eggo (joint turns between keyframes) */
@@ -399,13 +400,20 @@
   }
   // a tool in the hand: Roblox puts the handle at the bottom of the right arm, turned by the tool's grip
   function c4(m) { return [m[3], m[6], m[9], 0, m[4], m[7], m[10], 0, m[5], m[8], m[11], 0, m[0], m[1], m[2], 1]; }
-  var HAND = null;
+  var HAND = null, toolPics = [], heldUp = null;
   function heldDraw(handM, held, list) {
     var Gi = M.inv(c4(held.grip || [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1])) || M.id();
     HAND = HAND || M.chain(M.RY(Math.PI), M.T(0, -1, 0), M.RX(-Math.PI / 2));
     var H = M.chain(handM, HAND, Gi);
     held.model.forEach(function (q) {
-      var W = M.mul(H, c4(q.m)), s3 = q.s, mesh = 'cube', m;
+      var W = M.mul(H, c4(q.m)), s3 = q.s, mesh = 'cube', m; if (q.alpha != null && q.alpha < .02) return;
+      if (q.md && !q.box) { q.box = { w: s3[0], h: s3[1], d: s3[2], x: 0, y: 0, z: 0 }; window.EggAssets.look(q.box, q.md, nest.assets); }
+      var v = q.box && q.box.v, holder = { x: H[12] - 3, y: H[13] - 3, z: H[14] - 3, w: 6, h: 6, d: 6, alpha: q.alpha };
+      (Array.isArray(q.pics) ? q.pics : []).forEach(function (k) { var u = assetUrl(k.a); if (u) toolPics.push({ b: { x: holder.x, y: holder.y, z: holder.z, w: 6, h: 6, d: 6, shape: v ? v.shape : q.shape, mesh: v ? v.mesh : q.mesh }, face: k.f, url: u, alpha: 1 - (k.al || 0), m: v ? M.chain(W, M.T(v.o[0], v.o[1], v.o[2]), M.S(v.s[0], v.s[1], v.s[2])) : M.chain(W, M.S(s3[0], s3[1], s3[2])) }); });
+      if (v) {
+        var pm = SE.shapeMatrix(M.chain(W, M.T(v.o[0], v.o[1], v.o[2])), v.shape, v.s, v.mesh), io = { mesh: pm.mesh, m: pm.m, c: hex(q.c || '#a3a2a5') }; if (q.alpha != null && q.alpha < .97) io.alpha = q.alpha; list.push(io);
+        var tu = q.md.tex && q.md.t === 'FileMesh' && assetUrl(q.md.tex); if (tu) toolPics.push({ b: holder, mesh: 1, gk: v.mesh, url: tu, c: q.md.c ? hex(q.md.c) : null, m: pm.m }); return;
+      }
       if (q.shape === 'ball') { var k = Math.min(s3[0], s3[1], s3[2]); m = M.chain(W, M.S(k, k, k)); mesh = 'sphere'; }
       else if (q.shape === 'cyl') { var dd = Math.min(s3[1], s3[2]); m = M.chain(W, M.RZ(Math.PI / 2), M.S(dd, s3[0], dd)); mesh = 'cyl'; }
       else if (q.shape === 'wedge') { m = M.chain(W, M.S(s3[0], s3[1], s3[2]), M.RY(Math.PI)); mesh = 'wedge'; }
@@ -1196,7 +1204,7 @@
     var v = n.v, key = JSON.stringify([v.items, v.eye, v.at, v.fov, o.w | 0, o.h | 0]); if (el._vp === key) return; el._vp = key;
     if (!el._cv) { el._cv = document.createElement('canvas'); el._cv.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none'; el.insertBefore(el._cv, el.firstChild); el._eng = SE.create(el._cv, { forceCanvas: true }); el._eng.clear = true; el._eng.setSky({ fogNear: 5000, fogFar: 9000, ambient: .62, sun: M.norm([-.4, .8, .5]) }); }
     var R = Math.min(2, window.devicePixelRatio || 1); el._cv.width = Math.max(1, Math.min(800, o.w * R)); el._cv.height = Math.max(1, Math.min(800, o.h * R)); if (!v.eye || !Array.isArray(v.items)) { el._cv.getContext('2d').clearRect(0, 0, 800, 800); return; }
-    var l = v.items.map(function (p) { var s = p.s, w = p.m, b = { x: w[0] - s[0] / 2, y: w[1] - s[1] / 2, z: w[2] - s[2] / 2, w: s[0], h: s[1], d: s[2], s: s, r: w.slice(3), shape: p.shape || 'block', mesh: p.mesh }, pm = SE.partMatrix(b); return { mesh: pm.mesh, m: pm.m, c: hex(p.c), full: 1 }; });
+    var l = v.items.map(function (p) { var s = p.s, w = p.m, b = { x: w[0] - s[0] / 2, y: w[1] - s[1] / 2, z: w[2] - s[2] / 2, w: s[0], h: s[1], d: s[2], s: s, r: w.slice(3), shape: p.shape || 'block', mesh: p.mesh }; if (p.md) window.EggAssets.look(b, p.md, nest.assets, function () { el._vp = null; }); var pm = SE.partMatrix(b); return { mesh: pm.mesh, m: pm.m, c: hex(p.c), full: 1 }; });
     el._eng.render({ eye: v.eye, target: v.at, fov: (v.fov || 70) * Math.PI / 180, far: 5000 }, l, 0);
   }
   var rigKeys = {}, skyKey = null;
@@ -1359,7 +1367,7 @@
     cam.target = tgt; cam.eye = [tgt[0] + dir[0] * dist, tgt[1] + dir[1] * dist, tgt[2] + dir[2] * dist];
 
     // draw list
-    var list = [];
+    var list = []; toolPics = [];
     if (town) town.draw(list, Date.now() / 1000 % 600, catalog);
     var dressed = [];
     actors.forEach(function (a) {
@@ -1369,13 +1377,13 @@
       var body = Eggo.build(a.avatar, catalog, ast);
       if (nest.sync && (!a.isMe || dist > 1.5)) dressed.push({ id: a.isMe ? 'me' : a.id, box: { x: a.p[0] - 2, y: a.p[1], z: a.p[2] - 2, w: 4, h: 6, d: 4 }, body: body.slice(0, 5).map(function (i) { return i.m; }) });
       if (!a.isMe || dist > 1.5) list.push.apply(list, body); // not drawn from inside
-      var held = a.isMe ? heldGear : (a.eq != null ? gearModels[a.eq] : null);
-      if (held && held.model && held.model.length && ast.handM) { var H = heldDraw(ast.handM, held, list); if (a.isMe) handleAt = [H[12], H[13], H[14]]; }
+      var held = heldBy(a);
+      if (held && held.model && held.model.length && ast.handM) { var H = heldDraw(ast.handM, held, list); if (a.isMe) { handleAt = [H[12], H[13], H[14]]; heldUp = [H[4], H[5], H[6]]; } }
       var sh = shadowItem(a); if (sh) list.push(sh);
     });
     glassy.forEach(function (b) { if (b.dynamic || b.invis || b.gone) return; var pm = SE.partMatrix(b); list.push({ mesh: pm.mesh, m: pm.m, c: b.c, alpha: b.alpha }); });
     rigs.frame(dt, now); settle(); var VP0 = eng.getVP(), far = 1300;
-    dynParts.forEach(function (b) { if (b.invis) return; if (Math.abs(b.x - cam.eye[0]) > far + b.w || Math.abs(b.z - cam.eye[2]) > far + b.d || !SE.boxVisible(VP0, [b.x - 6, b.y - 6, b.z - 6], [b.x + b.w + 6, b.y + b.h + 6, b.z + b.d + 6])) return; var it; if (SE.shaped(b)) { var pm = SE.partMatrix(b); it = { mesh: pm.mesh, m: b.pose ? M.mul(b.pose, pm.m) : pm.m, c: b.c }; } else it = { mesh: 'cube', m: M.chain(M.T(b.x + b.w / 2, b.y + b.h / 2, b.z + b.d / 2), M.S(b.w, b.h, b.d)), c: b.c, stud: !b.smooth }; if (b.rigged) { it.stud = false; if (it.mesh === 'cube') it.mesh = 'body'; if (b.pose && !SE.shaped(b)) it.m = M.mul(b.pose, it.m); } if (b.mt) it.mt = b.mt; if (b.alpha != null && b.alpha < .97) it.alpha = Math.max(.08, b.alpha); list.push(it); });
+    dynParts.forEach(function (b) { if (b.invis) return; if (Math.abs(b.x - cam.eye[0]) > far + b.w || Math.abs(b.z - cam.eye[2]) > far + b.d || !SE.boxVisible(VP0, [b.x - 6, b.y - 6, b.z - 6], [b.x + b.w + 6, b.y + b.h + 6, b.z + b.d + 6])) return; var it; if (b.v || SE.shaped(b)) { var pm = SE.partMatrix(b); it = { mesh: pm.mesh, m: b.pose ? M.mul(b.pose, pm.m) : pm.m, c: b.c }; } else it = { mesh: 'cube', m: M.chain(M.T(b.x + b.w / 2, b.y + b.h / 2, b.z + b.d / 2), M.S(b.w, b.h, b.d)), c: b.c, stud: !b.smooth }; if (b.rigged) { it.stud = false; if (it.mesh === 'cube' && !b.v) it.mesh = 'body'; if (b.pose && !b.v && !SE.shaped(b)) it.m = M.mul(b.pose, it.m); } if (b.mt) it.mt = b.mt; if (b.alpha != null && b.alpha < .97) it.alpha = Math.max(.08, b.alpha); list.push(it); });
     movers.forEach(function (b) { list.push({ mesh: 'cube', m: M.chain(M.T(b.x + b.w / 2, b.y + b.h / 2, b.z + b.d / 2), M.S(b.w, b.h, b.d)), c: b.c, stud: true }); });
     if (mode.eggs) mode.eggs.forEach(function (e) { if (e.got) return; var bob = Math.sin(now * 2 + e.p[0]) * .25; list.push({ mesh: 'egg', egg: true, face: -1, pat: e.pat, patC: e.patC, m: M.chain(M.T(e.p[0], e.p[1] + bob, e.p[2]), M.RY(now * 1.5 + e.p[2]), M.S(1.2, 1.4, 1.2)), c: e.c, glow: .15 + .1 * Math.sin(now * 4) }); });
     mode.hazards.forEach(function (h) { list.push(h.k === 'egg' ? { mesh: 'egg', egg: true, face: 4, m: M.chain(M.T(h.p[0], h.p[1], h.p[2]), M.RX(now * 3), M.S(h.s[0], h.s[1] * 1.2, h.s[2])), c: h.c, glow: .2 } : { mesh: 'cube', stud: true, m: M.chain(M.T(h.p[0], h.p[1], h.p[2]), M.S(h.s[0], h.s[1], h.s[2])), c: h.c }); });
@@ -1385,6 +1393,7 @@
     if (world.signs) world.signs.forEach(function (s) { /* drawn as DOM tag */ });
 
     var keepPics = eng.pictures; if (nest.sync) { effects.frame(dt, cam); var worn = rigs.pictures(dressed); if (worn.length) eng.pictures = keepPics.concat(worn); }
+    if (toolPics.length) eng.pictures = eng.pictures.concat(toolPics);
     eng.render(cam, list, now); eng.pictures = keepPics;
     if (wantShot) { wantShot = false; try { var link = document.createElement('a'); link.download = 'eggverse-' + Date.now() + '.png'; link.href = cv.toDataURL('image/png'); link.click(); toast('Screenshot saved', ''); } catch (er) { toast('Screenshot failed', ''); } }
     placeTags();
@@ -1506,6 +1515,7 @@
   function luaBox(pid) { return luaByPid[pid] || null; }
   var loopSounds = {};
   // pictures on parts: the ones in the file, then what scripts add or change
+  window.EggAssets.dress({ tree: nest.tree, assets: nest.assets }, boxes, function () { staticDirty = true; });
   eng.pictures = window.EggAssets.pictures({ tree: nest.tree, assets: nest.assets }, boxes);
   var picAt = {}; eng.pictures.forEach(function (q) { picAt[q.key] = q; });
   function setDecal(o) {
@@ -1513,7 +1523,14 @@
     var q = o.pid && window.EggAssets.picture(luaByPid[o.pid], { pic: o.a, face: o.face, c: o.c, al: o.al, tile: o.tile && [].concat(Array.isArray(o.tile) ? o.tile : Object.values(o.tile)) }, nest.assets);
     if (q) { q.key = o.key; picAt[o.key] = q; eng.pictures.push(q); q.b.pics = 1; }
   }
-  function shapeUp(b) { if (SE.shaped(b)) { b.obb = 1; if (obbs.indexOf(b) < 0 && !b.ghost && !b.kill) obbs.push(b); } else { b.obb = 0; var i = obbs.indexOf(b); if (i >= 0) obbs.splice(i, 1); } }
+  // a mesh that a script made, changed or took away
+  function setMesh(o) {
+    var b = luaByPid[o.pid], key = 'mesh' + o.pid; if (!b) return; var md = o.md && typeof o.md === 'object' ? o.md : null;
+    eng.pictures = eng.pictures.filter(function (q) { if (q.b === b && q.mesh) { delete picAt[q.key]; return false; } return true; });
+    window.EggAssets.look(b, md, nest.assets, function () { staticDirty = true; }); staticDirty = true;
+    var u = md && md.t === 'FileMesh' && md.tex && assetUrl(md.tex); if (u) { var q = { b: b, mesh: 1, url: u, c: md.c ? hex(md.c) : null, key: key }; picAt[key] = q; eng.pictures.push(q); b.pics = 1; }
+  }
+  function shapeUp(b) { if (b.md) window.EggAssets.look(b, b.md, nest.assets, function () { staticDirty = true; }); if (SE.shaped(b)) { b.obb = 1; if (obbs.indexOf(b) < 0 && !b.ghost && !b.kill) obbs.push(b); } else { b.obb = 0; var i = obbs.indexOf(b); if (i >= 0) obbs.splice(i, 1); } }
   function needsLua() {
     return (nest.scripts || []).length || nest.gear || (nest.tree || []).some(function (n) { return n.c === 'ScreenGui'; });
   }
@@ -1535,12 +1552,14 @@
       saved: saved,
       sync: nest.sync, wait: nest.sync && !!CFG.server && !!window.EggNet && !dev, shop: nest.shop, tdata: tdata,
       netSend: function (m) { if (net) net.send(m); }, beat: beat, glide: glide, fx: effect, rigAnim: rigs.anim,
-      arm: function (o) { var a = actorOf(o.pl); if (!a) return; a.arms = a.arms || {}; var l = a.arms[o.j] = (a.arms[o.j] || []).filter(function (x) { return x.key !== o.key; }); if (o.q && (!o.motor || Math.abs(o.q[3]) < .9995)) l.push({ key: o.key, q: [-o.q[0], o.q[1], -o.q[2], o.q[3]], motor: o.motor }); if (!l.length) delete a.arms[o.j]; }, gui3: g3.set, buy: buyItem, go: goPlace,
+      arm: function (o) { var a = actorOf(o.pl); if (!a) return; a.arms = a.arms || {}; var l = a.arms[o.j] = (a.arms[o.j] || []).filter(function (x) { return x.key !== o.key; }); if (o.q && (!o.motor || Math.abs(o.q[3]) < .9995)) l.push({ key: o.key, q: [-o.q[0], o.q[1], -o.q[2], o.q[3]], p: Array.isArray(o.p) ? [-o.p[0], o.p[1], -o.p[2]] : null, motor: o.motor }); if (!l.length) delete a.arms[o.j]; }, gui3: g3.set, buy: buyItem, go: goPlace,
       ds: function (o) { if (net) net.send({ t: 'ds', rid: o.rid, q: o.k }); },
       begun: function (role, again) { if (again) log('Eggverse', 'The player who ran this game left. It starts again from here, on your device.', true); },
       kicked: function (t) { kickedMsg = t; if (net) net.close(); showKicked(t); }, respawn: function (a) { if (!a.dead) respawnActor(a); },
       tree: nest.tree || null, anims: nest.anims || [], sounds: nest.sounds || {}, assets: nest.assets || {},
-      decal: setDecal,
+      decal: setDecal, mesh: setMesh,
+      gearNow: function (o) { var a = actorOf(o.pl), t = { id: o.id, node: o.node, grip: o.grip, handle: o.handle, model: Array.isArray(o.model) ? o.model : [] }; if (a && a.isMe) { if (heldGear && heldGear.id === o.id) heldGear = t; } else if (a) a.gearNow = t; if (o.node != null && !gearModels[o.node]) gearModels[o.node] = t; },
+      ground: nest.terrain,
       guiFocus: function (o) {
         requestAnimationFrame(function () { if (guiR) guiR.focus(o.id, o.active, o.enter); });
       },
@@ -1741,7 +1760,7 @@
   if (Store.get().exec) setExec(true); // confirmed again by the server when you join
 
   Store.onChange(function () { renderPlayers(); });
-  window.EggGame = { me: function () { return me; }, boxes: boxes, actors: actors, mode: mode, engine: eng };
+  window.EggGame = { me: function () { return me; }, boxes: boxes, actors: actors, mode: mode, engine: eng, held: function () { var q = heldGear && heldGear.model[0], v = q && q.box && q.box.v; return heldGear ? { mesh: v && v.mesh, up: heldUp, pic: toolPics.length > 0 } : null; } };
   requestAnimationFrame(frame);
   }
 })();

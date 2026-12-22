@@ -92,7 +92,7 @@
     'function methods.move(p, v) local d = dataOf(p) local c = center(d) + v p.position = c end',
     // place: center, rotation (row by row) and real size at once (the box around it is worked out here)
     'function methods.place(p, cx, cy, cz, r, sx, sy, sz)',
-    '  local d = dataOf(p) sx, sy, sz = math.max(0.05, math.min(1024, sx)), math.max(0.05, math.min(1024, sy)), math.max(0.05, math.min(1024, sz))',
+    '  local d = dataOf(p) sx, sy, sz = math.max(0.05, math.min(2048, sx)), math.max(0.05, math.min(2048, sy)), math.max(0.05, math.min(2048, sz))',
     '  local ident = (not r) or (math.abs(r[1] - 1) < 1e-4 and math.abs(r[5] - 1) < 1e-4 and math.abs(r[9] - 1) < 1e-4)',
     '  local w, h, dd = sx, sy, sz',
     '  if not ident then w = math.abs(r[1]) * sx + math.abs(r[2]) * sy + math.abs(r[3]) * sz h = math.abs(r[4]) * sx + math.abs(r[5]) * sy + math.abs(r[6]) * sz dd = math.abs(r[7]) * sx + math.abs(r[8]) * sy + math.abs(r[9]) * sz end',
@@ -338,7 +338,7 @@
     // compile(source, chunkname, env): text only, never bytecode
     lua.lua_pushjsfunction(L, function (L2) {
       var src = lauxlib.luaL_checklstring(L2, 1), name = lauxlib.luaL_checklstring(L2, 2);
-      if (src.length > 60000) { lua.lua_pushnil(L2); lua.lua_pushstring(L2, S('script is too long')); return 2; }
+      if (src.length > 200000) { lua.lua_pushnil(L2); lua.lua_pushstring(L2, S('script is too long')); return 2; }
       var st = lauxlib.luaL_loadbufferx(L2, src, src.length, name, S('t'));
       if (st !== lua.LUA_OK) { lua.lua_pushnil(L2); lua.lua_insert(L2, -2); return 2; }
       lua.lua_pushvalue(L2, 3);
@@ -385,7 +385,7 @@
     '__dec = function(s) local src = jsDec(tostring(s)) if not src then return nil end local f = load(src, "=data", "t", {}) return f and f() end',
     'local box, boxN = {}, 0',
     '__out = function(op) if boxN < 20000 then boxN = boxN + 1 local b = {} put(op, b, 0) box[boxN] = concat(b) end end',
-    '__compile = function(src, name, env) if #src > 60000 then return nil, "script is too long" end return load(src, name, "t", env) end',
+    '__compile = function(src, name, env) if #src > 200000 then return nil, "script is too long" end return load(src, name, "t", env) end',
     '__flush = function() if boxN > 0 then local s = "[" .. concat(box, ",") .. "]" box, boxN = {}, 0 jsOut(s) end end',
     'for _, k in ipairs({ "dofile", "loadfile", "load", "loadstring", "require", "collectgarbage", "module", "package", "debug", "os", "io", "warn" }) do _G[k] = nil end',
     ''].join('\n');

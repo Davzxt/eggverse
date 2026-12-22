@@ -25,15 +25,21 @@ const place = '<roblox version="4">' + item('Workspace', 'Workspace', '', item('
   item('Part', 'Wall', at(13, 5, -14, 10, 8, 1, 10506797, mat(848))) + item('Part', 'Crate', at(-8, 2, -6, 4, 4, 4, 12881992, mat(528))) +
   item('MeshPart', 'Pyramid', at(9, 3, -6, 6, 6, 6, 16776960, con('MeshId', 7003) + con('TextureID', 7001))) + item('Part', 'Lamp', at(0, 1, -6, 2, 2, 2, 65535, mat(288)), item('PointLight', 'Glow')) +
   item('Sound', 'Song', con('SoundId', 7004)) +
-  item('Script', 'Main', `<ProtectedString name="Source">workspace.Song:Play() local d=Instance.new("Decal") d.Texture="rbxassetid://7001" d.Face=Enum.NormalId.Top d.Parent=workspace.Crate wait(0.2) workspace.Billboard.Picture.Transparency=0.5 print("made", d.Parent.Name, workspace.Billboard.Picture.Face)</ProtectedString>`)) + '</roblox>';
+  item('Script', 'Main', `<ProtectedString name="Source">workspace.Song:Play() local d=Instance.new("Decal") d.Texture="rbxassetid://7001" d.Face=Enum.NormalId.Top d.Parent=workspace.Crate wait(0.2) workspace.Billboard.Picture.Transparency=0.5 print("made", d.Parent.Name, workspace.Billboard.Picture.Face)</ProtectedString>`) +
+  // a slab that looks thin and lies on the pillar only by its real size, and a loose one on the ground that looks huge
+  item('Part', 'Pillar', at(-20, 3, 4, 2, 6, 2, 8421504, tok('TopSurface', 3))) + item('Part', 'Slab', at(-17, 6.5, 4, 8, 1, 2, 255, '<bool name="Anchored">false</bool>' + tok('BottomSurface', 4)), item('BlockMesh', 'Mesh', '<Vector3 name="Scale"><X>1</X><Y>0.2</Y><Z>1</Z></Vector3>'))) +
+  // a balloon like the classic ones: its script sets the grip column by column and changes the mesh, another one raises the arm
+  item('StarterPack', 'StarterPack', '', item('Tool', 'Balloon', '', item('Part', 'Handle', at(0, 50, 0, 1, 1, 1, 16711680), item('SpecialMesh', 'Mesh', tok('MeshType', 5) + con('TextureId', 7001))) + item('Script', 'Hold', `<ProtectedString name="Source">local T = script.Parent
+T.Equipped:connect(function() T.Handle.Mesh.MeshId = "http://www.roblox.com/asset/?id=7003" T.GripPos = Vector3.new(0,-1,0) T.GripForward = Vector3.new(0,1,0) T.GripRight = Vector3.new(0,0,-1) T.GripUp = Vector3.new(1,0,0)
+  local b = T.Parent.Torso b["Right Shoulder"].Part1 = nil local w = Instance.new("Weld") w.Part0 = b w.Part1 = T.Parent["Right Arm"] w.C0 = CFrame.new(1.5, 1.5, 0) * CFrame.Angles(math.rad(180), 0, 0) w.Parent = b end)</ProtectedString>`))) +'</roblox>';
 require('./server').on('listening', async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium', args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-  let code = 0;
+  let code = 0, errs0 = () => '';
   try {
     const api = (p, b, t) => fetch(base + '/api' + p, { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, t && { Authorization: 'Bearer ' + t }), body: JSON.stringify(b) }).then((r) => r.json());
     const token = (await api('/register', { name: 'HenMaker', password: 'supersecret1' })).token; assert(token);
     const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 1200, height: 720 } }), errs = [];
-    page.setDefaultTimeout(12000); page.on('pageerror', (e) => errs.push(e.message)); page.on('dialog', (d) => d.accept());
+    errs0 = () => errs.join(' | '); page.setDefaultTimeout(12000); page.on('pageerror', (e) => errs.push(e.message)); page.on('dialog', (d) => d.accept());
     const shot = async (n) => { if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, n + '.png') }); };
     await page.route('**/js/config.js', (r) => r.fulfill({ contentType: 'text/javascript', body: "window.EGG_CONFIG={server:'" + base + "'}" }));
     await page.goto(base + '/studio.html');
@@ -47,7 +53,7 @@ require('./server').on('listening', async () => {
     assert.equal(dl.suggestedFilename(), 'MyPlace.nest'); const nest = JSON.parse(fs.readFileSync(await dl.path(), 'utf8')); assert.equal(nest.format, 'eggverse-nest');
     await page.click('[data-go=assets]'); await page.waitForSelector('.arow'); assert.equal(await page.locator('.arow').count(), 4); await shot('3-assets');
     await page.fill('#adKey', 'k1'); await page.click('#adGo'); assert.match(await page.innerText('#adMsg'), /Tick the box/);
-    await page.check('#adOk'); await page.click('#adGo'); await page.waitForFunction(() => /4 of 4 assets added/.test(document.getElementById('adMsg').textContent)); await shot('4-linked');
+    await page.check('#adOk'); await page.click('#adGo'); await page.waitForFunction(() => /4 of 4 assets added in \d+ s/.test(document.getElementById('adMsg').textContent)); await shot('4-linked');
     assert.equal((await page.evaluate(() => JSON.stringify(window.EggUserNests.projects()))).includes('k1"'), false, 'the key is never saved');
     await page.click('#assets [data-close]'); await page.waitForTimeout(900);
     await page.locator('.xi', { hasText: 'Billboard' }).first().click(); await shot('5-studio');
@@ -55,9 +61,11 @@ require('./server').on('listening', async () => {
     assert.equal(await page.inputValue('#props [data-k=name]'), 'Billboard');
     const id = await page.evaluate(async () => { await window.EggUserNests.flush(); return Object.keys(window.EggUserNests.projects().projects)[0]; });
     await page.goto(base + '/play.html?nest=local:' + id); await page.waitForSelector('#go:visible'); await page.click('#go'); await page.waitForTimeout(2500);
-    const got = await page.evaluate(() => { const g = window.EggGame, p = g.engine.pictures; return { n: p.length, half: p.some((q) => q.b.name === 'Billboard' && Math.abs(q.alpha - .5) < .01), top: p.some((q) => q.b.name === 'Crate' && q.face === 1), mesh: g.boxes.find((b) => b.name === 'Pyramid').mesh, mode: g.engine.mode }; });
+    const got = await page.evaluate(() => { const g = window.EggGame, p = g.engine.pictures; return { n: p.length, half: p.some((q) => q.b.name === 'Billboard' && Math.abs(q.alpha - .5) < .01), top: p.some((q) => q.b.name === 'Crate' && q.face === 1), mesh: (g.boxes.find((b) => b.name === 'Pyramid').v || {}).mesh, slab: g.boxes.filter((b) => b.name === 'Slab').map((b) => [b.y, b.h, b.v.s[1]])[0], mode: g.engine.mode }; });
     await shot('6-play');
-    assert.deepEqual([got.n, got.half, got.top], [4, true, true]); assert.match(got.mesh, /^ad/);
+    assert.deepEqual([got.n, got.half, got.top], [4, true, true]); assert.match(got.mesh, /^ad/); assert.deepEqual(got.slab.map((v) => Math.round(v * 100) / 100), [6, 1, .2], 'the slab stays on the pillar: ' + got.slab);
+    await page.keyboard.press('1'); await page.waitForTimeout(1500); await shot('7-balloon');
+    const bal = await page.evaluate(() => window.EggGame.held()); assert.match(bal.mesh, /^ad/); assert(bal.up[1] > .95, 'the balloon points up: ' + bal.up); assert(bal.pic, 'and has its picture');
     assert.deepEqual(errs, []); console.log('Convert, bring assets, edit and play passed (' + got.mode + ')');
-  } catch (e) { console.error(e); code = 1; } finally { await browser.close(); process.exit(code); }
+  } catch (e) { console.error(e); console.error(errs0(), await browser.contexts()[0].pages()[0].innerText('#rbxMsg').catch(() => '')); code = 1; } finally { await browser.close(); process.exit(code); }
 });

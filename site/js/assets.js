@@ -44,7 +44,7 @@
     P.forEach(function (v, i) { if (!isFinite(v)) throw new Error('This mesh is broken'); var k = i % 3; lo[k] = Math.min(lo[k], v); hi[k] = Math.max(hi[k], v); });
     if (I.some(function (i) { return !(i >= 0 && i < n); })) throw new Error('This mesh is broken');
     var size = [0, 1, 2].map(function (k) { return Math.max(1e-3, hi[k] - lo[k]); });
-    return { p: P.map(function (v, i) { var k = i % 3; return (v - lo[k]) / size[k] - .5; }), i: I, t: T.length === n * 2 ? T : null, size: size };
+    return { p: P.map(function (v, i) { var k = i % 3; return (v - lo[k]) / size[k] - .5; }), i: I, t: T.length === n * 2 ? T : null, size: size, mid: [0, 1, 2].map(function (k) { return (hi[k] + lo[k]) / 2; }) };
   }
   function obj(text) {
     var v = [], vt = [], P = [], T = [], I = [], seen = {}, uv = false;
@@ -123,7 +123,7 @@
     (data.tree || []).forEach(function (n) {
       var a = n.a; if (!a) return;
       if (a.sid) add(a.sid, 'sound', n.n, true); if (a.aid) add(a.aid, 'animation', n.n, true);
-      if (a.meshId && !(n.g && n.g.mesh)) add(a.meshId, 'mesh', n.n, true);
+      if (a.meshId && !a.mk && !(n.g && n.g.mesh)) add(a.meshId, 'mesh', n.n, true);
       if (a.pic) add(a.pic, 'image', n.n, true); if (a.tex) add(a.tex, 'image', n.n, true);
       if (a.px) ['Texture', 'ShirtTemplate', 'PantsTemplate', 'Graphic', 'SkyboxBk', 'SkyboxDn', 'SkyboxFt', 'SkyboxLf', 'SkyboxRt', 'SkyboxUp'].forEach(function (k) { if (typeof a.px[k] === 'string') add(a.px[k], 'image', n.n, true); });
       if (a.gui && a.gui.Image) add(a.gui.Image, 'image', n.n, true);
@@ -158,37 +158,52 @@
     });
     return out;
   }
+  /* what a mesh object does to its part: only the look. The part keeps its own size for everything it touches.
+     md: { t: kind, id, sc: scale, of: offset, tex, c, mk/ms: a mesh kept in the Nest and its size, fit: fills the part } */
+  var got = {}, viewN = 0;
+  function view(md, size, map) {
+    var t = md.t, sc = md.sc || [1, 1, 1], of = md.of || [0, 0, 0], s = [0, 1, 2].map(function (i) { return Math.max(.02, Math.abs(size[i] * sc[i])); }), v = { shape: 'block', s: s, o: of, n: ++viewN }, m;
+    if (t === 'Head') { var h = Math.min(s[0], s[2]); v.shape = 'mesh'; v.mesh = 'mesh_head'; v.s = [h, s[1], h]; }
+    else if (t === 'Sphere') v.shape = 'ellip'; else if (t === 'Cylinder') v.shape = 'cyl'; else if (t === 'Vertical') v.shape = 'vcyl'; else if (t === 'Wedge') v.shape = 'wedge'; else if (t === 'CornerWedge') v.shape = 'cwedge';
+    else if (t === 'FileMesh') {
+      m = md.mk ? { key: md.mk, size: md.ms, mid: [0, 0, 0] } : got[url(md.id, map)]; if (!m) return null;
+      v.shape = 'mesh'; v.mesh = m.key; if (!md.fit) { v.s = m.size.map(function (x, i) { return Math.max(.02, Math.abs(x * sc[i])); }); v.o = of.map(function (x, i) { return x + m.mid[i] * sc[i]; }); }
+    }
+    return v;
+  }
+  // the mesh of a node of the object tree (also what js/lua-roblox.js sends for one made or changed by a script)
+  function meshOf(n) {
+    var a = n.a || {}; if (n.c === 'MeshPart') return a.meshId && !(n.g && n.g.mesh) ? { t: 'FileMesh', id: a.meshId, tex: a.tex, fit: 1 } : null;
+    if (n.c === 'BlockMesh' || n.c === 'CylinderMesh') return { t: n.c === 'BlockMesh' ? 'Brick' : 'Vertical', sc: a.sc, of: a.of };
+    if (n.c !== 'SpecialMesh' || (!a.mt && !a.meshId)) return null; return { t: a.mt || 'FileMesh', id: a.meshId, sc: a.sc, of: a.of, tex: a.tex, c: a.c, mk: a.mk, ms: a.ms };
+  }
+  function look(b, md, map, done) { // gives a part its look, now or when the mesh arrives
+    b.md = md || null; b.v = md ? view(md, b.s || [b.w, b.h, b.d], map) : null;
+    if (md && !b.v && md.id) loadMesh(md.id, map).then(function (m) { if (m && b.md === md) { b.v = view(md, b.s || [b.w, b.h, b.d], map); if (done) done(b); } });
+  }
+  function dress(data, boxes, done) {
+    var byK = {}, tree = data.tree || []; boxes.forEach(function (b) { if (b.k != null) byK[b.k] = b; }); var seen = {};
+    tree.forEach(function (n) { if (n.c !== 'MeshPart' && !/^(Special|Block|Cylinder)Mesh$/.test(n.c)) return; var o = n.c === 'MeshPart' ? n : tree[n.p], b = o && byK[o.k]; if (!b || seen[o.k] || b.mesh) return; var md = meshOf(n); if (md) { seen[o.k] = 1; look(b, md, data.assets || {}, done); } });
+  }
   var loaded = {};
   function loadMesh(ref, map) {
     var u = url(ref, map); if (!u) return Promise.resolve(null);
     return loaded[u] || (loaded[u] = fetch(u, { credentials: 'omit', referrerPolicy: 'no-referrer' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(function (buf) {
-      var m = parseMesh(buf), key = 'ad' + Object.keys(loaded).length; G.ShellEngine.addMesh(key, m.p, m.i, m.t); return { key: key, size: m.size };
+      var m = parseMesh(buf), key = 'ad' + Object.keys(loaded).length; G.ShellEngine.addMesh(key, m.p, m.i, m.t); return (got[u] = { key: key, size: m.size, mid: m.mid });
     }).catch(function () { delete loaded[u]; return null; }));
   }
-  // gives the parts of a Nest the shape of the linked meshes; changes data.parts, so give it a copy or a Nest being loaded
-  function applyMeshes(data) {
-    var tree = data.tree || [], map = data.assets || {}, byK = {}, jobs = [];
-    (data.parts || []).forEach(function (p) { if (p.k != null) byK[p.k] = p; });
-    tree.forEach(function (n) {
-      if (!n.a || !n.a.meshId || (n.c !== 'MeshPart' && n.c !== 'SpecialMesh') || !url(n.a.meshId, map)) return;
-      var own = n.c === 'MeshPart' ? n : tree[n.p]; if (!own) return;
-      var geos = [own.k != null ? byK[own.k] : null, own.g].filter(Boolean); if (!geos.length) return;
-      jobs.push(loadMesh(n.a.meshId, map).then(function (m) {
-        if (m) geos.forEach(function (p) {
-          p.shape = 'mesh'; p.mesh = m.key;
-          if (n.c === 'SpecialMesh') { var sc = n.a.sc || [1, 1, 1]; p.s = m.size.map(function (v, i) { return Math.max(.05, Math.min(1024, v * Math.abs(sc[i]))); }); }
-          else if (!p.s) p.s = [p.w, p.h, p.d];
-        });
-      }));
-    });
-    return Promise.all(jobs);
+  // brings the linked meshes, several at a time; a mesh that takes too long appears later
+  function loadMeshes(data) {
+    var seen = {}, map = data.assets || {}, jobs = [];
+    (data.tree || []).forEach(function (n) { var id = n.a && n.a.meshId, u = id && url(id, map); if (u && !seen[u]) { seen[u] = 1; jobs.push(loadMesh(id, map)); } });
+    return Promise.race([Promise.all(jobs), new Promise(function (ok) { setTimeout(ok, 12000); })]);
   }
   // before a Nest starts: previews of your own files, then the meshes
   function prepare(data) {
     var used = Object.keys(data.assets || {}).length || JSON.stringify(data.tree || []).indexOf('eggasset://') >= 0;
     if (!used || base() == null) return Promise.resolve(data);
-    return loadMine().then(function () { return applyMeshes(data); }).then(function () { return data; });
+    return loadMine().then(function () { return loadMeshes(data); }).then(function () { return data; });
   }
-  G.EggAssets = { canon: canon, linkable: linkable, url: url, loadMine: loadMine, needs: needs, linked: linked, pictures: pictures, picture: picture, prepare: prepare, parseMesh: parseMesh, applyMeshes: applyMeshes, EXT: EXT, FACE: FACE };
+  G.EggAssets = { canon: canon, linkable: linkable, url: url, loadMine: loadMine, needs: needs, linked: linked, pictures: pictures, picture: picture, prepare: prepare, parseMesh: parseMesh, loadMeshes: loadMeshes, dress: dress, look: look, view: view,  EXT: EXT, FACE: FACE };
   if (typeof module === 'object' && module.exports) module.exports = G.EggAssets;
 })(typeof window !== 'undefined' ? window : globalThis);

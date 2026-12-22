@@ -1,5 +1,5 @@
 /* Eggverse service worker: offline play and fast start. Bump VERSION on every deploy. */
-var VERSION = 'eggverse-0.12.2-1';
+var VERSION = 'eggverse-0.12.3-1';
 var CORE = ['/img/tiles.svg', '/', '/index.html', '/games.html', '/catalog.html', '/character.html', '/download.html', '/about.html', '/play.html', '/fonts/source-sans-pro-400.woff2', '/fonts/source-sans-pro-600.woff2', '/fonts/source-sans-pro-700.woff2', '/404.html', '/studio.html', '/profile.html', '/mod.html', '/docs.html', '/home.html', '/nest.html', '/item.html', '/inventory.html', '/flocks.html', '/flock.html', '/forum.html', '/notifications.html', '/search.html', '/settings.html', '/crumbs.html', '/js/community.js', '/status.html', '/js/status.js',
   '/css/site.css', '/css/play.css', '/css/studio.css', '/data/catalog.json', '/manifest.webmanifest',
   '/js/config.js', '/js/shell.js', '/js/store.js', '/js/eggo.js', '/js/nests.js', '/js/net.js', '/js/town.js', '/js/game.js', '/js/site.js', '/js/pwa.js',

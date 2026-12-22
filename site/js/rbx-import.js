@@ -13,7 +13,7 @@
  */
 (function (G) {
   'use strict';
-  var MAX_PARTS = 50000, MAX_SCRIPTS = 200, SCRIPT_MAX = 60000, SCRIPTS_TOTAL = 800000, MAX_NODES = 100000, MAX_ANIMS = 40, COORD = 20000, SIZE = 1024;
+  var MAX_PARTS = 50000, MAX_SCRIPTS = 1000, SCRIPT_MAX = 200000, SCRIPTS_TOTAL = 4000000, MAX_NODES = 100000, MAX_ANIMS = 40, COORD = 20000, SIZE = 2048, BOX = 4096;
 
   /* ---------- binary format ---------- */
   function lz4(src, outLen) {
@@ -63,7 +63,7 @@
     Value: 1, SoundId: 1, Volume: 1, Looped: 1, Playing: 1, PlaybackSpeed: 1, AnimationId: 1, Grip: 1, Time: 1, Loop: 1, CanBeDropped: 1, RequiresHandle: 1, ToolTip: 1, Anchored: 1, RunContext: 1, MaxHealth: 1, WalkSpeed: 1, JumpPower: 1, Text: 1, MaxActivationDistance: 1, KeyboardKeyCode: 1, ActionText: 1, ObjectText: 1, HoldDuration: 1,
     Position: 1, AnchorPoint: 1, BackgroundColor3: 1, BackgroundTransparency: 1, Visible: 1, ZIndex: 1, TextColor3: 1, TextSize: 1, TextScaled: 1, TextTransparency: 1, TextWrapped: 1,
     BorderSizePixel: 1, BorderColor3: 1, Rotation: 1, Image: 1, ImageTransparency: 1, ClipsDescendants: 1, PlaceholderText: 1, ClearTextOnFocus: 1, TextXAlignment: 1, TextYAlignment: 1,
-    TextureId: 1, MeshId: 1, MeshContent: 1, MeshType: 1, Scale: 1,
+    TextureId: 1, MeshId: 1, MeshContent: 1, MeshType: 1, Scale: 1, Offset: 1, SmoothGrid: 1, ClusterGridV2: 1, ClusterGridV3: 1,
     DisplayOrder: 1, ResetOnSpawn: 1, CornerRadius: 1, Padding: 1, FillDirection: 1, Thickness: 1, PaddingLeft: 1, PaddingRight: 1, PaddingTop: 1, PaddingBottom: 1, AutoButtonColor: 1 };
   // properties kept as they are, for js/lua-sync.js: joints, forces, effects and GUIs in the world
   var J2 = ['Part0', 'Part1', 'Attachment0', 'Attachment1', 'Enabled', 'CurrentCamera'], FORCE = ['Velocity', 'Position', 'Force', 'AngularVelocity', 'VectorVelocity', 'CFrame', 'MaxForce', 'MaxTorque', 'P', 'D', 'Responsiveness', 'Enabled'], LIGHT = ['Color', 'Brightness', 'Range', 'Angle', 'Face', 'Enabled'];
@@ -79,7 +79,7 @@
   ['BodyVelocity', 'BodyPosition', 'BodyGyro', 'BodyForce', 'BodyThrust', 'BodyAngularVelocity', 'VectorForce', 'LinearVelocity', 'AngularVelocity', 'AlignPosition', 'AlignOrientation'].forEach(function (c) { PX[c] = FORCE; });
   var FACES6 = ['Right', 'Top', 'Back', 'Left', 'Bottom', 'Front'], NAMES = { DisplayDistanceType: ['Viewer', 'Subject', 'None'], ZIndexBehavior: ['Global', 'Sibling'], ActuatorType: ['None', 'Motor', 'Servo'], Face: FACES6, EmissionDirection: FACES6, SizingMode: ['FixedSize', 'PixelsPerStud'] }, XMLNAME = { size_xml: 'Size', heat_xml: 'Heat', opacity_xml: 'Opacity', riseVelocity_xml: 'RiseVelocity' };
   Object.keys(PX).forEach(function (c) { PX[c].forEach(function (k) { WANT[k] = 1; }); }); ['ChildData', 'ChildData2', 'InitialSize', 'UsePartColor'].concat(J2).forEach(function (k) { WANT[k] = 1; });
-  var RAW = { AttributesSerialize: 1, ChildData: 1, ChildData2: 1 };
+  var RAW = { SmoothGrid: 1, ClusterGridV2: 1, ClusterGridV3: 1, AttributesSerialize: 1, ChildData: 1, ChildData2: 1 };
   function n4(v) { return Math.round(v * 1e4) / 1e4; }
   function pxOf(cls, pr) {
     var o = {}, any = false;
@@ -298,7 +298,7 @@ var NODRAW = { VideoFrame: 'videos', SunRaysEffect: 'light effects', DepthOfFiel
       ez = Math.abs(R[6]) * hx + Math.abs(R[7]) * hy + Math.abs(R[8]) * hz;
     var isId = Math.abs(R[0] - 1) < 1e-4 && Math.abs(R[4] - 1) < 1e-4 && Math.abs(R[8] - 1) < 1e-4;
     var w = Math.max(.05, ex * 2), h = Math.max(.05, ey * 2), d = Math.max(.05, ez * 2);
-    if (w > SIZE || h > SIZE || d > SIZE) { if (counts) counts.clamped++; w = Math.min(w, SIZE); h = Math.min(h, SIZE); d = Math.min(d, SIZE); }
+    if (hx * 2 > SIZE || hy * 2 > SIZE || hz * 2 > SIZE) { if (counts) counts.clamped++; } w = Math.min(w, isId ? SIZE : BOX); h = Math.min(h, isId ? SIZE : BOX); d = Math.min(d, isId ? SIZE : BOX);
     var x = P[0] - w / 2, y = P[1] - h / 2, z = P[2] - d / 2;
     if (!isFinite(x + y + z) || Math.abs(x) > COORD || Math.abs(y) > COORD || Math.abs(z) > COORD) return null;
     var q = { name: String(pr.Name || o.cls).slice(0, 40), x: r3(x), y: r3(y), z: r3(z), w: r3(w), h: r3(h), d: r3(d), c: colorOf(pr) };
@@ -320,8 +320,8 @@ var NODRAW = { VideoFrame: 'videos', SunRaysEffect: 'light effects', DepthOfFiel
     if (pr.Material === 1584 && !q.invisible) q.alpha = Math.min(q.alpha || 1, .4); // force field
     if (o.cls === 'TrussPart' || /ladder|truss|climb/i.test(q.name)) q.climb = 1;
     if (pr.Anchored === false) q.loose = 1;
-    // surfaces that stick to what they touch (glue, weld, studs, inlet, universal), in the order right, top, back, left, bottom, front
-    var sf = ['Right', 'Top', 'Back', 'Left', 'Bottom', 'Front'].map(function (f) { var v = pr[f + 'Surface']; return v >= 1 && v <= 5 ? v : 0; }).join(''); if (sf !== '000000') q.sf = sf;
+    // surfaces that stick to what they touch (glue, weld, studs, inlet, universal; hinge and motors hold a wheel), in the order right, top, back, left, bottom, front
+    var sf = ['Right', 'Top', 'Back', 'Left', 'Bottom', 'Front'].map(function (f) { var v = pr[f + 'Surface']; return v >= 1 && v <= 8 ? v : 0; }).join(''); if (sf !== '000000') q.sf = sf;
     if (!isId) counts && counts.tilted++;
     if (counts && (o.cls === 'MeshPart' || o.cls === 'UnionOperation')) counts.approx++;
     return q;
@@ -456,6 +456,7 @@ var NODRAW = { VideoFrame: 'videos', SunRaysEffect: 'light effects', DepthOfFiel
         if (typeof ok === 'string') counts.terrainBad = ok; else terrain = ok;
       } else counts.terrainBad = 'the Info value is missing or broken';
     }
+    if (!terrain) ids.forEach(function (tid) { var t = inst[tid]; if (t.cls !== 'Terrain' || terrain) return; try { terrain = groundFrom(t.props); } catch (e) { counts.terrainBad = e.message; } });
     // meshes saved by the Eggverse mesh exporter: Folder "EggverseMeshes" > Folder per mesh > "Id" + pieces "1", "2"...
     var meshes = {}, meshByAsset = {}, meshFolder = ids.filter(function (id) { return inst[id].cls === 'Folder' && inst[id].props.Name === 'EggverseMeshes'; })[0];
     if (meshFolder) (children[String(meshFolder)] || []).forEach(function (mf) {
@@ -468,21 +469,11 @@ var NODRAW = { VideoFrame: 'videos', SunRaysEffect: 'light effects', DepthOfFiel
       meshes[key] = { p: mm.p, i: mm.i }; meshByAsset[assetNum(idv.props.Value)] = { key: key, size: mm.size };
     });
     var unions = {}, unionN = 0;
-    function meshFor(o, id) { // the exported mesh of a MeshPart, or of a part's SpecialMesh
-      var pr = o.props, src = null, special = null;
+    function meshFor(o, id) { // the exported mesh of a MeshPart (what a SpecialMesh shows is kept in its node: it never changes the part itself)
+      var pr = o.props, src = null;
       if (o.cls === 'MeshPart') src = pr.MeshId || pr.MeshContent;
-      else (children[String(id)] || []).forEach(function (c) { var k = inst[c]; if (k && /^(SpecialMesh|BlockMesh|CylinderMesh)$/.test(k.cls) && !special) special = k; });
-      if (special) {
-        var mt = special.cls === 'BlockMesh' ? 6 : special.cls === 'CylinderMesh' ? 7 : special.props.MeshType, k0 = Array.isArray(special.props.Scale) ? special.props.Scale : [1, 1, 1], z0 = (pr.size || pr.Size).map(function (v, k) { return r3(Math.max(.05, Math.min(SIZE, Math.abs(v * k0[k])))); });
-        if (mt === 0) { meshes.mesh_head = meshes.mesh_head || headMesh(); var hd = Math.min(z0[0], z0[2]); return { shape: 'mesh', mesh: 'mesh_head', s: [hd, z0[1], hd] }; }
-        if (mt === 3) { var b0 = Math.min(z0[0], z0[1], z0[2]); return { shape: 'ball', s: [b0, b0, b0] }; } if (mt === 4) return { shape: 'cyl', s: z0 }; if (mt === 2) return { shape: 'wedge', s: z0 }; if (mt === 6) return k0.every(function (v) { return Math.abs(v - 1) < .01; }) ? null : { shape: 'block', s: z0 }; if (mt === 7) return { shape: 'cyl', s: [z0[1], z0[0], z0[2]], up: 1 };
-        if (mt !== 5 && mt !== undefined) return null;
-        src = special.props.MeshId || special.props.MeshContent;
-      }
       var got = src && meshByAsset[assetNum(src)]; if (!got) return src ? { missing: 1 } : null;
-      if (!special) return { shape: 'mesh', mesh: got.key };
-      var sc = Array.isArray(special.props.Scale) ? special.props.Scale : [1, 1, 1];
-      return { shape: 'mesh', mesh: got.key, s: got.size.map(function (v, k) { return r3(Math.max(.05, Math.min(SIZE, Math.abs(v * sc[k])))); }) };
+      return { shape: 'mesh', mesh: got.key };
     }
     function addNode(id, parentIdx, inWorld) {
       var o = inst[id]; if (!o || id === terrainFolder || id === meshFolder) return;
@@ -499,13 +490,16 @@ var NODRAW = { VideoFrame: 'videos', SunRaysEffect: 'light effects', DepthOfFiel
       if (ASSETS[o.cls]) assets[ASSETS[o.cls]] = (assets[ASSETS[o.cls]] || 0) + 1;
       if (o.cls === 'Tool' || o.cls === 'HopperBin') { counts.tools++; if (toolNames.length < 12) toolNames.push(node.n); }
       var a = {};
+      if (/^(SpecialMesh|BlockMesh|CylinderMesh)$/.test(o.cls)) {
+        if (o.cls === 'SpecialMesh') { a.mt = ['Head', 'Torso', 'Wedge', 'Sphere', 'Cylinder', 'FileMesh', 'Brick', 'Prism', 'Pyramid', 'ParallelRamp', 'RightAngleRamp', 'CornerWedge'][pr.MeshType === undefined ? (pr.MeshId ? 5 : 0) : pr.MeshType] || 'Brick'; var em = a.mt === 'FileMesh' && meshByAsset[assetNum(pr.MeshId || pr.MeshContent)]; if (em) { a.mk = em.key; a.ms = em.size.map(r3); counts.meshed++; } else if (a.mt === 'FileMesh') counts.meshMissing++; }
+        if (Array.isArray(pr.Scale) && pr.Scale.some(function (v) { return v !== 1; })) a.sc = pr.Scale.map(r3); if (Array.isArray(pr.Offset) && pr.Offset.some(Boolean)) a.of = pr.Offset.map(r3);
+      }
       if (o.cls === 'SpecialMesh' || o.cls === 'MeshPart') {
         var uri = String(pr.MeshId || pr.MeshContent || '').trim();
         if (uri) a.meshId = uri.slice(0, 256);
         var skin = String(pr.TextureID || pr.TextureId || pr.TextureContent || '').trim();
         if (!skin) (children[String(id)] || []).forEach(function (c) { var k = inst[c]; if (k && k.cls === 'SurfaceAppearance') skin = skin || String(k.props.ColorMap || k.props.ColorMapContent || '').trim(); });
         if (skin) a.tex = skin.slice(0, 256);
-        if (Array.isArray(pr.Scale)) a.sc = pr.Scale.map(r3);
         if (Array.isArray(pr.VertexColor) && pr.VertexColor.some(function (v) { return v !== 1; })) a.c = '#' + pr.VertexColor.map(function (v) { return h2(v * 255); }).join('');
       }
       if (o.cls === 'Decal' || o.cls === 'Texture') {
@@ -520,10 +514,8 @@ var NODRAW = { VideoFrame: 'videos', SunRaysEffect: 'light effects', DepthOfFiel
       if (isPart(o)) {
         var q = partGeo(o, inWorld ? counts : null);
         if (q) {
-          var mf = (o.cls === 'MeshPart' || o.cls === 'Part') ? meshFor(o, id) : null;
-          if (mf && mf.shape) { q.shape = mf.shape; if (mf.mesh) { q.mesh = mf.mesh; counts.meshed++; if (inWorld && o.cls === 'MeshPart') counts.approx--; } if (!q.s) q.s = [q.w, q.h, q.d]; if (mf.s) { // the drawn size is the mesh's: the box around it follows
-              q.s = mf.s; var R1 = pr.CFrame.r; if (mf.up) { R1 = mul3(R1, [0, -1, 0, 1, 0, 0, 0, 0, 1]); q.r = R1.map(function (v) { return Math.round(v * 1e4) / 1e4; }); } var bx = [0, 3, 6].map(function (i) { return r3(Math.abs(R1[i]) * mf.s[0] + Math.abs(R1[i + 1]) * mf.s[1] + Math.abs(R1[i + 2]) * mf.s[2]); });
-              q.x = r3(q.x + (q.w - bx[0]) / 2); q.y = r3(q.y + (q.h - bx[1]) / 2); q.z = r3(q.z + (q.d - bx[2]) / 2); q.w = bx[0]; q.h = bx[1]; q.d = bx[2]; } }
+          var mf = o.cls === 'MeshPart' ? meshFor(o, id) : null;
+          if (mf && mf.shape) { q.shape = mf.shape; if (mf.mesh) { q.mesh = mf.mesh; counts.meshed++; if (inWorld && o.cls === 'MeshPart') counts.approx--; } if (!q.s) q.s = [q.w, q.h, q.d]; }
           else if (mf && mf.missing) counts.meshMissing++;
           if (o.cls === 'UnionOperation' || o.cls === 'IntersectOperation') {
             var cd = pr.ChildData && pr.ChildData.length ? pr.ChildData : pr.ChildData2, uk = cd && cd.length ? cd.length + ':' + hashBytes(cd) + ':' + (pr.size || pr.Size).map(r3).join('x') : '', un = o.cls === 'UnionOperation' && uk ? (unions[uk] !== undefined ? unions[uk] : (unions[uk] = union(o))) : null;
@@ -579,6 +571,7 @@ var NODRAW = { VideoFrame: 'videos', SunRaysEffect: 'light effects', DepthOfFiel
         if (pr.JumpPower != null) a.jump = pr.JumpPower;
       }
       var px = pxOf(o.cls, pr); if (px) a.px = px;
+      if (/^(Weld|ManualWeld|Snap|Glue|Motor|Motor6D)$/.test(o.cls) && ['Part0', 'Part1'].some(function (k) { var x = pr[k], y = inst[x && x.ref !== undefined ? x.ref : x]; return y && y.cls === 'Terrain'; })) (a.px = a.px || {}).Terrain = true; // welded to the ground
       if (Object.keys(a).length) node.a = a;
       metadata(node, o);
       (children[String(id)] || []).forEach(function (c) { addNode(c, idx, inWorld && o.cls !== 'Tool' && o.cls !== 'HopperBin'); });
@@ -641,24 +634,24 @@ var NODRAW = { VideoFrame: 'videos', SunRaysEffect: 'light effects', DepthOfFiel
     if (scripts.length) report.push('Scripts run as they are (Roblox-style Lua). If one stops with an error, open Output in the game menu to see why.');
     if (counts.anims) report.push(counts.anims + ' animations saved in the file were converted for the Eggo.');
     if (counts.sounds) report.push(counts.sounds + ' sounds kept. Their audio is not inside the file: link your own audio files to them in Assets.');
-    if (counts.clamped) report.push(counts.clamped + ' parts were bigger than 1024 studs and were cut down.');
+    if (counts.clamped) report.push(counts.clamped + ' parts were bigger than 2048 studs and were cut down.');
     if (counts.out) report.push(counts.out + ' parts were too far away (more than 4000 studs) and are preserved in the tree but not rendered.');
     if (counts.dropped) report.push(counts.dropped + ' smaller parts were left out: a Nest can have 50,000 parts.');
     if (terrain) report.push('Terrain imported: ' + terrain.n.join(' × ') + ' voxels of ' + terrain.r + ' studs.');
-    else if (counts.terrainBad) report.push('The exported terrain could not be read (' + counts.terrainBad + '). Export it again.');
-    else if (counts.terrain) report.push('Terrain is inside the file in a format only Roblox can read. To bring it: open this place in Roblox Studio, run the Eggverse terrain exporter (Docs → Terrain), save, and import again. Or make terrain here with the Terrain tool.');
+    else if (counts.terrainBad) report.push('The terrain could not be read (' + counts.terrainBad + '). Open the place in Roblox Studio, run the Eggverse terrain exporter (Docs → Terrain), save, and convert it again.');
+    
     if (counts.gui) report.push(counts.gui + ' GUI objects kept (ScreenGui, frames, text, buttons, text boxes, images): they show on the player\'s screen and their scripts run.');
     if (counts.guiOther) report.push(counts.guiOther + ' GUI objects of other kinds (VideoFrame...) were left out.');
     if (emptyScripts) report.push(emptyScripts + ' scripts contain only an export notice. Their server code is missing from the file.');
     if (bytecodeComments) report.push('Removed ' + bytecodeComments + ' redundant bytecode comments to make room for Lua source.');
-    if (counts.scriptsSkipped) report.push(counts.scriptsSkipped + ' scripts did not fit (200 scripts, 60,000 characters each, 800,000 in all).');
+    if (counts.scriptsSkipped) report.push(counts.scriptsSkipped + ' scripts did not fit (1,000 scripts, 200,000 characters each, 4 million in all).');
     if (counts.nodesCut) report.push(counts.nodesCut + ' objects did not fit (100,000 max).');
     var pics = (assets.decals || 0) + (assets.textures || 0); if (pics) report.push(pics + ' decals and textures kept on their faces. Link your own pictures to them in Assets.');
     var issues = Object.keys(noDraw).map(function (k) { return noDraw[k] + ' ' + k + ': kept as objects, not shown.'; });
     if (counts.approx > 0) issues.push(counts.approx + ' meshes or unions whose shape is not in the file: boxes of the same size until you add their mesh.');
     var svcUse = {}; scripts.forEach(function (s) { Object.keys(OFFLINE).forEach(function (k) { if (s.source.indexOf(k) >= 0) (svcUse[k] = svcUse[k] || []).push(s.name); }); });
     Object.keys(svcUse).forEach(function (k) { issues.push(k + ' (' + OFFLINE[k] + ') works in a limited way or not at all. Used by: ' + svcUse[k].slice(0, 4).join(', ') + (svcUse[k].length > 4 ? '…' : '') + '.'); });
-    if (scripts.some(function (s) { return s.cls === 'Script'; })) issues.push('Server scripts run once per room, on the device of one player. When that player leaves, another one takes over and the round starts again (saved data stays).');
+    if (scripts.some(function (s) { return s.cls === 'Script'; })) issues.push('Server scripts run once per room, on the Eggverse server. If it is full, they run on the device of one player, and the round starts again when that player leaves (saved data stays).');
     if (issues.length) report.push('Not the same as in Roblox: ' + issues.length + ' things. See the list in the converter.');
     var st = { sky: 'day', maxPlayers: 12, tools: [] }; if (teams.length) st.teams = teams; if (gear) st.gear = gear; if (terrain) st.terrain = terrain;
     if (hour != null) st.sky = hour < 6 || hour > 18.5 ? 'night' : hour < 8 || hour > 17 ? 'warm' : 'day';
@@ -668,9 +661,40 @@ var NODRAW = { VideoFrame: 'videos', SunRaysEffect: 'light effects', DepthOfFiel
     if (Object.keys(usedM).length) { data.meshes = {}; Object.keys(usedM).forEach(function (k) { if (meshes[k]) data.meshes[k] = meshes[k]; }); }
     return { data: data, report: report, issues: issues, stats: { parts: parts.length, scripts: scripts.length, objects: tree.length, gui: counts.gui, sounds: counts.sounds, pictures: pics, anims: counts.anims, tools: counts.tools } };
   }
-  function headMesh() { // the classic head: a cylinder with rounded edges, in a unit box
-    var P = [], I = [], N = 20, prof = [[0, -.5], [.3, -.5], [.4, -.47], [.47, -.4], [.5, -.3], [.5, .3], [.47, .4], [.4, .47], [.3, .5], [0, .5]]; prof.forEach(function (q) { for (var i = 0; i < N; i++) { var a = i / N * 2 * Math.PI; P.push(Math.round(q[0] * Math.sin(a) * 1e4) / 1e4, q[1], Math.round(q[0] * Math.cos(a) * 1e4) / 1e4); } });
-    for (var r = 0; r + 1 < prof.length; r++) for (var i = 0; i < N; i++) { var a = r * N + i, b = r * N + (i + 1) % N, c = a + N, d = b + N; if (r > 0) I.push(a, b, c); if (r + 2 < prof.length) I.push(b, d, c); else I.push(a, b, d); } return { p: P, i: I };
+  /* ---------- terrain, as saved by Roblox ----------
+     SmoothGrid: version 1, chunks of 32 x 32 x 32 cells of 4 studs (layout described in rbx-dom pull request 444, MIT).
+     ClusterGridV2 (the old blocky terrain): 16 x 4 x 16 chunks of 32 x 16 x 32 cells, each as two run-length lists, blocks and
+     materials. Its order was worked out from places saved by Roblox: chunks x, y, z and cells y, z, x (the last one fastest). */
+  var SMOOTH = ['Air', 'Water', 'Grass', 'Slate', 'Concrete', 'Brick', 'Sand', 'WoodPlanks', 'Rock', 'Glacier', 'Snow', 'Sandstone', 'Mud', 'Basalt', 'Ground', 'CrackedLava', 'Asphalt', 'Cobblestone', 'Ice', 'LeafyGrass', 'Salt', 'Limestone', 'Pavement'];
+  var CLUSTER = ['Grass', 'Grass', 'Sand', 'Brick', 'Rock', 'Asphalt', 'Slate', 'Concrete', 'Sandstone', 'WoodPlanks', 'WoodPlanks', 'Cobblestone', 'Concrete', 'Cobblestone', 'Concrete', 'Brick', 'Ice', 'Water'];
+  function groundFrom(pr) {
+    var T = G.EggTerrain, chunks = []; if (!T) return null; var g = pr.SmoothGrid;
+    if (g && g.length > 20) {
+      if (g[0] !== 1 || g[1] !== 5) throw new Error('unknown version'); var at = 2, c = [0, 0, 0], code = SMOOTH.map(T.codeOf);
+      while (at < g.length) {
+        for (var k = 0; k < 3; k++) c[k] = (c[k] + (g[at + k] << 24 | g[at + k + 3] << 16 | g[at + k + 6] << 8 | g[at + k + 9])) | 0; at += 12;
+        var v = new Uint8Array(32768), i = 0, any = false;
+        while (i < 32768) { if (at >= g.length) throw new Error('it is cut short'); var f = g[at++], m = f & 63, full = 255, run = 1, wet = 0; if (f & 64) full = g[at++]; if (f & 128) { var n = g[at++]; if (n) run += n; else wet = g[at++]; }
+          var q = m && full >= 127 ? code[m] || 2 : wet >= 127 ? code[1] : 0; if (q) { v.fill(q, i, i + run); any = true; } i += run; }
+        if (i !== 32768) throw new Error('it is broken'); if (any) chunks.push([c[0] * 32, c[1] * 32, c[2] * 32, 32, v]);
+      }
+    } else {
+      g = pr.ClusterGridV3 && pr.ClusterGridV3.length ? pr.ClusterGridV3 : pr.ClusterGridV2; if (!g || g.length < 2000) return null;
+      var got = old(g); if (!got) { try { var s = new TextDecoder('utf-8', { fatal: true }).decode(g), u = new Uint8Array(s.length); for (k = 0; k < s.length; k++) u[k] = s.charCodeAt(k); got = old(u); } catch (e) { /* not text either */ } } // some tools saved the bytes as text
+      if (!got) throw new Error('unknown format'); chunks = got;
+    }
+    if (!chunks.length) return null;
+    var lo = [1 / 0, 1 / 0, 1 / 0], hi = [-1 / 0, -1 / 0, -1 / 0];
+    chunks.forEach(function (c) { for (var y = 0, j = 0; y < c[3]; y++) for (var z = 0; z < 32; z++) for (var x = 0; x < 32; x++, j++) if (c[4][j]) { var p = [c[0] + x, c[1] + y, c[2] + z]; for (var k = 0; k < 3; k++) { if (p[k] < lo[k]) lo[k] = p[k]; if (p[k] > hi[k]) hi[k] = p[k]; } } });
+    var step = 1, n; do { n = [0, 1, 2].map(function (k) { return Math.floor(hi[k] / step) - Math.floor(lo[k] / step) + 1; }); if (n[0] * n[1] * n[2] <= 16e6 && Math.max(n[0], n[1], n[2]) <= 2048) break; step *= 2; } while (step <= 2); if (step > 2) throw new Error('it is too big');
+    var L = lo.map(function (v) { return Math.floor(v / step); }), V = new Uint8Array(n[0] * n[1] * n[2]);
+    chunks.forEach(function (c) { for (var y = 0, j = 0; y < c[3]; y++) for (var z = 0; z < 32; z++) for (var x = 0; x < 32; x++, j++) if (c[4][j]) V[((Math.floor((c[1] + y) / step) - L[1]) * n[2] + Math.floor((c[2] + z) / step) - L[2]) * n[0] + Math.floor((c[0] + x) / step) - L[0]] = c[4][j]; });
+    var t = T.validate({ r: 4 * step, o: L.map(function (v) { return v * 4 * step; }), n: n, d: T.encode(V) }); if (typeof t === 'string') throw new Error(t); return t;
+    function old(b) {
+      var at = 0, out = [], code = CLUSTER.map(T.codeOf); function runs() { var o = new Uint8Array(16384), i = 0; while (i < 16384) { if (at + 1 >= b.length) return null; var v = b[at++], c = b[at++]; if (c === 255) { c = b[at] << 8 | b[at + 1]; at += 2; } if (!c || i + c > 16384) return null; o.fill(v, i, i + c); i += c; } return o; }
+      for (var k = 0; k < 1024; k++) { var s = runs(), m = s && runs(); if (!m) return null; var v = new Uint8Array(16384), any = false; for (var i = 0; i < 16384; i++) if (((s[i] >> 3) & 7) !== 5) { v[i] = code[m[i]] || 2; any = true; } if (any) out.push([(k >> 6) * 32 - 256, ((k >> 4) & 3) * 16, (k & 15) * 32 - 256, 16, v]); }
+      return at === b.length ? out : null;
+    }
   }
   function hashBytes(b) { var h = 2166136261; for (var i = 0; i < b.length; i++) { h ^= b[i]; h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
   function hashStr(s) { var h = 2166136261; for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }

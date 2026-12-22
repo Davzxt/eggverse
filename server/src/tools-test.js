@@ -62,7 +62,7 @@ const playerScripts = item('StarterPlayer','StarterPlayer','<float name="Charact
 const xml = '<roblox version="4">'+item('Workspace','Workspace','<float name="Gravity">120</float>',pad+meshes)+pack+gui+playerScripts+'</roblox>';
 const data = require('../../site/js/rbx-import.js').convert(Buffer.from(xml),'fixture.rbxlx').data;
 assert.equal(data.tree.find(n=>n.c==='SpecialMesh').a.meshId,'rbxassetid://12345');
-assert(data.meshes[data.tree.find(n=>n.n==='Handle').g.mesh]);
+assert(!data.tree.find(n=>n.n==='Handle').g.mesh && data.tree.some(n=>n.a && n.a.mt)); // a mesh changes the look of its part, never its size
 const events=[];
 const engine = require('../../site/js/lua-core.js').create(fengari,b=>events.push(...b),{budget:2000000});
 const tester={id:'me',name:'Tester',isMe:true,x:0,y:0,z:0,health:100};
