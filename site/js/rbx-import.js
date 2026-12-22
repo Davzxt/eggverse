@@ -59,7 +59,7 @@
     return [X[0], Y[0], Z[0], X[1], Y[1], Z[1], X[2], Y[2], Z[2]]; // row-major R00..R22
   }
   var WANT = { Face: 1, Texture: 1, TextureContent: 1, ColorMap: 1, ColorMapContent: 1, StudsPerTileU: 1, StudsPerTileV: 1, OffsetStudsU: 1, OffsetStudsV: 1, TextureID: 1, VertexColor: 1, ImageContent: 1, AudioContent: 1, Gravity:1, CharacterWalkSpeed:1, CharacterJumpPower:1, CharacterJumpHeight:1, CharacterUseJumpPower:1, PrimaryPart: 1, Part0: 1, Part1: 1, Attachment0: 1, Attachment1: 1, Adornee: 1, AttributesSerialize: 1, Tags: 1, TimeOfDay: 1, ClockTime: 1, Health: 1,  Name: 1, CFrame: 1, size: 1, Size: 1, Color3uint8: 1, BrickColor: 1, Color: 1, Color3: 1, Transparency: 1, CanCollide: 1, shape: 1, Shape: 1, Source: 1, Disabled: 1, Enabled: 1,
-    TopSurface: 1, Material: 1, Neutral: 1, TeamColor: 1, AutoAssignable: 1,
+    TopSurface: 1, BottomSurface: 1, LeftSurface: 1, RightSurface: 1, FrontSurface: 1, BackSurface: 1, Material: 1, Neutral: 1, TeamColor: 1, AutoAssignable: 1,
     Value: 1, SoundId: 1, Volume: 1, Looped: 1, Playing: 1, PlaybackSpeed: 1, AnimationId: 1, Grip: 1, Time: 1, Loop: 1, CanBeDropped: 1, RequiresHandle: 1, ToolTip: 1, Anchored: 1, RunContext: 1, MaxHealth: 1, WalkSpeed: 1, JumpPower: 1, Text: 1, MaxActivationDistance: 1, KeyboardKeyCode: 1, ActionText: 1, ObjectText: 1, HoldDuration: 1,
     Position: 1, AnchorPoint: 1, BackgroundColor3: 1, BackgroundTransparency: 1, Visible: 1, ZIndex: 1, TextColor3: 1, TextSize: 1, TextScaled: 1, TextTransparency: 1, TextWrapped: 1,
     BorderSizePixel: 1, BorderColor3: 1, Rotation: 1, Image: 1, ImageTransparency: 1, ClipsDescendants: 1, PlaceholderText: 1, ClearTextOnFocus: 1, TextXAlignment: 1, TextYAlignment: 1,
@@ -320,6 +320,8 @@ var NODRAW = { VideoFrame: 'videos', SunRaysEffect: 'light effects', DepthOfFiel
     if (pr.Material === 1584 && !q.invisible) q.alpha = Math.min(q.alpha || 1, .4); // force field
     if (o.cls === 'TrussPart' || /ladder|truss|climb/i.test(q.name)) q.climb = 1;
     if (pr.Anchored === false) q.loose = 1;
+    // surfaces that stick to what they touch (glue, weld, studs, inlet, universal), in the order right, top, back, left, bottom, front
+    var sf = ['Right', 'Top', 'Back', 'Left', 'Bottom', 'Front'].map(function (f) { var v = pr[f + 'Surface']; return v >= 1 && v <= 5 ? v : 0; }).join(''); if (sf !== '000000') q.sf = sf;
     if (!isId) counts && counts.tilted++;
     if (counts && (o.cls === 'MeshPart' || o.cls === 'UnionOperation')) counts.approx++;
     return q;

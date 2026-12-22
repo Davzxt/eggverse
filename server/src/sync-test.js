@@ -92,6 +92,9 @@ exec(A, 'game:GetService("TeleportService"):Teleport(1818, game.Players.Bia, { l
 exec(A, 'game:GetService("MarketplaceService"):PromptGamePassPurchase(game.Players.Bia, 55)'); room.run(0.3); assert.deepEqual(B.ops.filter((o) => o.op === 'buy').map((o) => [o.kind, o.id]), [['pass', '55']]);
 const owns = 'print(game:GetService("MarketplaceService"):UserOwnsGamePassAsync(game.Players.Bia.UserId, 55))'; assert.equal(exec(A, owns), 'false'); A.vm.dispatch({ t: 'pass', id: 'p2', passes: ['55'], fresh: '55' }); assert.equal(exec(A, owns), 'true');
 exec(A, 'game:GetService("RunService"):BindToRenderStep("x", 1, function() print("step") game:GetService("RunService"):UnbindFromRenderStep("x") end)'); room.run(0.2); assert(A.logs.includes('step'));
+// a classic tool script that takes the arms off their shoulders and welds them forward: everyone sees the pose
+exec(A, 'local c = game.Players.Bia.Character local t = c.Torso local sh = { t:FindFirstChild("Left Shoulder"), t:FindFirstChild("Right Shoulder") } sh[1].Part1 = nil sh[2].Part1 = nil local w = Instance.new("Weld") w.Part0 = t w.Part1 = c["Right Arm"] w.C1 = CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-90), 0, 0) w.Parent = t'); room.run(0.4);
+const arm = B.ops.filter((o) => o.op === 'arm' && o.j === 'rarm' && o.q && !o.motor).pop(); assert(arm && arm.pl === 'me' && Math.abs(Math.abs(arm.q[0]) - 0.7071) < 0.01, 'the arm is raised: ' + JSON.stringify(arm)); assert.equal(exec(B, 'print(game.Players.LocalPlayer.Character.Torso["Left Shoulder"].Part1)'), 'nil');
 // someone who comes later sees the same world
 room.join(C); room.run(2.5); assert.equal(exec(C, state), 'true  3  true  true  hello'); assert.equal(exec(C, 'print(game.ReplicatedStorage.Status.Value, game.Players.Bia.leaderstats.Coins.Value, #game.Players:GetPlayers())'), 'Bia clicked  50  3');
 assert(!C.logs.includes('server start')); assert(Math.abs(C.parts[3].y) < 0.1);

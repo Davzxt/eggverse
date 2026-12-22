@@ -365,17 +365,18 @@ InstMT.__tostring = function(t) return D(t).name end
 local function I(cls, name, parent, props) local t = newInst(cls, name, props) if parent then setParent(t, parent) end return t end
 ---------------------------------------------------------------- parts: their look and place are kept here; parts in the world also have an Eggverse part
 BASE.FlagStand = "BasePart" BASE.Flag = "Tool"
+X.SURF = { RightSurface = 1, TopSurface = 2, BackSurface = 3, LeftSurface = 4, BottomSurface = 5, FrontSurface = 6 } X.SURFN = { Glue = 1, Weld = 2, Studs = 3, Inlet = 4, Universal = 5 }
 local PART_CLS = { FlagStand = 1, Part = 1, WedgePart = 1, CornerWedgePart = 1, TrussPart = 1, MeshPart = 1, UnionOperation = 1, SpawnLocation = 1, Seat = 1, VehicleSeat = 1, SkateboardPlatform = 1 }
 local function geoFrom(g)
   local r = g.r or ID3 local s = g.s or { g.w, g.h, g.d }
   return { p = V(g.x + g.w / 2, g.y + g.h / 2, g.z + g.d / 2), r = { r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9] }, s = V(s[1], s[2], s[3]), c = g.c or "#a3a2a5",
-    alpha = g.invisible and 0 or (g.alpha or 1), collide = not g.noCollide, shape = g.shape, mesh = g.mesh, climb = g.climb and true or false, anchored = not g.loose, smooth = g.smooth }
+    alpha = g.invisible and 0 or (g.alpha or 1), collide = not g.noCollide, shape = g.shape, mesh = g.mesh, climb = g.climb and true or false, anchored = not g.loose, smooth = g.smooth, sf = g.sf }
 end
-local function newGeo(cls) return { p = V(0, 4, 0), r = ID3, s = (cls == "Part" or cls == "SpawnLocation") and V(4, 1, 2) or V(4, 1, 2), c = "#a3a2a5", alpha = 1, collide = true, anchored = not X.sync, shape = (cls == "WedgePart" and "wedge") or (cls == "CornerWedgePart" and "cwedge") or nil, climb = cls == "TrussPart" } end
+local function newGeo(cls) return { p = V(0, 4, 0), r = ID3, s = (cls == "Part" or cls == "SpawnLocation") and V(4, 1, 2) or V(4, 1, 2), c = "#a3a2a5", alpha = 1, collide = true, anchored = not X.sync, shape = (cls == "WedgePart" and "wedge") or (cls == "CornerWedgePart" and "cwedge") or nil, climb = cls == "TrussPart", sf = X.sync and cls ~= "MeshPart" and "030040" or nil } end
 local function placeWorld(t)
   local d = D(t) local g = d.geo if d.part or not g then return end
   local p = world.create({ name = d.name, position = vec(g.p.X, g.p.Y, g.p.Z), size = vec(g.s.X, g.s.Y, g.s.Z), realSize = vec(g.s.X, g.s.Y, g.s.Z), rot = g.r ~= ID3 and g.r or nil, color = g.c,
-    collide = g.collide, visible = g.alpha > 0.02, deadly = false, shape = g.shape, mesh = g.mesh, alpha = g.alpha < 0.98 and g.alpha or nil, climb = g.climb, smooth = g.smooth })
+    collide = g.collide, visible = g.alpha > 0.02, deadly = false, shape = g.shape, mesh = g.mesh, alpha = g.alpha < 0.98 and g.alpha or nil, climb = g.climb, smooth = g.smooth, sf = g.sf })
   d.part = p byPid[p.id] = t
   if d.touchWanted then d.touchWanted = nil X.__watchTouch(t) end
   X.placed(t)
@@ -416,7 +417,8 @@ GET.BasePart = function(t, d, k)
   elseif k == "GetTouchingParts" or k == "GetConnectedParts" or k == "GetJoints" then return function() return {} end, true
   elseif k == "ApplyImpulse" or k == "ApplyAngularImpulse" then return function(_, v) X.vel(t, v, k == "ApplyImpulse" and "j" or "t") end, true
   elseif k == "BreakJoints" then return function() X.breakJoints(t) end, true
-  elseif k == "MakeJoints" or k == "SetNetworkOwner" or k == "SetNetworkOwnershipAuto" or k == "Resize" then return function() end, true
+  elseif k == "MakeJoints" then return function() X.makeJoints(t) end, true
+  elseif k == "SetNetworkOwner" or k == "SetNetworkOwnershipAuto" or k == "Resize" then return function() end, true
   elseif k == "GetNetworkOwner" then return function() return nil end, true elseif k == "CanSetNetworkOwnership" then return function() return false end, true
   end
   return nil, false
@@ -433,6 +435,8 @@ SET.BasePart = function(t, d, k, v)
   elseif k == "Transparency" then g.alpha = 1 - math.max(0, math.min(1, tonumber(v) or 0)) pushGeo(t, "alpha") return true
   elseif k == "CanCollide" then g.collide = v and true or false pushGeo(t, "collide") return true
   elseif k == "Anchored" then g.anchored = v and true or false return true
+  elseif X.SURF[k] and X.sync then -- a surface: kept as one digit for each face
+    local n = X.SURFN[tostring(v):match("%w+$")] or tonumber(v) or 0 if n > 5 then n = 0 end local i, sf = X.SURF[k], g.sf or "000000" sf = sf:sub(1, i - 1) .. math.floor(n) .. sf:sub(i + 1) if sf ~= g.sf then g.sf = sf if d.part then X.surface(t, sf) end end d.props[k] = v return true
   elseif k == "Shape" then local sh = tostring(v) g.shape = (sh == "Ball" or sh == "0") and "ball" or (sh == "Cylinder" or sh == "2") and "cyl" or nil return true
   elseif k == "Velocity" or k == "AssemblyLinearVelocity" then d.vel = toV(v) X.vel(t, v, "v") return true
   elseif k == "RotVelocity" or k == "AssemblyAngularVelocity" then d.rvel = toV(v) X.vel(t, v, "w") return true
@@ -462,7 +466,7 @@ GET.Model = function(t, d, k)
   elseif k == "TranslateBy" then return function(_, dv) local cur = M_GetPivot(t, d) pivotModel(t, d, cur + toV(dv)) end, true
   elseif k == "GetBoundingBox" then return function() local lo, hi = bbox(t) return CFr((lo + hi) / 2), hi - lo end, true
   elseif k == "GetExtentsSize" or k == "GetModelSize" then return function() local lo, hi = bbox(t) return hi - lo end, true
-  elseif k == "BreakJoints" then return function() X.breakJoints(t) end, true elseif k == "MakeJoints" then return function() end, true
+  elseif k == "BreakJoints" then return function() X.breakJoints(t) end, true elseif k == "MakeJoints" then return function() X.makeJoints(t) end, true
   elseif k == "ScaleTo" then return function() end, true elseif k == "GetScale" then return function() return 1 end, true
   end
   return nil, false
@@ -704,6 +708,16 @@ SET.Humanoid = function(t, d, k, v)
   return false
 end
 GET.Animator = function(t, d, k) if k == "LoadAnimation" then return function(_, a) local h = D(t).parent return loadAnim(isInst(h) and (D(h).pl or { rig = h }) or {}, a) end, true elseif k == "GetPlayingAnimationTracks" then return function() return {} end, true end return nil, false end
+-- the joints a classic character has: scripts look for them, and move the arms through them
+X.joints = function(c, pl)
+    local d = D(c)
+    local function limb(n) for _, k in ipairs(d.kids) do if D(k).name == n then return k end end end
+    local up = { 0, 0, 1, 0, 1, 0, -1, 0, 0 } local dn = { 0, 0, -1, 0, 1, 0, 1, 0, 0 } local nk = { -1, 0, 0, 0, 0, 1, 0, 1, 0 }
+    for _, j in ipairs({ { "Neck", "Torso", "Head", CFr(V(0, 1, 0), nk), CFr(V(0, -0.5, 0), nk) }, { "RootJoint", "HumanoidRootPart", "Torso", CFr(V(0, 0, 0), nk), CFr(V(0, 0, 0), nk) }, { "Right Shoulder", "Torso", "Right Arm", CFr(V(1, 0.5, 0), up), CFr(V(-0.5, 0.5, 0), up) }, { "Left Shoulder", "Torso", "Left Arm", CFr(V(-1, 0.5, 0), dn), CFr(V(0.5, 0.5, 0), dn) },
+      { "Right Hip", "Torso", "Right Leg", CFr(V(1, -1, 0), up), CFr(V(0.5, 1, 0), up) }, { "Left Hip", "Torso", "Left Leg", CFr(V(-1, -1, 0), dn), CFr(V(-0.5, 1, 0), dn) } }) do
+      local m = newInst("Motor6D", j[1], { Part0 = limb(j[2]), Part1 = limb(j[3]), C0 = j[4], C1 = j[5], MaxVelocity = 0.1, DesiredAngle = 0, CurrentAngle = 0 }) D(m).pl = pl setParent(m, limb(j[2]))
+    end
+  end
 charOf = function(pl)
   local c = chars[pl] if c then return c end
   c = newInst("Model", pl.name) local d = D(c) d.pl = pl d.noClone = true
@@ -713,6 +727,7 @@ charOf = function(pl)
   for nm, off in pairs(LIMBS) do if nm ~= "UpperTorso" and nm ~= "LowerTorso" then local l = newInst(nm == "HumanoidRootPart" and "Part" or "Part", nm) local ld = D(l) ld.pl = pl ld.off = off ld.offx = LIMBX[nm] ld.geo = { p = V(0, 0, 0), r = ID3, s = nm == "Torso" and V(2, 2, 1) or nm == "HumanoidRootPart" and V(2, 2, 1) or V(1, 2, 1), c = "#a3a2a5", alpha = nm == "HumanoidRootPart" and 0 or 1, collide = true, anchored = false } setParent(l, c) end end
   -- the R15 body part names too (many tools and scripts use UpperTorso, RightHand...): they follow the Eggo
   for nm, o in pairs(R15P) do local l = newInst("Part", nm) local ld = D(l) ld.pl = pl ld.off = o[2] ld.offx = o[1] ld.geo = { p = V(0, 0, 0), r = ID3, s = V(1, 0.7, 1), c = "#a3a2a5", alpha = 0, collide = false, anchored = false } setParent(l, c) end
+  if X.sync then X.joints(c, pl) end
   setParent(c, ws)
   return c
 end
@@ -989,7 +1004,7 @@ local function explode(t)
     local pp = pl.position local dist = (V(pp.x, pp.y + 3, pp.z) - pos).Magnitude
     if dist <= rad and (not X.sync or pl == me) then local c = charOf(pl) fire(t, "Hit", M.FindFirstChild(c, "Torso"), dist) if (tonumber(d.props.DestroyJointRadiusPercent) or 1) > 0 then pl:kill() end end
   end
-  if X.sync then X.blast(pos, rad, tonumber(d.props.BlastPressure) or 500000) for _, p in pairs(byPid) do local g = D(p).geo if (g.p - pos).Magnitude <= rad then fire(t, "Hit", p, (g.p - pos).Magnitude) end end end
+  if X.sync then X.blast(pos, rad, tonumber(d.props.BlastPressure) or 500000) for _, p in pairs(byPid) do local g = D(p).geo if (g.p - pos).Magnitude <= rad then fire(t, "Hit", p, (g.p - pos).Magnitude) if (tonumber(d.props.DestroyJointRadiusPercent) or 1) > 0 then X.breakJoints(p) end end end end
   delay(1, function() if not d.destroyed then M.Destroy(t) end end)
 end
 GET.ClickDetector = function(t, d, k) if k == "MouseClick" or k == "RightMouseClick" or k == "MouseHoverEnter" or k == "MouseHoverLeave" then return rsig(sig(t, k)), true elseif k == "MaxActivationDistance" then return d.props.MaxActivationDistance or 32, true end return nil, false end
@@ -1121,7 +1136,8 @@ GET.Workspace = function(t, d, k)
       if isInst(a) then local g = D(a).geo lo, hi = g.p - g.s / 2, g.p + g.s / 2 elseif type(a) == "table" and a.__lo then lo, hi = a.__lo, a.__hi else local c, s = toV(a), toV(b) lo, hi = c - s / 2, c + s / 2 end
       return partsNear(function(p) local lx, ly, lz, hx, hy, hz = aabb(p) return lx <= hi.X and hx >= lo.X and ly <= hi.Y and hy >= lo.Y and lz <= hi.Z and hz >= lo.Z end) end, true
   elseif k == "ArePartsTouchingOthers" then return function() return false end, true
-  elseif k == "SetInsertPoint" or k == "BreakJoints" or k == "MakeJoints" then return function() end, true
+  elseif k == "MakeJoints" then return function() X.makeJoints(t) end, true elseif k == "BreakJoints" then return function() X.breakJoints(t) end, true
+  elseif k == "SetInsertPoint" then return function() end, true
   end
   return nil, false
 end
@@ -1295,7 +1311,7 @@ GET.DataModel = function(t, d, k)
 end
 R.game = gameI R.Game = gameI R.workspace = ws R.Workspace = ws
 ---------------------------------------------------------------- Instance.new and Clone
-local function cpGeo(g) if not g then return nil end return { p = g.p, r = g.r, s = g.s, c = g.c, alpha = g.alpha, collide = g.collide, shape = g.shape, mesh = g.mesh, climb = g.climb, anchored = g.anchored, smooth = g.smooth } end
+local function cpGeo(g) if not g then return nil end return { p = g.p, r = g.r, s = g.s, c = g.c, alpha = g.alpha, collide = g.collide, shape = g.shape, mesh = g.mesh, climb = g.climb, anchored = g.anchored, smooth = g.smooth, sf = g.sf } end
 cloneOne = function(t)
   local d = D(t) local props = {} for k, v in pairs(d.props) do props[k] = v end
   local c = newInst(d.cls, d.name, props) local cd = D(c)
@@ -1391,7 +1407,7 @@ G.players.chatted:connect(function(pl, text) local w = plrs[pl] if w then fire(w
 rbxHooks.sync = function() if X.sync then X.syncAll() end end
 X.srcNode, X.shop, X.passes, X.ready = {}, {}, {}, true
 rbxHooks.init = function(m)
-  if m.sync then X.sync = true rbxHooks.maxParts = 20000 X.tdata = m.tdata and jsonIn(m.tdata) or nil end
+  if m.sync then X.sync = true for pl, c in pairs(chars) do X.joints(c, pl) end rbxHooks.maxParts = 20000 X.tdata = m.tdata and jsonIn(m.tdata) or nil end
   for _, it in ipairs(m.shop or {}) do X.shop[it.kind .. it.id] = it end
   for k, v in pairs(m.sounds or {}) do soundMap[k] = v end
   for k, v in pairs(m.assets or {}) do assetMap[k] = v end

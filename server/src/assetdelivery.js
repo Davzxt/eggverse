@@ -191,7 +191,7 @@ const own = d.isOwner(u) ? serverKey() : '', key = String(body.key || own); // t
     if (!K) return send(res, 400, { error: 'Kind must be image, sound, mesh or animation' }, origin);
     if (!rbx && limited('ad:' + u.id, 300, 3600e3)) return send(res, 429, { error: 'Too many uploads. Try again in a while.' }, origin);
     const name = String(body.name || '').trim().slice(0, 50) || 'Asset';
-    if (F.check(name).action !== 'ok') return send(res, 400, { error: 'That name breaks the Community Rules' }, origin);
+    if (!rbx && F.check(name).action !== 'ok') return send(res, 400, { error: 'That name breaks the Community Rules' }, origin);
     let buf, ext;
     if (kind === 'animation') {
       if (!clipOk(body.clip)) return send(res, 400, { error: 'That is not an animation (it needs keyframes with poses)' }, origin);
