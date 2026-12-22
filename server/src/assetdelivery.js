@@ -116,7 +116,7 @@ function create(d) {
       if (b[0] !== 0x7b) return b;
       let j; try { j = JSON.parse(b.toString('utf8')); } catch (e) { return b; }
       loc = j.location || (j.locations && j.locations[0] && j.locations[0].location);
-      if (!loc) throw new Error('Roblox did not give this asset');
+      if (!loc) { const w = j.errors && j.errors[0] && String(j.errors[0].message || '').replace(/[^\x20-\x7e]/g, '').slice(0, 120); throw new Error('Roblox did not give this asset' + (w ? ' (' + w + ')' : '') + '. It is private: only its owner can give your account permission, or upload your own file'); }
     }
     if (!loc) throw new Error('Roblox answered without a file address');
     let at = RBX + id;
@@ -132,6 +132,7 @@ function create(d) {
   async function material(id, kind, key) {
     let b = await fromRoblox(id, key);
     if (kind === 'image' && b.subarray(0, 7).toString('latin1') === '<roblox') {
+      if (b.includes('KeyframeSequence')) return b; // a script did not say what the id was: it is an animation
       const m = /(?:rbxassetid:\/\/|[?&]id=)(\d{1,20})/.exec(b.toString('latin1')); if (!m) throw new Error('This decal has no picture');
       b = await fromRoblox(m[1], key);
     }
@@ -189,7 +190,7 @@ function create(d) {
     if (limited('rbx:' + u.id, 6000, 3600e3)) return send(res, 429, { error: 'That is a lot of assets. Try again in an hour.' }, origin);
     try {
       const b = await material(id, kind, key);
-      if (kind === 'animation') { // turned into Eggo moves by the converter, on the creator's device
+      if (kind === 'animation' || (kind === 'image' && b.subarray(0, 7).toString('latin1') === '<roblox')) { // turned into Eggo moves by the converter, on the creator's device
         if (b.subarray(0, 7).toString('latin1') !== '<roblox' || b.length > 4e6) throw new Error('That is not an animation');
         return send(res, 200, { file: b.toString('base64') }, origin);
       }

@@ -130,7 +130,7 @@
     });
     (data.scripts || []).forEach(function (s) {
       var re = /(rbxassetid:\/\/\d+|https?:\/\/(?:www\.)?roblox\.com\/asset\/?\?id=\d+)/gi, m, src = s.source;
-      while ((m = re.exec(src))) { var ls = src.lastIndexOf('\n', m.index) + 1; add(m[1], kindOfWord(src.slice(ls, m.index)), 'Script ' + s.name, false); }
+      while ((m = re.exec(src))) { var ls = src.lastIndexOf('\n', m.index) + 1; add(m[1], /\banimNames\b/.test(src) && /\bid\s*=\s*["']?$/.test(src.slice(ls, m.index)) ? 'animation' : kindOfWord(src.slice(ls, m.index)), 'Script ' + s.name, false); }
     });
     return out;
   }
@@ -138,7 +138,7 @@
   function linked(data, e) {
     var map = data.assets || {}; if (map[e.uri]) return true;
     if (e.kind === 'sound' && data.sounds) return Object.keys(data.sounds).some(function (k) { return canon(k) === e.uri; });
-    if (e.kind === 'animation') return (data.anims || []).some(function (a) { return a.name === e.uri || e.uses.indexOf(a.name) >= 0; });
+    if (e.kind === 'animation' || (data.anims || []).some(function (a) { return a.name === e.uri; })) return (data.anims || []).some(function (a) { return a.name === e.uri || e.uses.indexOf(a.name) >= 0; });
     return false;
   }
 
@@ -160,7 +160,7 @@
   }
   /* what a mesh object does to its part: only the look. The part keeps its own size for everything it touches.
      md: { t: kind, id, sc: scale, of: offset, tex, c, mk/ms: a mesh kept in the Nest and its size, fit: fills the part } */
-  var got = {}, viewN = 0;
+  var got = {}, viewN = 0, meshN = 0;
   function view(md, size, map) {
     var t = md.t, sc = md.sc || [1, 1, 1], of = md.of || [0, 0, 0], s = [0, 1, 2].map(function (i) { return Math.max(.02, Math.abs(size[i] * sc[i])); }), v = { shape: 'block', s: s, o: of, n: ++viewN }, m;
     if (t === 'Head') { var h = Math.min(s[0], s[2]); v.shape = 'mesh'; v.mesh = 'mesh_head'; v.s = [h, s[1], h]; }
@@ -189,7 +189,7 @@
   function loadMesh(ref, map) {
     var u = url(ref, map); if (!u) return Promise.resolve(null);
     return loaded[u] || (loaded[u] = fetch(u, { credentials: 'omit', referrerPolicy: 'no-referrer' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(function (buf) {
-      var m = parseMesh(buf), key = 'ad' + Object.keys(loaded).length; G.ShellEngine.addMesh(key, m.p, m.i, m.t); return (got[u] = { key: key, size: m.size, mid: m.mid });
+      var m = parseMesh(buf), key = 'ad' + (++meshN); /* its own name, even when many arrive together */ G.ShellEngine.addMesh(key, m.p, m.i, m.t); return (got[u] = { key: key, size: m.size, mid: m.mid });
     }).catch(function () { delete loaded[u]; return null; }));
   }
   // brings the linked meshes, several at a time; a mesh that takes too long appears later
