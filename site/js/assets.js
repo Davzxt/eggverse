@@ -125,6 +125,7 @@
       if (a.sid) add(a.sid, 'sound', n.n, true); if (a.aid) add(a.aid, 'animation', n.n, true);
       if (a.meshId && !(n.g && n.g.mesh)) add(a.meshId, 'mesh', n.n, true);
       if (a.pic) add(a.pic, 'image', n.n, true); if (a.tex) add(a.tex, 'image', n.n, true);
+      if (a.px && a.px.Texture) add(a.px.Texture, 'image', n.n, true);
       if (a.gui && a.gui.Image) add(a.gui.Image, 'image', n.n, true);
     });
     (data.scripts || []).forEach(function (s) {

@@ -49,11 +49,10 @@ Faça commit e a Vercel publica de novo.
 Quando sair uma versão nova, na VPS:
 
 ```bash
-cd ~/eggverse && git pull && cd server && npm install --omit=dev
-pkill -f "node src/server.js"; nohup node src/server.js >> data/server.log 2>&1 &
+cd ~/eggverse && cp -r server/data ~/eggverse-backup-$(date +%s) && curl -fL https://codeload.github.com/Davzxt/eggverse/tar.gz/refs/heads/main -o ~/egg-novo.tar.gz && tar -xzf ~/egg-novo.tar.gz --strip-components=1 -C ~/eggverse && bash server/install.sh
 ```
 
-(Se o repo for privado, o `git pull` pede login do GitHub; use um token de acesso pessoal como senha.)
+Esse comando faz uma cópia dos dados, baixa a versão nova por cima e reinicia o servidor. As contas (`server/data`) e o `.env` ficam.
 
 Para criar a conta oficial **Eggverse** com o papel de dono (owner), rode na própria VPS:
 
@@ -123,7 +122,8 @@ Não precisa de loja. No Android, o Chrome oferece **Instalar app** (o site tamb
 No Studio, **Convert .rbxl** transforma um lugar do Roblox em `.nest`. Sons, decals, texturas, meshes e animações são só ids dentro do arquivo. Em **Assets → Game Assets**, o servidor baixa cada um pela API oficial de Asset Delivery do Roblox, com a sua chave de API. Eles ficam fora da biblioteca de assets.
 
 - Crie a chave no Creator Dashboard do Roblox, em **Open Cloud → API Keys**, só com a permissão de ler assets pelo asset delivery.
-- Cole a chave no Studio (ela não é salva). Para não colar toda vez, defina `EGG_ROBLOX_KEY` no ambiente do servidor: ela só vale para a conta com cargo de dono.
+- Cole a chave no Studio. Ela não é salva, a não ser que você (conta com cargo de dono) marque **Keep this key on my server**.
+- Com a chave guardada, os arquivos **ficam no Roblox**: a VPS guarda só o id de cada um e um cache de tamanho fixo (200 MB; mude com `EGG_CACHE_MB` no `.env`). A Vercel e o navegador de cada jogador guardam o resto, então a VPS manda cada arquivo poucas vezes. Se o arquivo mudar no Roblox depois de aprovado, ele deixa de aparecer até você trazer de novo.
 - Nunca use o cookie `.ROBLOSECURITY`: ele dá acesso total à conta. Nunca coloque a chave no repositório.
 - O servidor precisa alcançar `apis.roblox.com` e `*.rbxcdn.com`.
 - Imagens e sons só aparecem para outros jogadores depois de aprovados em **Moderation → Files to review**.

@@ -15,7 +15,7 @@ const rbx = http.createServer((req, res) => {
   res.end(JSON.stringify({ location: 'http://127.0.0.1:18099/file/' + id }));
 }).listen(18099, '127.0.0.1');
 process.env.EGG_RBX_ASSETS = 'http://127.0.0.1:18099/v1/';
-process.env.EGG_ROBLOX_KEY = 'goodkey';
+process.env.EGG_ROBLOX_KEY = 'goodkey'; process.env.EGG_CACHE_MB = '0.05';
 const FILES = {};
 const server = require('./server');
 const base = 'http://127.0.0.1:' + process.env.PORT;
@@ -31,7 +31,7 @@ function meshV2() { // one triangle
   const f = Buffer.alloc(12); f.writeUInt32LE(1, 4); f.writeUInt32LE(2, 8);
   return Buffer.concat([Buffer.from('version 2.00\n'), h, v, f]);
 }
-Object.assign(FILES, { 501: PNG, 502: Buffer.from('<roblox version="4"><Item class="Decal"><Content name="Texture"><url>http://www.roblox.com/asset/?id=501</url></Content></Item></roblox>'), 503: meshV2(), 504: Buffer.from('<roblox!animation') });
+Object.assign(FILES, { 501: PNG, 502: Buffer.from('<roblox version="4"><Item class="Decal"><Content name="Texture"><url>http://www.roblox.com/asset/?id=501</url></Content></Item></roblox>'), 503: meshV2(), 504: Buffer.from('<roblox!animation'), 505: Buffer.concat([PNG, Buffer.alloc(90000, 7)]) });
 const CLIP = { name: 'Wave', loop: true, keyframes: [{ time: 0, poses: [{ name: 'HumanoidRootPart', children: [{ name: 'Torso', cframe: { position: [0, 0.5, 0], rotation: [1, 0, 0, 0, 1, 0, 0, 0, 1] } }] }] }, { time: 0.5, poses: [] }] };
 const bundle = { schemaVersion: 1, meta: { gameName: 'Test' }, instances: [
   { id: 'game', className: 'DataModel', name: 'Test', parentId: null },
@@ -90,6 +90,17 @@ server.on('listening', async () => {
   r = await rb(504, 'animation', a, 'goodkey'); ok(r.body.file && !r.body.asset, 'animations go to the converter');
   r = await rb(900, 'image', a, 'goodkey'); ok(r.status === 400 && /unknown address/.test(r.body.error), 'only Roblox addresses are followed');
   if (owner) { r = await rb(501, 'image', owner); ok(r.status === 200, 'the owner can use the server key'); }
+  if (owner) { // remote assets: the server keeps a note and a small cache, and asks Roblox again when the file is gone
+    const cdn = path.join(process.env.DATA_DIR, 'cdn'), n0 = fs.readdirSync(cdn).length;
+    r = await rb(505, 'image', owner); ok(r.status === 200, 'remote asset'); const rid = r.body.asset.id;
+    ok((await get('/ad/mine?all=1', owner)).body.used === 0, 'a remote asset takes no space');
+    const big = async () => { const q = await fetch(base + '/asset/?id=' + rid); return [q.status, (await q.arrayBuffer()).byteLength]; };
+    ok((await big())[1] === FILES[505].length, 'served from the cache');
+    await get('/ad/rbxkey', owner); ok(fs.readdirSync(cdn).length === n0, 'the cache stays under its limit');
+    ok((await big())[1] === FILES[505].length, 'asked from Roblox again');
+    await get('/ad/rbxkey', owner); const was = FILES[505]; FILES[505] = PNG; ok((await big())[0] === 502, 'a changed file is not served'); FILES[505] = was;
+    ok((await post('/ad/rbxkey', { key: 'x' }, a)).status === 403, 'only the owner keeps a key'); ok((await post('/ad/rbxkey', { key: '_|WARNING:-x' }, owner)).status === 400, 'cookies are refused');
+  }
   r = await get('/ad/mine', a); ok(r.body.assets.length === 3, 'converted game assets stay out of the library');
   r = await get('/ad/mine?all=1', a); ok(r.body.assets.length === 5, 'Studio still sees them');
   const mk = (x) => ({ parts: [{ name: 'P', x: 0, y: 0, z: 0, w: 4, h: 4, d: 4, c: '#ffffff', k: 1, mt: 6 }], scripts: [], settings: {}, tree: [{ c: 'Workspace', n: 'Workspace', p: -1 }, { c: 'Part', n: 'P', p: 0, k: 1 }, { c: 'Decal', n: 'D', p: 1, a: { pic: 'rbxassetid://502', face: 5, al: 0.5 } }], assets: x });

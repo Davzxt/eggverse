@@ -12,6 +12,11 @@ settings and the Crumbs ledger, a log of every Crumbs mint, burn and transfer) f
 feature set and economy design. The code was written for Eggverse's own stack; no Mercury Core
 source files or assets are copied.
 
+## cannon-es (site/vendor/cannon-es.js)
+https://github.com/pmndrs/cannon-es · MIT · Copyright (c) 2015 cannon.js Authors
+
+The physics of converted games (js/physics.js uses it). Version 0.20.0, minified; the license is in the file.
+
 ## Source Sans Pro (site/fonts)
 https://github.com/adobe-fonts/source-sans · SIL Open Font License 1.1 · Copyright 2010-2018 Adobe
 

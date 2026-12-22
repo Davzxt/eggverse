@@ -125,7 +125,7 @@
       if (active) el.focus();
       else { el._enter = enter; el.blur(); }
     }
-    return { focus: focus, update: update, screen: screen, clear: function () { update([]); } };
+    return { fit: fit, focus: focus, update: update, screen: screen, clear: function () { update([]); } };
   }
   G.EggGui = { create: create };
 })(window);

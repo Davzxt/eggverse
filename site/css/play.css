@@ -252,3 +252,9 @@ body.touch #hotbar{max-width:calc(100vw - 330px)}
 @media(max-width:500px){#marketItems{grid-template-columns:1fr 1fr}}
 #prompt{touch-action:none}
 #prompt::after{content:"";position:absolute;bottom:0;left:0;height:4px;background:#ffcf59;width:var(--held,0%)}
+
+/* labels over parts (BillboardGui) and the shop and teleport questions */
+#gui3{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:2}#gui3 button{-webkit-appearance:none;appearance:none}
+#ask{position:fixed;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.45)}#ask[hidden]{display:none}
+#ask>div{width:min(360px,92vw);background:#f2f2f2;color:#222;border-radius:4px;padding:18px;box-shadow:0 8px 40px rgba(0,0,0,.5);font:400 16px/1.35 var(--f)}#ask h2{margin:0 0 6px;font-size:20px}#ask p{margin:0 0 14px}
+#ask .r{display:flex;gap:8px}#ask button{flex:1;height:40px;border:0;border-radius:3px;font:600 16px var(--f);cursor:pointer;background:#02b757;color:#fff}#ask button+button{background:#d0d0d0;color:#222}#ask button:disabled{opacity:.5}

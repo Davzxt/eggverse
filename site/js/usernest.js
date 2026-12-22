@@ -69,6 +69,7 @@
       if (G.ShellEngine.shaped(b)) b.obb = 1; // collides with its real shape, not the box around it
       if (p.alpha != null && p.alpha < .97 && !p.invisible) { b.alpha = Math.max(.12, p.alpha); b.glassy = 1; }
       if (p.yaw != null) b.yaw = p.yaw;
+      if (p.loose) b.loose = 1;
       if (p.team) b.team = p.team;
       if (p.climb) b.climb = 1;
       if (p.k != null) b.k = p.k;
@@ -91,6 +92,8 @@
       shot: { eye: [bb.c[0] + bb.r * 1.1, bb.hi[1] + bb.r * .6, bb.c[2] + bb.r * 1.3], target: bb.c },
       teams: (set.teams || []).slice(0, 8),
       tree: data.tree || null, anims: data.anims || [], sounds: data.sounds || {}, assets: data.assets || {}, gear: set.gear || 0,
+      // a game from Roblox runs its server Scripts once for the whole room (js/lua-sync.js); other Nests run them for each player
+      sync: !!(data.tree && data.tree.length) && set.sync !== false, shop: set.shop || [], places: set.places || {},
       build: function () {
         var boxes = boxesOf(data), spawns = boxes.filter(function (b) { return b.spawn; });
         function at(b) { return { p: [b.x + b.w / 2, b.y + b.h + .05, b.z + b.d / 2], yaw: b.yaw != null ? b.yaw : null }; }

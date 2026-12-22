@@ -659,6 +659,7 @@
   function detector(px, py, event) {
     if (!luaOn || !me || me.dead || toolName() !== 'walk') return;
     var hit = pick(px, py), pid = hit && hit.box.pid;
+    if (event !== 'MouseHoverEnter' && nest.sync) { var sg = g3.hit(rayFrom(px, py), hit ? hit.t : 200); if (sg && sg.id && sg.t < 60) { if (event === 'MouseClick') { window.EggLua.gui({ ev: 'down', id: sg.id }); window.EggLua.gui({ ev: 'up', id: sg.id }); window.EggLua.gui({ ev: 'click', id: sg.id }); sfx('click'); } return; } }
     if (event === 'MouseHoverEnter') {
       if (pid === hoverPid) return;
       leaveDetector();
@@ -1090,17 +1091,22 @@
   function startNet() {
     if (!CFG.server || !window.EggNet || /^local:/.test(nest.id)) return false;
     net = window.EggNet.connect(CFG.server, nest.id, profile, {
+      room: function (m) {
+        if (!nest.sync || !luaOn) return;
+        if (m.t === 'host') { hostId = m.id; epoch = m.epoch; enter(); } else window.EggLua.room(m);
+      },
       welcome: function (m) {
-        netTries = 0;
+        netTries = 0; welcomed = true;
         if (m.clock) syncClock(m.clock);
         log('Eggverse', 'Connected to server · ' + (m.players.length + 1) + ' in this Clutch', true);
         m.players.forEach(addRemote); (m.edits || []).forEach(applyEdit);
         if (m.you) { me.id = m.you.id; me.name = m.you.name; me.role = m.you.role; setExec(!!m.you.exec); me.el.querySelector('.nm').textContent = me.name; setSafe(!!m.you.safeOnly); renderPlayers(); }
+        if (nest.sync && luaOn) { (m.passes || []).forEach(function (q) { window.EggLua.room({ t: 'pass', id: q.id, passes: q.passes }); }); if (m.host) { hostId = m.host; epoch = m.epoch; enter(); } }
         if (m.mutedUntil) log('Eggverse', 'You are muted until ' + new Date(m.mutedUntil).toLocaleTimeString() + '.', true);
       },
       join: function (p) { addRemote(p); log('Eggverse', p.name + ' joined', true); },
       leave: function (id) { var a = byId(id); if (a) { log('Eggverse', a.name + ' left', true); if (window.EggLua) window.EggLua.playerRemoved(a); removeActor(a); } },
-      state: function (list) { list.forEach(function (s) { var a = byId(s.id); if (!a) return; a.tp = s.p; a.tyaw = s.yaw; a.walk = s.walk; a.air = s.air; if (s.emote !== undefined) a.emote = s.emote; a.eq = s.eq != null ? s.eq : null; a.climbing = !!s.cl; a.sitting = !!s.si; var tm = s.tm != null && teams[s.tm] ? teams[s.tm] : null; if (tm !== (a.team || null)) setTeam(a, tm); }); },
+      state: function (list) { list.forEach(function (s) { var a = byId(s.id); if (!a) return; a.tp = s.p; a.tyaw = s.yaw; a.walk = s.walk; a.air = s.air; if (s.emote !== undefined) a.emote = s.emote; a.eq = s.eq != null ? s.eq : null; a.climbing = !!s.cl; a.sitting = !!s.si; if (s.hp != null && !a.dead) a.hp = s.hp; var tm = s.tm != null && teams[s.tm] ? teams[s.tm] : null; if (tm !== (a.team || null)) setTeam(a, tm); }); },
       chat: function (m) { var a = byId(m.id); if (a && a.muted) return; var n = a ? a.name : m.name; log(n, m.text); if (a) bubble(a, m.text); if (a && window.EggLua) window.EggLua.chat(a, m.text); },
       kicked: function (text) { kickedMsg = text; },
       ls: function (m) { var a = byId(m.id); if (a) { a.stats = m.stats; renderPlayers(); } },
@@ -1116,6 +1122,12 @@
       edit: function (m) { applyEdit(m.e); },
       avatar: function (m) { var a = byId(m.id); if (a) a.avatar = m.avatar; },
       close: function () {
+        if (nest.sync && luaOn && !kickedMsg) {
+          actors.filter(function (a) { return a.remote; }).forEach(removeActor); net = null;
+          if (!welcomed) { log('Eggverse', 'The server did not answer: you are playing alone.', true); alone(); } // the shared world can't be put together again half way: start over
+          else ask('Connection lost', 'The game lost its server.', 'Reconnect', function () { location.reload(); });
+          return;
+        }
         actors.filter(function (a) { return a.remote; }).forEach(removeActor); net = null;
         if (kickedMsg) { showKicked(kickedMsg); return; }
         if (netTries >= 8) { log('Eggverse', 'Lost the server. Reload the page to try again.', true); return; }
@@ -1126,6 +1138,58 @@
     });
     return true;
   }
+  /* ---- shared games: one player's device is the room's host (js/lua-sync.js) ---- */
+  var hostId = null, epoch = 0, welcomed = false;
+  function enter() { if (me && welcomed) window.EggLua.room({ t: 'net', role: hostId === me.id ? 'host' : 'client', id: me.id, name: me.name, epoch: epoch }); }
+  function alone() { if (nest.sync && luaOn) window.EggLua.room({ t: 'net', role: 'solo', name: me.name, epoch: 0 }); }
+  function ask(title, text, yes, fn, no) {
+    var el = $('ask'); if (el) el.remove(); el = document.createElement('div'); el.id = 'ask'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', title);
+    el.innerHTML = '<div><h2>' + esc(title) + '</h2><p>' + esc(text) + '</p><div class="r"><button>' + esc(yes) + '</button>' + (no ? '<button>' + esc(no) + '</button>' : '') + '</div></div>'; document.body.appendChild(el);
+    var b = el.querySelectorAll('button'); b[0].onclick = function () { b[0].disabled = true; var r = fn(function (t) { el.querySelector('p').textContent = t; b[0].disabled = false; }); if (r !== false) el.remove(); }; if (b[1]) b[1].onclick = function () { el.remove(); cv.focus(); }; b[0].focus({ preventScroll: true });
+  }
+  function buyItem(kind, id) {
+    var it = (nest.shop || []).filter(function (x) { return x.kind === kind && String(x.id) === String(id); })[0]; if (!it) return;
+    var test = /^local:/.test(nest.id);
+    ask('Buy ' + it.name + '?', (it.price ? it.price + ' Crumbs' : 'Free') + (test ? ' (test: nothing is charged)' : '. You have ' + (profile.crumbs || 0) + '.'), 'Buy', function (say) {
+      if (test) { window.EggLua.room(kind === 'pass' ? { t: 'pass', id: 'me', passes: [String(id)], fresh: String(id) } : { t: 'receipt', id: 'me', product: String(id), rid: 't' + Date.now(), price: it.price }); return true; }
+      if (!Store.loggedIn()) { say('Log in to buy.'); return false; }
+      Store.api('/nests/buy', { nest: nest.id, kind: kind, id: String(id) }).then(function (j) { profile.crumbs = j.crumbs; $('ask') && $('ask').remove(); toast('Bought ' + it.name, ''); }, function (e) { say(e.message); }); return false;
+    }, 'Cancel');
+  }
+  function goPlace(place, data) {
+    var to = (nest.places || {})[place] || (/^[a-f0-9]{10}$/.test(place) ? place : null); if (!to) { toast('This teleport leads nowhere yet', 'Its creator can link the place in Studio'); return; }
+    if (/^local:/.test(nest.id)) { toast('Teleport', 'It works in the published Nest'); return; }
+    ask('Go to another Nest?', 'This game wants to take you to a different place.', 'Go', function () { try { sessionStorage.setItem('egg_tdata', JSON.stringify({ to: 'u-' + to, data: data || null })); } catch (e) {} location.href = '/play.html?nest=u-' + to; return false; }, 'Stay');
+  }
+  // moving parts slide to where the last message put them, instead of jumping
+  var glides = [];
+  function glide(b, o) { if (!b._to) glides.push(b); b._to = { x: o.x + o.w / 2, y: o.y + o.h / 2, z: o.z + o.d / 2, w: o.w, h: o.h, d: o.d, r: o.r || null }; }
+  function glideStep(dt) {
+    var k = 1 - Math.exp(-dt * 22), n = 0;
+    glides.forEach(function (b) {
+      var t = b._to; if (!t || b.gone) { b._to = null; return; } var cx = b.x + b.w / 2, cy = b.y + b.h / 2, cz = b.z + b.d / 2, dx = t.x - cx, dy = t.y - cy, dz = t.z - cz, far = Math.hypot(dx, dy, dz), q = far > 30 ? 1 : k, r = b.r || (t.r && [1, 0, 0, 0, 1, 0, 0, 0, 1]), off = 0;
+      if (r) { var T = t.r || [1, 0, 0, 0, 1, 0, 0, 0, 1], m = r.map(function (v, i) { off += Math.abs(T[i] - v); return v + (T[i] - v) * q; });
+        var a = M.norm([m[0], m[3], m[6]]), c = [m[1], m[4], m[7]], d = a[0] * c[0] + a[1] * c[1] + a[2] * c[2]; c = M.norm([c[0] - a[0] * d, c[1] - a[1] * d, c[2] - a[2] * d]); var e = [a[1] * c[2] - a[2] * c[1], a[2] * c[0] - a[0] * c[2], a[0] * c[1] - a[1] * c[0]]; b.r = [a[0], c[0], e[0], a[1], c[1], e[1], a[2], c[2], e[2]]; }
+      var done = far < .004 && off < .004; if (done) { q = 1; b.r = t.r || undefined; if (!b.r) delete b.r; }
+      var s = b.s || [b.w, b.h, b.d], R = b.r; if (R) { b.w = Math.abs(R[0]) * s[0] + Math.abs(R[1]) * s[1] + Math.abs(R[2]) * s[2]; b.h = Math.abs(R[3]) * s[0] + Math.abs(R[4]) * s[1] + Math.abs(R[5]) * s[2]; b.d = Math.abs(R[6]) * s[0] + Math.abs(R[7]) * s[1] + Math.abs(R[8]) * s[2]; } else { b.w = t.w; b.h = t.h; b.d = t.d; }
+      b.x = cx + dx * q - b.w / 2; b.y = cy + dy * q - b.h / 2; b.z = cz + dz * q - b.d / 2; delete b._o; shapeUp(b);
+      if (me && me.groundBox === b && !me.dead && far < 10) { me.p[0] += dx * q; me.p[2] += dz * q; me.p[1] += dy * q; } // what you stand on carries you
+      if (done) b._to = null; else n++;
+    });
+    if (glides.length !== n) glides = glides.filter(function (b) { return b._to; });
+  }
+  var effects = window.EggFx.create({ eng: eng, part: function (id) { return luaByPid[id]; }, actor: actorOf, url: function (r) { return assetUrl(r); } });
+  var g3 = window.EggGui3.create({ eng: eng, root: $('gui3'), part: function (id) { return luaByPid[id]; }, actor: actorOf, url: function (r) { return CFG.server ? assetUrl(r) : ''; }, onEvent: function (m) { if (luaOn) window.EggLua.gui(m); },
+    hidden: function (a, p, part) { var d = [p[0] - a[0], p[1] - a[1], p[2] - a[2]], l = Math.hypot(d[0], d[1], d[2]), h = SE.rayBoxes(a, [d[0] / l, d[1] / l, d[2] / l], near(Math.min(a[0], p[0]) - 1, Math.min(a[2], p[2]) - 1, Math.max(a[0], p[0]) + 1, Math.max(a[2], p[2]) + 1, nearC).filter(function (b) { return b !== part && !b.invis && !(b.alpha < .9); }), l - .3); return !!h; } });
+  function actorOf(id) { if (id === 'me') return me; for (var i = 0; i < actors.length; i++) if (String(actors[i].id) === String(id)) return actors[i]; return null; }
+  // a hidden page still takes part in a shared game (the host's page above all): the worker keeps the time
+  document.addEventListener('visibilitychange', function () { if (nest.sync && luaOn && started) { window.EggLua.beat(document.hidden); last = performance.now(); } });
+  function beat() {
+    if (!document.hidden || !started || !me) return; now += .05;
+    actors.forEach(function (a) { if (a.remote && a.tp && !a.dead) a.p = a.tp.slice(); else if (a.dead && a.remote) stepActorDead(a, .05); }); glideStep(.05);
+    window.EggLua.tick(.05, now, actors); tellMove(.05);
+  }
+  function tellMove(dt) { if (!net) return; sendT -= dt; if (sendT > 0) return; sendT = .1; net.send({ t: 's', p: me.p.map(function (v) { return Math.round(v * 100) / 100; }), yaw: Math.round(me.yaw * 100) / 100, walk: Math.round(me.walk * 10) / 10, air: me.air, emote: me.emote, tm: me.team ? teams.indexOf(me.team) : null, eq: heldGear && heldGear.node != null ? heldGear.node : null, cl: !!me.climbing, si: !!me.seat, hp: nest.sync ? Math.round(me.hp) : undefined }); }
   var teams = nest.teams || [];
   function setTeam(a, t) { a.team = t || null; var nm = a.el && a.el.querySelector('.nm'); if (nm) nm.style.color = t ? t.color : ''; renderPlayers(); if (window.EggLua && window.EggLua.teamChanged) window.EggLua.teamChanged(a); }
   function byId(id) { for (var i = 0; i < actors.length; i++) if (actors[i].id === id && !actors[i].isMe) return actors[i]; return null; }
@@ -1229,6 +1293,7 @@
       me.direction = [mx, mz];
       stepActor(me, dt, mx, mz, me.luaJump || ((keys.Space || jumpHeld) && !typing()));
       me.luaJump = false;
+      if (glides.length) glideStep(dt);
       actors.forEach(function (a) {
         if (a.bot) stepBot(a, dt);
         else if (a.remote) {
@@ -1249,7 +1314,7 @@
       shots = shots.filter(function (s) { return s.t > 0; });
       bits.forEach(function (b) { b.v[1] -= 40 * dt; for (var i = 0; i < 3; i++) b.p[i] += b.v[i] * dt; b.t -= dt; var gy = groundBelow(b.p[0], b.p[1] + .5, b.p[2]); if (b.p[1] < gy + .15) { b.p[1] = gy + .15; b.v = [b.v[0] * .5, 0, b.v[2] * .5]; } });
       bits = bits.filter(function (b) { return b.t > 0; });
-      if (net) { sendT -= dt; if (sendT <= 0) { sendT = .1; net.send({ t: 's', p: me.p.map(function (v) { return Math.round(v * 100) / 100; }), yaw: Math.round(me.yaw * 100) / 100, walk: Math.round(me.walk * 10) / 10, air: me.air, emote: me.emote, tm: me.team ? teams.indexOf(me.team) : null, eq: heldGear && heldGear.node != null ? heldGear.node : null, cl: !!me.climbing, si: !!me.seat }); } }
+      tellMove(dt);
     } else { camYaw += dt * .12; }
 
     if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('toast').classList.remove('on'); }
@@ -1292,6 +1357,7 @@
     if (hover && started && toolName() !== 'walk') list.push({ mesh: 'cube', m: M.chain(M.T(hover.box.x + hover.box.w / 2, hover.box.y + hover.box.h / 2, hover.box.z + hover.box.d / 2), M.S(hover.box.w + .12, hover.box.h + .12, hover.box.d + .12)), c: toolName() === 'delete' ? [1, .2, .2] : [1, 1, .4], alpha: .35 });
     if (world.signs) world.signs.forEach(function (s) { /* drawn as DOM tag */ });
 
+    if (nest.sync) effects.frame(dt, cam);
     eng.render(cam, list, now);
     if (wantShot) { wantShot = false; try { var link = document.createElement('a'); link.download = 'eggverse-' + Date.now() + '.png'; link.href = cv.toDataURL('image/png'); link.click(); toast('Screenshot saved', ''); } catch (er) { toast('Screenshot failed', ''); } }
     placeTags();
@@ -1317,6 +1383,7 @@
       a.hpEl.hidden = a.hp >= 100 || a.remote; if (!a.hpEl.hidden) a.hpEl.firstChild.style.width = a.hp + '%';
       if (a.bubT > 0) { a.bubT -= 1 / 60; if (a.bubT <= 0) a.bub.hidden = true; }
     });
+    if (nest.sync) g3.place(VP, cam, W, H);
     signEls.forEach(function (o) { o.el.style.left = '0'; o.el.style.top = '0'; put(o.el, o.s.p, 300); });
     if (promptNear) { var pb = promptNear.box || luaBox(promptNear.pid), pe = $('prompt'); if (pb) { pe.style.left = '0'; pe.style.top = '0'; put(pe, [pb.x + pb.w / 2, pb.y + pb.h + 1, pb.z + pb.d / 2], 200); } }
   }
@@ -1389,6 +1456,7 @@
     log('Eggverse', 'Welcome to ' + nest.name + ', ' + profile.name + '!', true);
     Store.played();
     if (!startNet()) {
+      alone();
       if (!nest.user && nest.id !== 'lava-leap' && !town) spawnBots(3);
       log('Eggverse', /^local:/.test(nest.id) ? 'Studio test: only you are in this Nest. Publish it to play with others.' : town ? 'Visit the striped stall by the fountain to buy hats.' : nest.user ? 'Offline mode: only you are here.' : 'Offline mode: these Eggos are practice bots.', true);
     }
@@ -1419,7 +1487,8 @@
     if (!force && !needsLua()) return;
     me.luaId = 'me';
     var byPid = luaByPid; boxes.forEach(function (b) { if (b.pid) byPid[b.pid] = b; });
-    var dev = /^local:/.test(nest.id);
+    var dev = /^local:/.test(nest.id), tdata = null;
+    try { var td = JSON.parse(sessionStorage.getItem('egg_tdata') || 'null'); if (td) { sessionStorage.removeItem('egg_tdata'); if (td.to === nest.id) tdata = td.data; } } catch (e) {}
     luaOn = window.EggLua.start(nest.scripts || [], boxes.filter(function (b) { return b.pid; }), actors, {
       progress: stage,
       initialized: function (err) {
@@ -1429,6 +1498,11 @@
       },
       gravity: function (g) { if (Number.isFinite(g)) gravity = Math.min(1000,Math.max(0,g)); },
       saved: saved,
+      sync: nest.sync, wait: nest.sync && !!CFG.server && !!window.EggNet && !dev, shop: nest.shop, tdata: tdata,
+      netSend: function (m) { if (net) net.send(m); }, beat: beat, glide: glide, fx: effects.set, gui3: g3.set, buy: buyItem, go: goPlace,
+      ds: function (o) { if (net) net.send({ t: 'ds', rid: o.rid, q: o.k }); },
+      begun: function (role, again) { if (again) log('Eggverse', 'The player who ran this game left. It starts again from here, on your device.', true); },
+      kicked: function (t) { kickedMsg = t; if (net) net.close(); showKicked(t); }, respawn: function (a) { if (!a.dead) respawnActor(a); },
       tree: nest.tree || null, anims: nest.anims || [], sounds: nest.sounds || {}, assets: nest.assets || {},
       decal: setDecal,
       guiFocus: function (o) {
@@ -1439,7 +1513,7 @@
       addPart: function (d) { var b = { dynamic: 1, x: d.x, y: d.y, z: d.z, w: d.w, h: d.h, d: d.d, c: hex(d.c), hexc: d.c, pid: d.id, name: d.name }; if (d.kill) b.kill = 1; if (d.noCollide) b.ghost = 1; b.hidden = 1; if (d.invisible) b.invis = 1; ['shape', 'mesh', 'r', 's', 'alpha', 'climb', 'smooth'].forEach(function (k) { if (d[k] != null) b[k] = d[k]; }); shapeUp(b); if (b.climb) climbs.push(b); byPid[d.id] = b; boxes.push(b); dynParts.push(b); },
       reshape: shapeUp,
       solidChanged: function (b) { if (b.obb) shapeUp(b); var i = obbs.indexOf(b); if (b.ghost && i >= 0) obbs.splice(i, 1); if (b.climb && climbs.indexOf(b) < 0) climbs.push(b); if (!b.climb) { var j = climbs.indexOf(b); if (j >= 0) climbs.splice(j, 1); } },
-      removePart: function (b) { b.gone = 1; eng.pictures = eng.pictures.filter(function (q) { return q.b !== b; }); [boxes, dynParts, obbs, climbs].forEach(function (L) { var i = L.indexOf(b); if (i >= 0) L.splice(i, 1); }); delete byPid[b.pid]; },
+      removePart: function (b) { b.gone = 1; eng.pictures = eng.pictures.filter(function (q) { return q.b !== b; }); [boxes, dynParts, obbs, climbs].forEach(function (L) { var i = L.indexOf(b); if (i >= 0) L.splice(i, 1); }); delete byPid[b.pid]; if (me && me.seat === b) leaveSeat(me, false); },
       dirty: function () { staticDirty = true; },
       addDynamic: function (b) { dynParts.push(b); gridDirty = true; },
       toast: function (t, sub) { if (t) toast(t, sub); },
@@ -1483,7 +1557,7 @@
       setTeam: function (id, name) { var a = id === 'me' || (me && String(me.luaId || me.id) === id) ? me : null; if (!a) return; var t = teams.filter(function (x) { return x.name === name; })[0]; if (t) { setTeam(a, t); toast('Team ' + t.name, ''); } },
       setSky: function (k) { var S = window.EggNests.SKIES; if (S[k]) eng.setSky(S[k]); },
       save: function (k, v) { if (v === null || v === undefined) delete saved[k]; else saved[k] = v; try { localStorage.setItem(saveKey, JSON.stringify(saved)); } catch (e) {} },
-      stats: function (id, st) { if (id === 'me') { renderPlayers(); if (net) net.send({ t: 'ls', stats: st }); } },
+      stats: function (id, st) { if (nest.sync && id !== 'me') { var ra = actorOf(id); if (ra) { ra.stats = st; renderPlayers(); } return; } if (id === 'me') { renderPlayers(); if (net) net.send({ t: 'ls', stats: st }); } },
       log: function (text, err) {
         if (execOn && !$('exec').hidden) execOut(text, err);
         output(text, err);
